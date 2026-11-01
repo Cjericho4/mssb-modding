@@ -195,11 +195,14 @@ def _pack_numbers(values, quantization):
         return struct.pack(">%df" % len(values), *values)
     raw = [value * (1 << shift) for value in values]
     lo, hi = {0: (0, 255), 1: (-128, 127), 2: (0, 65535), 3: (-32768, 32767)}[kind]
-    bad = [v for v, x in zip(values, raw) if x != int(x) or not lo <= x <= hi]
-    if bad:
-        raise ValueError("%r is not exactly representable with quantization 0x%02X (%s / %d); "
-                         "round it to that grid first" % (bad[0], quantization,
-                                                         QUANT_FORMATS[kind], 1 << shift))
+    for value, x in zip(values, raw):
+        if x != int(x):
+            raise ValueError("%r is not on the grid of quantization 0x%02X (multiples of 1/%d); "
+                             "round it first" % (value, quantization, 1 << shift))
+        if not lo <= x <= hi:
+            raise ValueError("%r is out of range for quantization 0x%02X (%s / %d covers %g to "
+                             "%g)" % (value, quantization, QUANT_FORMATS[kind], 1 << shift,
+                                      lo / (1 << shift), hi / (1 << shift)))
     return struct.pack(">%d%s" % (len(raw), QUANT_FORMATS[kind]), *(int(x) for x in raw))
 
 

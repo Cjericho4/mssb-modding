@@ -135,18 +135,44 @@ class Synthetic(unittest.TestCase):
         del bank["pool_segments"][1]  # an unlisted sequence gets a pool of its own
         animations.write_bank(bank)
         bank["sequences"][0]["tracks"][0]["keyframes"][0]["channels"]["translation"][0] = 0.3
-        with self.assertRaisesRegex(ValueError, "representable"):
+        with self.assertRaisesRegex(ValueError, "not on the grid"):
+            animations.write_bank(bank)
+        bank["sequences"][0]["tracks"][0]["keyframes"][0]["channels"]["translation"][0] = 40000
+        with self.assertRaisesRegex(ValueError, "out of range"):
             animations.write_bank(bank)
 
     def test_skin_cache_ranges(self):
         target = bytes(12 * 40)
         skin = {"sk1": [{"bone": 0, "first": 0, "count": 30}], "sk2": [],
-                "acc": [{"bone": 1, "vertices": [20, 21, 35, 36], "weights": [1, 1, 1, 1]}]}
+                "acc": [{"bone": 1, "vertices": [20, 21, 35, 37], "weights": [1, 1, 1, 1]}]}
         bzero, flush = gpc.skin_cache_ranges(skin, target)
-        self.assertEqual(bzero, [12 * 35, 32])      # the accumulator-only vertices
+        # accumulator-only 35..37: bytes 420..455 span lines 13 and 14, so the recomputed
+        # range covers both lines
+        self.assertEqual(bzero, [12 * 35, 64])
         self.assertEqual(flush, [19, 22])           # lines 7 and 8 hold vertices 20 and 21
         skin["bzero"], skin["flush"] = [12 * 35, 64], []
         self.assertEqual(gpc.skin_cache_ranges(skin, target), ([12 * 35, 64], [19, 22]))
+
+    def test_skin_bzero_spares_sk_output(self):
+        target = bytes(12 * 40)
+        skin = {"sk1": [{"bone": 0, "first": 0, "count": 30}], "sk2": [],
+                "acc": [{"bone": 1, "vertices": [30, 31], "weights": [1, 1]}]}
+        # vertex 29 (bytes 348..359) and accumulator-only 30 share line 10
+        with self.assertRaisesRegex(ValueError, "would clear SK1/SK2 output"):
+            gpc.skin_cache_ranges(skin, target)
+        skin["acc"][0]["vertices"] = [35]
+        skin["bzero"] = [0, 12 * 40]                # a stored superset reaching SK lines
+        with self.assertRaisesRegex(ValueError, "would clear SK1/SK2 output"):
+            gpc.skin_cache_ranges(skin, target)
+
+    def test_skin_flush_at_array_end(self):
+        target = bytes(12 * 30)                     # padded to 384 bytes: line 11 is 352..383
+        skin = {"sk1": [{"bone": 0, "first": 0, "count": 30}], "sk2": [],
+                "acc": [{"bone": 1, "vertices": [29], "weights": [1]}]}
+        bzero, flush = gpc.skin_cache_ranges(skin, target)
+        self.assertEqual((bzero, flush), ([0, 0], [27, 30]))  # 30 addresses the padding line
+        skin["flush"] = flush
+        self.assertEqual(gpc.skin_cache_ranges(skin, target)[1], [27, 30])
 
     def test_display_list(self):
         widths = gpc.vertex_widths(0x2C3C)          # POS, NRM, TEX0 u16 and TEX1 u8

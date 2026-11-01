@@ -225,9 +225,9 @@ converter computed it from unquantized vertices, so it is slightly larger than t
 vertices); colour arrays; display-state settings; the zero blocks that follow some skin
 source copies (`source_extra`); morph shapes; event scripts. The skin's bzero range (vertices
 only accumulator lists write, zeroed before they add) and cache-flush list (lines of the other
-accumulator vertices) are kept when they cover what the runtime needs, which every retail body
-does, and recomputed or extended otherwise; the converter's exact flush order (with repeats) is
-not understood. Two stale converter pointers (the layout's palette-name offset and each descriptor's
+accumulator vertices) are kept when they cover those vertices' bytes, as every retail body's do,
+and recomputed to whole cache lines or extended otherwise; a range that would clear a line of
+SK1/SK2 output is refused. The converter's exact flush order (with repeats) is not understood. Two stale converter pointers (the layout's palette-name offset and each descriptor's
 texture-palette-name offset) are recomputed with the converter's own miscounts. A bank's pool
 layout (`pool_segments`: which sequences were converted together, shared or per-key payload
 pools, pool order) is read from the file. Repacked files are smaller than retail (tighter LZSS),

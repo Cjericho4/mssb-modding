@@ -20,8 +20,8 @@ Files (unrelocated; offsets relative to the file unless noted):
 Kept as stored, not derived: texture pixels and palettes (Clone Maker owns those), texture
 header fields, bone rest poses (controls), each descriptor's bounding box (the converter took
 it from unquantized vertices), colour arrays, display-state settings, morph shapes and
-event-script keys. The skin's bzero range and flush list are kept when they cover what the
-runtime needs, else recomputed (skin_cache_ranges). Everything else (offsets, the skin's per-list
+event-script keys. The skin's bzero range and flush list are kept when they cover the
+accumulator vertices, else recomputed (skin_cache_ranges). Everything else (offsets, the skin's per-list
 vertex copies, morph work buffers, the stale converter pointers) is recomputed. See
 .agent/character_modding_report.md in mssb-dtk for the runtime side.
 """
@@ -605,34 +605,48 @@ def decode_skin(reader, base, target):
 
 
 def skin_cache_ranges(skin, target):
-    """The bzero range and cache-flush list the runtime needs (SKNIt, mssb-dtk
-    include/C3/skinning.h and gap_800BD3A0.c). Accumulator lists add into the target array, so
-    the vertices only they write (accumulator-only) are zeroed first: SKNBzero32B clears
-    [base, base + size), retail [12 * first, align(12 * count, 32)] of those vertices (one body
-    stores a larger size). The cache lines of the other accumulator vertices, which SK1/SK2 also
-    write, are flushed through the flush list (dcbf at 12 * index). A stored range or list is
-    kept when it covers what is needed (all retail ones do: the converter's exact flush order,
-    with repeats, is not understood); otherwise the range is recomputed and missing lines are
-    appended to the list."""
+    """The bzero range and cache-flush list the runtime needs. Retail skins (pos_nrm_shift
+    10/11) are skinned by fn_800BF2A8 on 12-byte vertices (mssb-dtk gap_800BD3A0.c; SKNIt's
+    float path is not modeled): SK1/SK2 lists DMA whole 32-byte lines into the target array,
+    then SKNBzero32B runs size / 32 dcbz from the (unaligned) base, each clearing the line it
+    falls in, so the vertices only accumulator lists write start from zero; the accumulators add
+    in, and the flush list dcbf's the lines (target + 12 * index) of accumulator vertices that
+    SK1/SK2 also write.
+
+    A stored range is kept when it covers the accumulator-only vertices' bytes, else it is
+    recomputed to cover their lines (retail uses [12 * first, align(12 * count, 32)], which in
+    six bodies leaves the last vertex's tail line out). Either way it must not clear a line
+    holding SK1/SK2 output. A stored flush list is kept (the converter's order, with repeats,
+    is not understood) and lines it misses are appended."""
     count = len(target) // 12
+    padded = align(12 * count, 32)
     covered = set()
     for item in skin["sk1"]:
         covered.update(range(item["first"], item["first"] + item["count"]))
     for item in skin["sk2"]:
         covered.update(range(item["first"], item["first"] + len(item["weights"])))
     vertices = sorted(set(v for item in skin["acc"] for v in item["vertices"]))
-    if any(v >= count for v in vertices) or any(v >= count for v in skin.get("flush", [])):
-        raise ValueError("skin accumulator or flush vertex outside the %d-vertex array" % count)
+    if any(v >= count for v in vertices):
+        raise ValueError("skin accumulator vertex outside the %d-vertex array" % count)
+    lines_of = lambda v: range(12 * v // 32, (12 * v + 11) // 32 + 1)
     only = [v for v in vertices if v not in covered]
-    needed = [12 * only[0], align(12 * (only[-1] + 1 - only[0]), 32)] if only else [0, 0]
-    base, size = skin.get("bzero", needed)
-    if not (base <= needed[0] and needed[0] + needed[1] <= base + size):
-        base, size = needed
+    first = 12 * only[0] if only else 0
+    span = 12 * (only[-1] + 1 - only[0]) if only else 0
+    base, size = skin.get("bzero", (0, -1))
+    if not (base <= first and first + span <= base + size):
+        base, size = first, align(first + span, 32) - first // 32 * 32 if only else 0
+    cleared = set((base + 32 * k) // 32 for k in range(size // 32))
+    clash = sorted(v for v in covered if cleared.intersection(lines_of(v)))
+    if clash:
+        raise ValueError("skin bzero range [0x%X, +0x%X) would clear SK1/SK2 output (vertex %d "
+                         "shares a cache line with it); keep accumulator-only vertices apart "
+                         "from SK1/SK2 vertices" % (base, size, clash[0]))
     flush = list(skin.get("flush", []))
     have = set(12 * v // 32 for v in flush)
-    lines = sorted(set(line for v in vertices if v in covered
-                       for line in range(12 * v // 32, (12 * v + 11) // 32 + 1)) - have)
-    flush += [-(-32 * line // 12) for line in lines]  # the first vertex starting in each line
+    missing = sorted(set(line for v in vertices if v in covered for line in lines_of(v)) - have)
+    flush += [-(-32 * line // 12) for line in missing]  # the first vertex starting in each line
+    if any(not 0 <= 12 * v < padded for v in flush):
+        raise ValueError("skin flush entry outside the %d-vertex array" % count)
     return [base, size], flush
 
 
