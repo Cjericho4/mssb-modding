@@ -19,8 +19,9 @@ Files (unrelocated; offsets relative to the file unless noted):
 
 Kept as stored, not derived: texture pixels and palettes (Clone Maker owns those), texture
 header fields, bone rest poses (controls), each descriptor's bounding box (the converter took
-it from unquantized vertices), colour arrays, display-state settings, skin bzero range and
-flush list, morph shapes and event-script keys. Everything else (offsets, the skin's per-list
+it from unquantized vertices), colour arrays, display-state settings, morph shapes and
+event-script keys. The skin's bzero range and flush list are kept when they cover what the
+runtime needs, else recomputed (skin_cache_ranges). Everything else (offsets, the skin's per-list
 vertex copies, morph work buffers, the stale converter pointers) is recomputed. See
 .agent/character_modding_report.md in mssb-dtk for the runtime side.
 """
@@ -170,6 +171,10 @@ def encode_display_list(commands, widths):
                     raise ValueError("vertex has %d indices, its descriptor %d" %
                                      (len(vertex), len(used)))
                 for width, index in zip(used, vertex):
+                    if not 0 <= index < 1 << (8 * width):
+                        raise ValueError("vertex index %d does not fit the descriptor's %d-byte "
+                                         "index (widen the vertex descriptor in state 2)" %
+                                         (index, width))
                     out += struct.pack(">B" if width == 1 else ">H", index)
     out += bytes(align(len(out), 32) - len(out))
     return bytes(out)
@@ -599,13 +604,45 @@ def decode_skin(reader, base, target):
     return skin
 
 
+def skin_cache_ranges(skin, target):
+    """The bzero range and cache-flush list the runtime needs (SKNIt, mssb-dtk
+    include/C3/skinning.h and gap_800BD3A0.c). Accumulator lists add into the target array, so
+    the vertices only they write (accumulator-only) are zeroed first: SKNBzero32B clears
+    [base, base + size), retail [12 * first, align(12 * count, 32)] of those vertices (one body
+    stores a larger size). The cache lines of the other accumulator vertices, which SK1/SK2 also
+    write, are flushed through the flush list (dcbf at 12 * index). A stored range or list is
+    kept when it covers what is needed (all retail ones do: the converter's exact flush order,
+    with repeats, is not understood); otherwise the range is recomputed and missing lines are
+    appended to the list."""
+    count = len(target) // 12
+    covered = set()
+    for item in skin["sk1"]:
+        covered.update(range(item["first"], item["first"] + item["count"]))
+    for item in skin["sk2"]:
+        covered.update(range(item["first"], item["first"] + len(item["weights"])))
+    vertices = sorted(set(v for item in skin["acc"] for v in item["vertices"]))
+    if any(v >= count for v in vertices) or any(v >= count for v in skin.get("flush", [])):
+        raise ValueError("skin accumulator or flush vertex outside the %d-vertex array" % count)
+    only = [v for v in vertices if v not in covered]
+    needed = [12 * only[0], align(12 * (only[-1] + 1 - only[0]), 32)] if only else [0, 0]
+    base, size = skin.get("bzero", needed)
+    if not (base <= needed[0] and needed[0] + needed[1] <= base + size):
+        base, size = needed
+    flush = list(skin.get("flush", []))
+    have = set(12 * v // 32 for v in flush)
+    lines = sorted(set(line for v in vertices if v in covered
+                       for line in range(12 * v // 32, (12 * v + 11) // 32 + 1)) - have)
+    flush += [-(-32 * line // 12) for line in lines]  # the first vertex starting in each line
+    return [base, size], flush
+
+
 def encode_skin(skin, target):
     """`target`: the encoded interleaved array of the skin descriptor (bind pose)."""
     out = Writer()
     sk1, sk2, acc = skin["sk1"], skin["sk2"], skin["acc"]
+    bzero, flush = skin_cache_ranges(skin, target)
     header = out.pack("HHHBBIIIIIII", len(sk1), len(sk2), len(acc), skin["pos_nrm_shift"],
-                      skin["pad8"], 0, 0, 0, skin["bzero"][0], skin["bzero"][1], 0,
-                      len(skin["flush"]))
+                      skin["pad8"], 0, 0, 0, bzero[0], bzero[1], 0, len(flush))
     tables = [out.write(bytes(0x40 * len(sk1))), out.write(bytes(0x74 * len(sk2))),
               out.write(bytes(0x44 * len(acc)))]
     out.patch(header + 8, "III", *(offset if count else 0 for offset, count in
@@ -625,9 +662,9 @@ def encode_skin(skin, target):
     for item in sk2:
         out.align(32)
         sources.append(copy(item["first"], len(item["weights"]), item.get("source_extra", 0)))
-    if skin["flush"]:
+    if flush:
         out.patch(header + 0x1C, "I", out.align(32))
-        out.pack("%dH" % len(skin["flush"]), *skin["flush"])
+        out.pack("%dH" % len(flush), *flush)
     for i, item in enumerate(sk1):
         dst, offset, source = sources[i]
         out.patch(tables[0] + 0x40 * i + 0x30, "IIHHBBH", source, dst, item["bone"],
@@ -954,7 +991,8 @@ def reencode(data, kind):
         return encode_textures(decode_textures(Reader(data), 0))
     if kind == "script":
         return encode_script(decode_script(Reader(data), 0))
-    return animations.write_bank(animations.parse_bank(data, keyframes=True))
+    bank = animations.parse_bank(data, keyframes=True)
+    return animations.write_bank(json.loads(json.dumps(bank, allow_nan=False)))
 
 
 def rebuild_disc(source, out, log=print):
@@ -1034,7 +1072,7 @@ def main():
             args.file, model["kind"], len(model["layout"]["bones"]),
             len(model["geo"]["descriptors"]), "identically" if same else "DIFFERENTLY"))
         return 0 if same else 1
-    except (ValueError, OSError, KeyError) as error:
+    except (ValueError, OSError, KeyError, struct.error) as error:
         parser.exit(2, "error: %s\n" % error)
 
 

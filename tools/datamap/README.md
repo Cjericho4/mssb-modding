@@ -222,9 +222,12 @@ py gpc.py rebuild-disc $disc D:\Games\roundtrip.iso   # every character file re-
 Kept as stored rather than derived (Phase 2 has to supply or recompute them): texture pixels,
 palettes and header bytes; bone rest poses; each geometry descriptor's bounding box (the
 converter computed it from unquantized vertices, so it is slightly larger than the stored
-vertices); colour arrays; display-state settings; the skin's bzero range and cache-flush list,
-and the zero blocks that follow some skin source copies (`source_extra`); morph shapes; event
-scripts. Two stale converter pointers (the layout's palette-name offset and each descriptor's
+vertices); colour arrays; display-state settings; the zero blocks that follow some skin
+source copies (`source_extra`); morph shapes; event scripts. The skin's bzero range (vertices
+only accumulator lists write, zeroed before they add) and cache-flush list (lines of the other
+accumulator vertices) are kept when they cover what the runtime needs, which every retail body
+does, and recomputed or extended otherwise; the converter's exact flush order (with repeats) is
+not understood. Two stale converter pointers (the layout's palette-name offset and each descriptor's
 texture-palette-name offset) are recomputed with the converter's own miscounts. A bank's pool
 layout (`pool_segments`: which sequences were converted together, shared or per-key payload
 pools, pool order) is read from the file. Repacked files are smaller than retail (tighter LZSS),
@@ -234,19 +237,29 @@ don't share it.
 **Checking a rebuilt disc in Dolphin.** `tools/dolphin_check/dolphin_check.py` (needs Docker; on
 Windows, Docker Desktop) boots the original and a rebuilt disc in headless Dolphin (Debian's
 Dolphin 2503, OpenGL on Mesa llvmpipe inside Xvfb, fixed clock), presses through the menus into
-an exhibition match with `xdotool` (`to_match.keys`: about 4 minutes per disc), dumps every
-frame and compares the two runs:
+an exhibition match with `xdotool` (`to_match.keys`), dumps every frame and compares the runs.
+It runs the original twice (the second run is the noise baseline; `--no-baseline` skips it), so
+allow about 15 minutes and 3 GB of temporary frames:
 
 ```powershell
 py tools\dolphin_check\dolphin_check.py --disc $disc --out D:\mssb_check            # rebuilds first
 py tools\dolphin_check\dolphin_check.py --disc $disc --rebuilt D:\Games\mod.iso --out D:\mssb_check2
 ```
 
+It prints PASS (exit code 0) when both runs reach the match and at least 90% of the in-match
+samples (the last quarter of the run) are pixel-identical to the original's, FAIL otherwise.
 `<out>\compare\report.json` lists, for every 10th frame of the original run, the closest frame of
-the rebuilt run within 300 frames and how much they differ; `pairs.png` shows the worst pairs
-side by side. Key presses are timed by the wall clock, so the runs drift by some frames and
-anything random (the CPU team's name, pitches) can differ; `--baseline` also runs the original
-a second time and writes `<out>\baseline\` to show that noise.
+the rebuilt run within 300 frames and how much they differ (`<out>\baseline\` the same for the
+second original run); `pairs.png` shows the worst pairs side by side. Key presses are timed by
+the wall clock, so the runs drift by some frames and anything random (the CPU team's name,
+pitches) can differ: read the menu numbers against the baseline. On a slow machine the menus
+may not keep up with the 3-second presses; lengthen the sleeps in `to_match.keys` (a good run
+shows captain select, teammates, batting order, loading, then "PLAY BALL").
+
+What this proves today: Phase 1 puts back files whose unpacked bytes are identical to retail,
+so the disc check exercises repacking and placement (descriptors, LZSS, the ARAM blob, ISO
+writing), not the model codec; the codec itself is proven by the byte-exact round trip. It
+becomes a codec check once edited models (Phase 2) are put back.
 
 ## How replace works
 

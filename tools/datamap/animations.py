@@ -194,8 +194,12 @@ def _pack_numbers(values, quantization):
     if kind == 4:
         return struct.pack(">%df" % len(values), *values)
     raw = [value * (1 << shift) for value in values]
-    if any(x != int(x) for x in raw):
-        raise ValueError("value is not representable with quantization 0x%02X" % quantization)
+    lo, hi = {0: (0, 255), 1: (-128, 127), 2: (0, 65535), 3: (-32768, 32767)}[kind]
+    bad = [v for v, x in zip(values, raw) if x != int(x) or not lo <= x <= hi]
+    if bad:
+        raise ValueError("%r is not exactly representable with quantization 0x%02X (%s / %d); "
+                         "round it to that grid first" % (bad[0], quantization,
+                                                         QUANT_FORMATS[kind], 1 << shift))
     return struct.pack(">%d%s" % (len(raw), QUANT_FORMATS[kind]), *(int(x) for x in raw))
 
 
@@ -254,7 +258,8 @@ def _interpolation_format(track):
 
 
 def _pool_segments(sequences):
-    """Recover how the converter pooled payloads (write_bank), from the stored offsets."""
+    """Recover how the converter pooled payloads (write_bank), from the stored offsets.
+    Segments list sequences by position in the bank."""
     # Sequences sharing a payload, or whose payload spans overlap, were pooled together.
     spans = []  # per sequence: (offsets, [(first, last) per section])
     for sequence in sequences:
@@ -273,12 +278,12 @@ def _pool_segments(sequences):
                                         for x in a[1] for y in b[1])
 
     result = []
-    for sequence, span in zip(sequences, spans):
+    for position, span in enumerate(spans):
         if result and (not span[0] or any(pooled(spans[i], span)
                                           for i in result[-1]["sequences"])):
-            result[-1]["sequences"].append(sequence["id"])
+            result[-1]["sequences"].append(position)
         else:
-            result.append({"sequences": [sequence["id"]]})
+            result.append({"sequences": [position]})
     for segment in result:
         # Unshared: every key's payload in key order. Shared: one pool per track format,
         # identical payloads once, sorted by bytes; record the formats' order.
@@ -323,8 +328,14 @@ def write_bank(bank):
     num_keys = sum(len(t["keyframes"]) for s in sequences for t in s["tracks"])
     track_base = 0x18 + 12 * len(sequences)
     key_base = track_base + 16 * num_tracks
-    segments = bank.get("pool_segments") or [{"sequences": [s["id"] for s in sequences],
-                                               "shared": True}]
+    # pool_segments name sequences by their position in bank["sequences"]; a sequence that no
+    # segment lists gets a shared segment of its own
+    segments = [dict(segment) for segment in bank.get("pool_segments") or []]
+    listed = [i for segment in segments for i in segment["sequences"]]
+    if len(set(listed)) != len(listed) or any(not 0 <= i < len(sequences) for i in listed):
+        raise ValueError("pool_segments must list each sequence position at most once")
+    segments += [{"sequences": [i], "shared": True}
+                 for i in range(len(sequences)) if i not in set(listed)]
     payloads = bytearray()
     cursor = key_base + 12 * num_keys
     references = {}  # (sequence, track, key, section) -> offset
@@ -340,6 +351,9 @@ def write_bank(bank):
                         payload = (_pack_auxiliary(frame["auxiliary"], quant, kind, interp)
                                    if section else
                                    _pack_settings(frame["channels"], quant, kind))
+                        if not payload and not section:
+                            raise ValueError("sequence %d track %d: animType 0x%02X has no "
+                                             "channels to store" % (sequence_id, t, kind))
                         if payload:
                             entries.append((formatter(track), payload, (sequence_id, t, k, section)))
             if not segment["shared"]:
@@ -389,11 +403,11 @@ def write_bank(bank):
                                track["anim_type"], track["interpolation"],
                                track["replace_hierarchy_control"])
             key_index += len(track["keyframes"])
-    for sequence in sequences:
+    for s, sequence in enumerate(sequences):
         for t, track in enumerate(sequence["tracks"]):
             for k, frame in enumerate(track["keyframes"]):
-                out += struct.pack(">fII", frame["time"], references[(sequence["id"], t, k, 0)],
-                                   references.get((sequence["id"], t, k, 1), 0))
+                out += struct.pack(">fII", frame["time"], references[(s, t, k, 0)],
+                                   references.get((s, t, k, 1), 0))
     return bytes(out + payloads + names)
 
 

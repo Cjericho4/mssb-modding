@@ -64,4 +64,6 @@ done < "$2"
 kill -INT $PID; sleep 3; kill -9 $PID 2>/dev/null
 mv "$USERDIR/Dump/Frames" /out/frames
 echo "$(ls /out/frames | wc -l) frames"
-if [ -z "$(ls /out/frames)" ]; then echo "Dolphin drew nothing; /out/dolphin.log:"; tail -20 /out/dolphin.log; exit 1; fi
+if [ "$(ls /out/frames | wc -l)" -lt 1000 ]; then
+  echo "Dolphin stopped early; /out/dolphin.log:"; tail -20 /out/dolphin.log; exit 1
+fi

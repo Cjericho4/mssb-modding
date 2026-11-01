@@ -118,6 +118,36 @@ class Synthetic(unittest.TestCase):
         self.assertEqual(len(set(keys[3:])), 3)     # unshared: one payload per key
         self.assertEqual(parsed["sequences"][1]["name"], "b")
 
+    def test_bank_edits(self):
+        key = lambda t, x: {"time": t, "channels": {"translation": [x, 0, 0]}, "auxiliary": {}}
+        track = lambda x: {"bone_id": 4, "duration": 1.0, "quantization": 0x30, "anim_type": 1,
+                           "interpolation": 1, "replace_hierarchy_control": 0,
+                           "keyframes": [key(0, x), key(1, x + 1)]}
+        bank = {"bank_id": 0, "user_data_size": 0, "user_data_offset": 0,
+                "sequences": [{"id": 0, "name": "", "tracks": [track(1)]},
+                              {"id": 1, "name": "", "tracks": [track(5)]}],
+                "pool_segments": [{"sequences": [0], "shared": True},
+                                  {"sequences": [1], "shared": True}]}
+        bank["sequences"].reverse()  # ids no longer match positions: pools follow positions
+        parsed = animations.parse_bank(animations.write_bank(bank), keyframes=True)
+        self.assertEqual([s["tracks"][0]["keyframes"][0]["channels"]["translation"][0]
+                          for s in parsed["sequences"]], [5, 1])
+        del bank["pool_segments"][1]  # an unlisted sequence gets a pool of its own
+        animations.write_bank(bank)
+        bank["sequences"][0]["tracks"][0]["keyframes"][0]["channels"]["translation"][0] = 0.3
+        with self.assertRaisesRegex(ValueError, "representable"):
+            animations.write_bank(bank)
+
+    def test_skin_cache_ranges(self):
+        target = bytes(12 * 40)
+        skin = {"sk1": [{"bone": 0, "first": 0, "count": 30}], "sk2": [],
+                "acc": [{"bone": 1, "vertices": [20, 21, 35, 36], "weights": [1, 1, 1, 1]}]}
+        bzero, flush = gpc.skin_cache_ranges(skin, target)
+        self.assertEqual(bzero, [12 * 35, 32])      # the accumulator-only vertices
+        self.assertEqual(flush, [19, 22])           # lines 7 and 8 hold vertices 20 and 21
+        skin["bzero"], skin["flush"] = [12 * 35, 64], []
+        self.assertEqual(gpc.skin_cache_ranges(skin, target), ([12 * 35, 64], [19, 22]))
+
     def test_display_list(self):
         widths = gpc.vertex_widths(0x2C3C)          # POS, NRM, TEX0 u16 and TEX1 u8
         commands = [{"bp": 0x12345678},
@@ -126,6 +156,9 @@ class Synthetic(unittest.TestCase):
         self.assertEqual(len(data), 32)
         self.assertEqual(data[5:8], b"\x98\x00\x03")
         self.assertEqual(gpc.decode_display_list(data, 0, len(data), widths), commands)
+        commands[1]["vertices"][0][3] = 300          # TEX1 has a one-byte index
+        with self.assertRaisesRegex(ValueError, "does not fit"):
+            gpc.encode_display_list(commands, widths)
 
 
 if __name__ == "__main__":

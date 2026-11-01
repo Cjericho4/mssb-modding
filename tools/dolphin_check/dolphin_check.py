@@ -9,8 +9,11 @@ and animation bank decoded, re-encoded and put back). Each disc then runs in the
 mssb-dolphin-check image (Dolphin 2503 from Debian trixie, OpenGL on Mesa's llvmpipe inside
 Xvfb, built from the Dockerfile here) with the key script (default to_match.keys: through the
 menus into an exhibition match, about 4 minutes per disc) while every frame is dumped. compare.py then
-matches the two frame sequences and writes <out>/compare/report.json and pairs.png
-(--baseline: also <out>/baseline/, the original against a second run of itself).
+matches the two frame sequences and writes <out>/compare/report.json and pairs.png, and
+<out>/baseline/ for the original against a second run of itself (skip with --no-baseline).
+PASS (exit 0) needs both runs to reach the match and at least 90% of the in-match samples
+(the last quarter of the run) to be pixel-identical; the baseline shows how much of the rest
+is noise from wall-clock key timing.
 Needs Docker; stdlib Python 3.8+. Frame dumps (about 1 GB per run) are deleted unless
 --keep-frames. Everything written is game footage of your own disc: don't share it.
 """
@@ -24,9 +27,9 @@ HERE = Path(__file__).resolve().parent
 IMAGE = "mssb-dolphin-check"
 
 
-def docker(*args):
+def docker(*args, check=True):
     print("+ docker " + " ".join(str(a) for a in args), flush=True)
-    subprocess.run(["docker"] + [str(a) for a in args], check=True)
+    return subprocess.run(["docker"] + [str(a) for a in args], check=check).returncode
 
 
 def user_args():
@@ -54,8 +57,9 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--keys", type=Path, default=HERE / "to_match.keys",
                         help="key script in this folder (default to_match.keys)")
-    parser.add_argument("--baseline", action="store_true",
-                        help="run the original a second time and compare the two (the noise level)")
+    parser.add_argument("--no-baseline", action="store_true",
+                        help="skip the second run of the original (the noise level to read the "
+                             "rebuilt run's numbers against)")
     parser.add_argument("--keep-frames", action="store_true")
     args = parser.parse_args()
     if args.out.exists():
@@ -74,20 +78,30 @@ def main():
     run_disc(rebuilt, args.out / "rebuilt_run", args.keys)
     runs = ["original", "rebuilt_run"]
     compares = [("rebuilt_run", "compare")]
-    if args.baseline:
+    if not args.no_baseline:
         run_disc(args.disc, args.out / "original_again", args.keys)
         runs.append("original_again")
         compares.append(("original_again", "baseline"))
+    results = {}
     for run, name in compares:
-        docker("run", "--rm", *user_args(), "-v", "%s:/out" % args.out.resolve(), "-v",
-               "%s:/s:ro" % HERE, IMAGE, "python3", "/s/compare.py", "/out/original/frames",
-               "/out/%s/frames" % run, "/out/" + name)
+        print("== original vs %s" % run, flush=True)
+        results[name] = docker("run", "--rm", *user_args(), "-v", "%s:/out" % args.out.resolve(),
+                               "-v", "%s:/s:ro" % HERE, IMAGE, "python3", "/s/compare.py",
+                               "/out/original/frames", "/out/%s/frames" % run, "/out/" + name,
+                               check=False)
     if not args.keep_frames:
         for run in runs:
             for frame in (args.out / run / "frames").glob("*.png"):
                 frame.unlink()
     print("report: %s" % (args.out / "compare" / "report.json"))
+    if results["compare"]:
+        print("FAIL: the rebuilt disc does not draw the match like the original%s" % (
+            "" if results.get("baseline", 0) == 0 else
+            " (but neither does a second run of the original: check the key script)"))
+        return 1
+    print("PASS: the rebuilt disc draws the match identically")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
