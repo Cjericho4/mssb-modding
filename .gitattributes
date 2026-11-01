@@ -1,0 +1,2 @@
+tools/dolphin_check/run.sh text eol=lf
+tools/dolphin_check/*.keys text eol=lf

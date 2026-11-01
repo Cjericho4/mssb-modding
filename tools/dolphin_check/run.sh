@@ -54,6 +54,8 @@ INI
 /usr/games/dolphin-emu-nogui -p x11 -u "$USERDIR" -e "$1" > /out/dolphin.log 2>&1 &
 PID=$!
 while read -r cmd arg; do
+  arg=${arg%$'\r'}   # tolerate a CRLF copy of the key script
+  cmd=${cmd%$'\r'}
   case "$cmd" in
     sleep) sleep "$arg" ;;
     key) xdotool keydown "$arg"; sleep 0.15; xdotool keyup "$arg" ;;
@@ -62,3 +64,4 @@ done < "$2"
 kill -INT $PID; sleep 3; kill -9 $PID 2>/dev/null
 mv "$USERDIR/Dump/Frames" /out/frames
 echo "$(ls /out/frames | wc -l) frames"
+if [ -z "$(ls /out/frames)" ]; then echo "Dolphin drew nothing; /out/dolphin.log:"; tail -20 /out/dolphin.log; exit 1; fi

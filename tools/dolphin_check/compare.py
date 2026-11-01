@@ -40,6 +40,8 @@ def main():
     parser.add_argument("--step", type=int, default=10)
     args = parser.parse_args()
     a, b = frames(args.a), frames(args.b)
+    if not a or not b:
+        raise SystemExit("no frames to compare (see dolphin.log next to the frames folder)")
     sb = np.stack([small(p) for p in b])
     rows = []
     for i in range(0, len(a), args.step):
@@ -65,6 +67,11 @@ def main():
                "identical": sum(r["mean_abs"] == 0 for r in valid),
                "under_0.5": sum(r["mean_abs"] < 0.5 for r in valid),
                "under_2": sum(r["mean_abs"] < 2 for r in valid),
+               # the last quarter is the match: identical frames there mean the same models
+               # and animations were drawn
+               "identical_last_quarter": sum(r["mean_abs"] == 0
+                                             for r in valid[len(valid) * 3 // 4:]),
+               "last_quarter": len(valid) - len(valid) * 3 // 4,
                "worst": sorted(valid, key=lambda r: -r["mean_abs"])[:10]}
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
