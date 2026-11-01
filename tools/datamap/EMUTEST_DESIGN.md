@@ -14,7 +14,7 @@
   one-breakpoint read in P2) and the preview also loads bat + hands (`fn_80012B90`).
 * r1: initial design.
 
-Status: design only, nothing built. Written 2026-10-31 against
+Status: M1 built (see "M1 findings" at the end). Design written 2026-10-31 against
 `mssb-modding-import` (branch `model-import`, Phase 1 done) and the `mssb-dtk/.agent` docs.
 Everything marked **verified** was run on this machine with the existing `mssb-dolphin-check`
 image (Debian trixie, `dolphin-emu 2503+dfsg-1+deb13u1`) and `orig/GYQE01`; everything marked

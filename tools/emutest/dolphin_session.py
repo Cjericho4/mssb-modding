@@ -187,15 +187,20 @@ class Session:
         return last
 
     def start_capture(self, cap, why):
-        if cap.get("bones"):
-            # start on a retrace callback, like every bone read after it, so the window's first
-            # and last frame counts are taken at the same point of a frame
-            self.g.set_break(RETRACE_CALLBACK)
+        # start on a retrace callback, like every step after it, so the window's first and
+        # last frame counts are taken at the same point of a frame
+        self.g.set_break(RETRACE_CALLBACK)
+        while True:
             self.g.cont()
-            if self.g.wait_stop(30) is None:
-                raise gdblib.GdbError("retrace callback not hit")
-            self.g.clear_break(RETRACE_CALLBACK)
+            reply = self.g.wait_stop(30)
             self.pump_watcher()
+            if reply is None:
+                raise gdblib.GdbError("retrace callback not hit")
+            if "40:%08x" % RETRACE_CALLBACK in reply:
+                break
+            if not self.handle_stop(reply):
+                raise gdblib.GdbError("crash before the capture window")
+        self.g.clear_break(RETRACE_CALLBACK)
         retrace = self.current_retrace()
         first = self.frame_count()
         rec = {"anchor_retrace": retrace, "first_frame": first, "frames": cap["frames"],
@@ -203,8 +208,7 @@ class Session:
         self.captures[cap["id"]] = rec
         self.events.append({"retrace": retrace, "epoch": self.epoch, "kind": "capture",
                             "name": cap["id"], "frame": first})
-        if cap.get("bones"):
-            self.read_bones(cap)
+        self.step_window(cap)
         rec["end_retrace"] = self.current_retrace()
         rec["end_frame"] = self.frame_count()
 
@@ -232,12 +236,13 @@ class Session:
                 "pipes": pipes, "pipe_lo": min(live) if live else 0,
                 "pipe_hi": max(live) + 0x1C if live else 0}
 
-    def read_bones(self, cap):
-        """At each of the next `frames` retrace callbacks (main loop asleep, pose complete):
-        the slot's animation IDs, actorWorld control, blend weight, every bone's forward
-        matrix and pipe (time, previousTime, track). One pipelined read per frame."""
-        spec = cap["bones"]
-        table = self.bones.setdefault(cap["id"], {"frames": []})
+    def step_window(self, cap):
+        """Stop at each of the next `frames` retrace callbacks (main loop asleep, pose
+        complete); with `bones`, read the slot's animation IDs, actorWorld control, blend
+        weight, every bone's forward matrix and pipe (time, previousTime, track) there, in one
+        pipelined read per frame."""
+        spec = cap.get("bones")
+        table = self.bones.setdefault(cap["id"], {"frames": []}) if spec else None
         g = self.g
         g.set_break(RETRACE_CALLBACK)
         t0 = time.time()
@@ -254,6 +259,8 @@ class Session:
                 if "40:%08x" % RETRACE_CALLBACK not in reply:  # another breakpoint first
                     if not self.handle_stop(reply):
                         raise gdblib.GdbError("crash during capture")
+                    continue
+                if spec is None:
                     continue
                 if layout is None:
                     slot = g.u32(spec["slot_ptr"])
@@ -292,7 +299,7 @@ class Session:
         finally:
             g.clear_break(RETRACE_CALLBACK)
         self.timings["bone_reads_s"] = round(self.timings.get("bone_reads_s", 0) +
-                                             time.time() - t0, 2)
+                                             time.time() - t0, 2)  # window stepping included
 
     def handle_stop(self, reply):
         """Log a breakpoint hit; False when it is a crash breakpoint."""

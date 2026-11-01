@@ -19,9 +19,11 @@ def check(spec, run, golden, ctx):
                 k, extra["name"], extra["retrace"], "run" if len(a) > len(b) else "golden"),
                 extra["retrace"])]
         x, y = a[k], b[k]
-        if x["name"] != y["name"] or (t["compare_regs"] and x.get("regs") != y.get("regs")):
+        rx, ry = ({r: v for r, v in e.get("regs", {}).items() if r not in t["ignore_regs"]}
+                  for e in (x, y))
+        if x["name"] != y["name"] or (t["compare_regs"] and rx != ry):
             return [verdict("events", False, "EVENT_MISMATCH", "event %d: %s %s, golden %s %s" % (
-                k, x["name"], x.get("regs"), y["name"], y.get("regs")), x["retrace"])]
+                k, x["name"], rx, y["name"], ry), x["retrace"])]
         if abs(x["retrace"] - y["retrace"]) > t["load_shift_frames"]:
             return [verdict("events", False, "EVENT_SHIFT", "event %d (%s): frame %d, golden %d" % (
                 k, x["name"], x["retrace"], y["retrace"]), x["retrace"])]

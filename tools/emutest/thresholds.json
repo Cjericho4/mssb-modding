@@ -8,7 +8,10 @@
  "events": {
   "load_shift_frames": 8,
   "compare_regs": true,
-  "reason": "breakpoint events must come in the same order with the same arguments; each may move by a few frames with load time"
+  "reason": "breakpoint events must come in the same order with the same arguments; each may move by a few frames with load time. LR (register 67) is logged but not compared: it is a REL address and moves when a patch changes a REL's size",
+  "ignore_regs": [
+   "67"
+  ]
  },
  "frames": {
   "max_differing_frames": 0,

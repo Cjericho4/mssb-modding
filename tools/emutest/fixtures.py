@@ -45,7 +45,10 @@ def build_disc(spec, reference, work, ref_hash):
         return out
     if out.exists():
         shutil.rmtree(out)
-    shutil.copytree(str(reference), str(out))
+    if Path(reference).is_file():  # an ISO: extract it, as gpc.rebuild_disc does
+        mssb_files.cc.extract_iso(Path(reference), out, lambda msg: None)
+    else:
+        shutil.copytree(str(reference), str(out))
     w = mssb_files.Work(out)
     if spec["recipe"] == "N3":
         c = spec["character"]
