@@ -201,6 +201,36 @@ py mssb_files.py music-export $disc mario_01_h .\music      # or 'all'
   length works. The tools can export but not yet encode `.adp` (use a DTK/ADP encoder).
 * Details and what is still unknown: `.agent/sounds.md`.
 
+## Writing character models and animation banks back (round trip)
+
+`gpc.py` decodes a body (`subfile.(c*19+0/1)`, `master.0..32`) or hand/glove (`subitem.N`,
+ARAM `master.54..`) into plain JSON-compatible data and encodes it again;
+`animations.write_bank` does the same for an ANIM bank parsed with
+`animations.parse_bank(data, keyframes=True)`. The encoders rebuild every table, offset, display
+list, vertex array, skin list and morph work buffer from the decoded data, and reproduce all
+1,195 retail character files byte for byte. This is the base for importing edited models
+(issue #23); nothing edits a model yet.
+
+```powershell
+py mssb_files.py extract $disc subfile.0 .\out
+py gpc.py check .\out\subfile.0.gpc                   # decode, re-encode, compare
+py gpc.py decode .\out\subfile.0.gpc mario.json       # bones, vertices, display lists, skin, morphs
+py gpc.py encode mario.json mario.gpc                 # back to the game's format
+py gpc.py rebuild-disc $disc D:\Games\roundtrip.iso   # every character file re-encoded and put back
+```
+
+Kept as stored rather than derived (Phase 2 has to supply or recompute them): texture pixels,
+palettes and header bytes; bone rest poses; each geometry descriptor's bounding box (the
+converter computed it from unquantized vertices, so it is slightly larger than the stored
+vertices); colour arrays; display-state settings; the skin's bzero range and cache-flush list,
+and the zero blocks that follow some skin source copies (`source_extra`); morph shapes; event
+scripts. Two stale converter pointers (the layout's palette-name offset and each descriptor's
+texture-palette-name offset) are recomputed with the converter's own miscounts. A bank's pool
+layout (`pool_segments`: which sequences were converted together, shared or per-key payload
+pools, pool order) is read from the file. Repacked files are smaller than retail (tighter LZSS),
+so they always fit in place but are not the retail packed bytes. The JSON is your game's data:
+don't share it.
+
 ## How replace works
 
 1. The new file is packed the same way as the old one (LZSS 11/4 for almost everything; stored
@@ -235,6 +265,11 @@ overwrites.
 py test_mssb_files.py                      # synthetic disc (no game data) + quick real-disc checks
 $env:MSSB_DISC = "D:\Games\Mario Superstar Baseball (US).iso"
 $env:MSSB_SLOW = "1"; py test_mssb_files.py RealDisc   # decompress every file, real replace round trip
+py test_model_roundtrip.py                 # every character model and bank re-encodes identically (1 min)
+$env:MSSB_SLOW = "1"; py test_model_roundtrip.py      # ... and put back into a copy of the disc
 ```
+
+`MSSB_SLOW` round trips repack about 200 MB; build `tools\modding\lzss.c` first (see
+`tools/modding/test_lzss.py`) or they take a long time in pure Python.
 
 The full map of the data, with every table, format and loader, is in `.agent/data_map.md`.

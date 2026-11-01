@@ -132,6 +132,8 @@ def decode_display_list(data, offset, size, widths):
             count, = struct.unpack_from(">H", data, cursor + 1)
             cursor += 3
             vertices = []
+            if cursor + count * sum(widths) > end:
+                raise ValueError("GX primitive exceeds its display list")
             for _ in range(count):
                 vertex = []
                 for width in widths:
@@ -141,11 +143,11 @@ def decode_display_list(data, offset, size, widths):
                         vertex.append(struct.unpack_from(">H", data, cursor)[0])
                     cursor += width
                 vertices.append(vertex)
-            if cursor > end:
-                raise ValueError("GX primitive exceeds its display list")
             commands.append({"op": op, "vertices": vertices})
         else:
             raise ValueError("unsupported GX command 0x%02X" % op)
+        if cursor > end:
+            raise ValueError("GX command exceeds its display list")
     if commands and "nop" in commands[-1] and align(size - commands[-1]["nop"], 32) == size:
         commands.pop()
     return commands
@@ -322,14 +324,13 @@ def decode_geo(reader, base):
     return {"descriptors": descriptors}
 
 
-def decode_array(reader, layout, offset, extra=""):
-    array, count, quant, comps = reader.unpack("IHBB", layout + offset)
-    return array, count, quant, comps
-
-
 def decode_descriptor(reader, layout):
     """DODisplayLayout (0x34 in this game: the SDK's 0x18 bytes, a word the loader relocates,
-    then the bounding box min/max x, y, z) and everything it points to."""
+    then the bounding box min x, max x, min y, max y, min z, max z) and everything it points
+    to. Vertex arrays keep their raw components (value / 2**(quant & 15) for integer formats);
+    an interleaved array (comps 6) holds each skinned vertex's position then normal. Display
+    lists become commands; a primitive's vertices list the index of each attribute present in
+    the list's vertex descriptor (state 2), in GX attribute order."""
     position, color, texture, lighting, display, channels, pad8, pad16, extra = reader.unpack(
         "5IBBHI", layout)
     if extra:
@@ -339,14 +340,14 @@ def decode_descriptor(reader, layout):
               "states": []}
     interleaved = None
     if position:
-        array, count, quant, comps = decode_array(reader, layout, position)
+        array, count, quant, comps = reader.unpack("IHBB", layout + position)
         if comps not in (3, 6):
             raise ValueError("unsupported position layout")
         result["positions"] = {"quant": quant, "comps": comps,
                                "values": read_values(reader, layout + array, count, comps, quant)}
         interleaved = array if comps == 6 else None
     if color:
-        array, count, quant, comps = decode_array(reader, layout, color)
+        array, count, quant, comps = reader.unpack("IHBB", layout + color)
         size = COLOR_SIZE[quant >> 4]
         reader.check(layout + array, count * size)
         result["colors"] = {"quant": quant, "comps": comps,
