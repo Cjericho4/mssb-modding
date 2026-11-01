@@ -114,7 +114,7 @@ def check(spec, run, golden, ctx):
                                  {layout["bones"][i]["bone_id"]: (T or 0.0) / 30 for i in order})
         fwd_src = pose.forward_matrices(layout, pose.local_matrices(layout, rest, src, remap),
                                         world, bool(remap))
-        on_grid = T is None or float(T).is_integer()
+        on_grid = not t["source_on_key_grid_only"] or T is None or float(T).is_integer()
         judged_source += on_grid
         for k, i in enumerate(order):
             bid = layout["bones"][i]["bone_id"]
@@ -158,9 +158,12 @@ def check(spec, run, golden, ctx):
             text += "; first bad: retrace %d bone %d residual %.3g" % bad
         return text
     out = [verdict(names[0], bank_ok, cls["bank"], detail("bank"),
-                   first_bad["bank"] and first_bad["bank"][0]),
+                   first_bad["bank"] and first_bad["bank"][0],
+                   metrics={"max_residual": worst["bank"][0]}),
            verdict(names[1], source_ok, cls["source"], detail("source"),
-                   first_bad["source"] and first_bad["source"][0])]
+                   first_bad["source"] and first_bad["source"][0],
+                   metrics={"max_residual": worst["source"][0],
+                            "between_keys_residual": worst["between"]})]
     if golden is None or not golden["session"]["bones"].get(cid):
         out.append(verdict(names[2], True, skip=True, detail="no golden"))
     else:

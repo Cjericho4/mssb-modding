@@ -28,4 +28,5 @@ def check(spec, run, golden, ctx):
     return [verdict(name, len(bad) <= limit, cls,
                     "%d of %d frames differ%s" % (len(bad), len(a), (" (first: window frame %d)" %
                                                                     bad[0]) if bad else ""),
-                    bad[0] if bad else None, ["frames/%s/%04d.png" % (cid, bad[0])] if bad else [])]
+                    bad[0] if bad else None, ["frames/%s/%04d.png" % (cid, bad[0])] if bad else [],
+                    metrics={"differing_frames": len(bad), "frames": len(a)})]

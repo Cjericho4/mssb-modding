@@ -22,5 +22,12 @@
  },
  "timeouts": {
   "wall_seconds": 1200
+ },
+ "compare": {
+  "slower_pct": 25,
+  "slower_min_s": 10,
+  "residual_factor": 2.0,
+  "residual_floor": 1e-05,
+  "reason": "emutest.py compare flags a phase that got slower by more than slower_pct and slower_min_s, a residual that grew by residual_factor above residual_floor, any verdict or checkpoint frame that changed"
  }
 }

@@ -17,11 +17,11 @@ def check(spec, run, golden, ctx):
                                c["window"][0]))
             continue
         if golden is None:
-            out.append(verdict(name, True, detail="frame %d" % got))
+            out.append(verdict(name, True, detail="frame %d" % got, metrics={"frame": got}))
             continue
         ref = golden["arrivals"].get(c["id"])
         tol = t["input_tolerance_frames"] if c["kind"] == "input" else t["load_tolerance_frames"]
         ok = ref is not None and abs(got - ref) <= tol
         out.append(verdict(name, ok, "DESYNC", "frame %d, golden %s (tolerance %d)" % (
-            got, ref, tol), got))
+            got, ref, tol), got, metrics={"frame": got}))
     return out

@@ -466,6 +466,9 @@ def main():
     s = Session(args, plan)
     status = s.run()
     kept, total = s.collect_frames()
+    if (s.user / "Config").exists():  # the exact INIs and watch list this run used
+        shutil.copytree(str(s.user / "Config"), str(Path(args.out) / "config"), dirs_exist_ok=True)
+        shutil.copy(str(s.user / "MemoryWatcher" / "Locations.txt"), str(Path(args.out) / "config"))
     logfile = s.user / "Logs" / "dolphin.log"
     if logfile.exists():
         shutil.copy(str(logfile), str(Path(args.out) / "osreport.log"))
