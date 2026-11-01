@@ -322,6 +322,7 @@ def ensure_golden(reference, name, work, refresh=False, ref_hash=None, keep_all=
     (kind golden); the cache entry <work>/golden/<scenario>/<key>.json points at it. A cached
     golden is re-fingerprinted on every use: a changed file makes self_determinism FAIL
     (GOLDEN_ALTERED), so the run is INVALID."""
+    ensure_image()  # before the key: the key holds the image ID
     scen, plan, movie, cps = prepare(name)
     ref_hash = ref_hash or disc_hash(reference)
     key = golden_key(ref_hash, name, plan, movie)
@@ -340,7 +341,6 @@ def ensure_golden(reference, name, work, refresh=False, ref_hash=None, keep_all=
                     old["run_id"], now[:12], old["golden_hash"][:12])})
         return attach(golden, cps), old
     log("golden %s for %s: two runs of the reference disc ..." % (key, name))
-    ensure_image()
     with Run(work, "golden", name, keep_all) as run:
         a, b = finish([start_session(reference, plan, movie, run.folder / "a", run, "a", ref_hash),
                        start_session(reference, plan, movie, run.folder / "b", run, "b", ref_hash)])
