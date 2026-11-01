@@ -1,0 +1,170 @@
+{
+ "comment": "Expected outcomes as data. `target`: what a good disc must give. `canaries`: deliberately broken inputs played next to every full run; each must FAIL in `expect.check` with `expect.class` (and `pass` checks must PASS). A canary that passes, or fails in another class, makes the run INVALID: the suite has been weakened or broken.",
+ "suites": {
+  "tier1_preview": {
+   "target": {
+    "overall": "PASS",
+    "checks": {},
+    "comment": "overall: what a good disc must give. checks: per-check expectations that differ from PASS, as \"FAIL/<class>\" (an M2 fixture whose frames and golden bones legitimately differ lists frames.S1 and bones.golden.S1 here)"
+   },
+   "canaries": {
+    "N5_desync": {
+     "comment": "the polls of one frame left out of the movie before the first press: every later press lands one frame early. (A single dropped poll is absorbed: 2 polls per frame and presses held 2 frames.)",
+     "disc": "reference",
+     "movie": {
+      "drop_frames": {
+       "frame": 500,
+       "frames": 1
+      }
+     },
+     "expect": {
+      "check": "checkpoint.minigames_chosen",
+      "class": "DESYNC"
+     },
+     "pass": [
+      "boot"
+     ]
+    },
+    "N3_bone_id": {
+     "comment": "Bowser Jr.'s track-15 bank (preview, sequence 0): the track of bone 5 renamed to bone 250, which the body lacks, in the subfile and the ARAM master copy. The game plays bone 5 at rest; the bank link agrees (the written bank has no track for it), the source link (the retail glTF keys it) does not; Tier 0 flags the dangling track.",
+     "disc": {
+      "recipe": "N3",
+      "character": 19,
+      "sequence": 0,
+      "bone_id": 5,
+      "new_id": 250
+     },
+     "expect": {
+      "check": "bones.source.S1",
+      "class": "ANIM_TRACK_DROPPED"
+     },
+     "pass": [
+      "boot",
+      "bones.bank.S1"
+     ],
+     "audit": {
+      "check": "audit.bank_bones",
+      "class": "ANIM_TRACK_DROPPED"
+     }
+    }
+   },
+   "fixtures": {
+    "G0": {
+     "comment": "export Bowser Jr.'s preview Action (track 15 sequence 0) with export_gltf, import it unchanged: the importer must leave the bank byte-identical, so everything equals the golden",
+     "disc": {
+      "recipe": "G0",
+      "character": 19,
+      "track": 15,
+      "sequence": 0,
+      "bone_id": 23
+     },
+     "target": {
+      "overall": "PASS",
+      "checks": {}
+     }
+    },
+    "G1": {
+     "comment": "+30 degrees about bone 23's local X (upper arm) on every key of the preview Action in the glTF: the game must play the edited glTF (bones.source) and the written bank (bones.bank); the pose, so frames and golden bones, legitimately change",
+     "disc": {
+      "recipe": "G1",
+      "character": 19,
+      "track": 15,
+      "sequence": 0,
+      "bone_id": 23
+     },
+     "target": {
+      "overall": "PASS",
+      "checks": {
+       "frames.S1": "FAIL/FRAME_MISMATCH",
+       "bones.golden.S1": "FAIL/BONES_DIFFER"
+      }
+     }
+    },
+    "G3": {
+     "comment": "G1's edit, then every channel of the Action resampled LINEAR every 0.5 raw units (57 keys instead of 24 on the edited track): as G1",
+     "disc": {
+      "recipe": "G3",
+      "character": 19,
+      "track": 15,
+      "sequence": 0,
+      "bone_id": 23
+     },
+     "target": {
+      "overall": "PASS",
+      "checks": {
+       "frames.S1": "FAIL/FRAME_MISMATCH",
+       "bones.golden.S1": "FAIL/BONES_DIFFER"
+      }
+     }
+    }
+   }
+  },
+  "tier1_preview_long": {
+   "target": {
+    "overall": "PASS",
+    "checks": {},
+    "comment": "overall: what a good disc must give. checks: per-check expectations that differ from PASS, as \"FAIL/<class>\" (an M2 fixture whose frames and golden bones legitimately differ lists frames.S1 and bones.golden.S1 here)"
+   },
+   "canaries": {
+    "N5_desync": {
+     "comment": "the polls of one frame left out of the movie before the first press: every later press lands one frame early. (A single dropped poll is absorbed: 2 polls per frame and presses held 2 frames.)",
+     "disc": "reference",
+     "movie": {
+      "drop_frames": {
+       "frame": 500,
+       "frames": 1
+      }
+     },
+     "expect": {
+      "check": "checkpoint.minigames_chosen",
+      "class": "DESYNC"
+     },
+     "pass": [
+      "boot"
+     ]
+    },
+    "N3_bone_id": {
+     "comment": "Bowser Jr.'s track-15 bank (preview, sequence 0): the track of bone 5 renamed to bone 250, which the body lacks, in the subfile and the ARAM master copy. The game plays bone 5 at rest; the bank link agrees (the written bank has no track for it), the source link (the retail glTF keys it) does not; Tier 0 flags the dangling track.",
+     "disc": {
+      "recipe": "N3",
+      "character": 19,
+      "sequence": 0,
+      "bone_id": 5,
+      "new_id": 250
+     },
+     "expect": {
+      "check": "bones.source.S1",
+      "class": "ANIM_TRACK_DROPPED"
+     },
+     "pass": [
+      "boot",
+      "bones.bank.S1"
+     ],
+     "audit": {
+      "check": "audit.bank_bones",
+      "class": "ANIM_TRACK_DROPPED"
+     }
+    }
+   },
+   "fixtures": {
+    "G2": {
+     "comment": "the preview Action retimed 2x in the glTF (keys at 2x time, CUBICSPLINE tangents halved, extras raw_duration doubled): the game plays it at half speed, wrapping at 56 raw units; the 150-frame capture (75 raw units) covers the whole action so anim_timing judges key coverage",
+     "disc": {
+      "recipe": "G2",
+      "character": 19,
+      "track": 15,
+      "sequence": 0,
+      "bone_id": 23
+     },
+     "target": {
+      "overall": "PASS",
+      "checks": {
+       "frames.S1": "FAIL/FRAME_MISMATCH",
+       "bones.golden.S1": "FAIL/BONES_DIFFER"
+      }
+     }
+    }
+   }
+  }
+ }
+}

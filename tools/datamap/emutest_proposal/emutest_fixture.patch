@@ -1,0 +1,108 @@
+--- a/tools/emutest/emutest.py	2026-11-01 01:20:45.040772988 -0600
++++ b/tools/emutest/emutest.py	2026-11-01 01:02:28.256714440 -0700
+@@ -4,6 +4,8 @@
+ 
+     py emutest.py run     --disc <patched disc> [--reference <retail disc>] [--scenario tier1_preview]
+                           [--source-gltf edited.gltf] [--no-canaries]
++    py emutest.py run     --fixture G1 [--scenario tier1_preview]   # build an expected.json fixture
++                          (disc + source glTF) from the reference and judge it by its own target
+     py emutest.py golden  [--reference <retail disc>] [--scenario tier1_preview] [--refresh]
+     py emutest.py goto    <route> --disc <disc> [--frames 5] [--character N] [--read ADDR:SIZE]
+     py emutest.py audit   --disc <patched disc> [--reference <retail disc>]
+@@ -515,7 +517,15 @@
+     work = Path(args.work)
+     reference = reference_arg(args.reference)
+     suite = load_json(HERE / "expected.json")["suites"].get(args.scenario, {})
+-    expect = suite.get("target", {}).get("checks", {})
++    fixture = None
++    if args.fixture:
++        fixture = suite.get("fixtures", {}).get(args.fixture)
++        if fixture is None:
++            raise HarnessError("expected.json has no fixture %s for scenario %s (has: %s)" % (
++                args.fixture, args.scenario, ", ".join(suite.get("fixtures", {})) or "none"))
++    elif not args.disc:
++        raise HarnessError("run needs --disc or --fixture")
++    expect = (fixture or suite).get("target", {}).get("checks", {})
+     timings = {}
+     t0 = time.time()
+     ref_hash = disc_hash(reference)
+@@ -524,6 +534,10 @@
+     timings["golden"] = time.time() - t0
+     with Run(work, "run", args.scenario, args.keep_all) as run:
+         out, meta = run.folder, run.meta
++        if fixture:  # the fixture's disc and its source glTF, built from the reference (cached)
++            args.disc, args.source_gltf = fixtures.build_fixture(fixture["disc"], reference, work,
++                                                                 ref_hash)
++            meta["fixture"] = args.fixture
+         disc_h = disc_hash(args.disc)
+         unlocked = meta["lock_mismatch"]
+         if unlocked:
+@@ -571,14 +585,15 @@
+         det = gmeta["self_determinism"]
+         state = overall(target_all, det, canaries, unlocked, guarded=bool(canary_specs),
+                         expect=expect)
+-        want = suite.get("target", {}).get("overall")
++        want = (fixture or suite).get("target", {}).get("overall")
+         timings["total"] = time.time() - t_start
+         timings = {k: round(v, 1) for k, v in timings.items()}
+         run.metrics = {"timings": timings, "session": session_metrics(runs["target"]),
+                        **verdict_metrics(target_all),
+                        "canaries": {n: c["ok"] for n, c in canaries.items()}}
+         report = {"id": run.id, "git_commit": meta["git_commit"], "lock_hash": meta["lock_hash"],
+-                  "scenario": args.scenario, "overall": state, "expected": want,
++                  "scenario": args.scenario, "fixture": args.fixture, "overall": state,
++                  "expected": want,
+                   "matches_expected": state == want,
+                   "disc": str(args.disc), "disc_hash": disc_h, "reference": str(reference),
+                   "reference_hash": ref_hash, "source_gltf": args.source_gltf,
+@@ -826,7 +841,9 @@
+                         help="never prune capture frames of old runs")
+     sub = parser.add_subparsers(dest="cmd", required=True)
+     p = sub.add_parser("run")
+-    p.add_argument("--disc", required=True)
++    p.add_argument("--disc")
++    p.add_argument("--fixture", help="build this expected.json fixture of the scenario (disc and "
++                   "source glTF) from the reference instead of --disc/--source-gltf")
+     p.add_argument("--reference")
+     p.add_argument("--scenario", default="tier1_preview")
+     p.add_argument("--source-gltf", help="the glTF the edit was made from (bones.source); "
+--- a/tools/emutest/fixtures.py	2026-11-01 00:19:58.344049564 -0600
++++ b/tools/emutest/fixtures.py	2026-11-01 01:02:28.257714443 -0700
+@@ -7,6 +7,11 @@
+                 hash; the reference is never written:
+                 N3  rename one track's bone ID in a character's track-15 bank (both the disc
+                     subfile and the ARAM master copy): the game binds no track to that bone
++  G fixtures    the user's path (EMUTEST_DESIGN.md §4.2), built by build_fixture into the work
++                folder, cached by recipe + disc hash: export_gltf -> scripted glTF edit ->
++                import_anim; they give a disc and the edited glTF (the bones.source source)
++                G0  export, import unchanged          G1  +30 deg about one bone's local X
++                G2  one Action retimed 2x             G3  G1, then resampled every 0.5 raw units
+ """
+ import hashlib
+ import json
+@@ -18,6 +23,7 @@
+ sys.path.insert(0, str(HERE.parent / "datamap"))
+ import animations  # noqa: E402
+ import mssb_files  # noqa: E402
++import fixtures_g  # noqa: E402
+ 
+ import scenario  # noqa: E402
+ 
+@@ -61,3 +67,17 @@
+     w.finish()
+     (out / "fixture.json").write_text(json.dumps(spec, indent=1))
+     return out
++
++
++def build_fixture(spec, reference, work, ref_hash):
++    """(disc folder, source glTF) of a G fixture (cached by recipe + reference hash)."""
++    key = hashlib.sha256(json.dumps([spec, ref_hash], sort_keys=True).encode()).hexdigest()[:16]
++    out = Path(work) / "fixtures" / ("%s_%s" % (spec["recipe"], key))
++    disc, source = out / "disc", out / "source.gltf"
++    if (disc / "sys" / "main.dol").exists() and (out / "fixture.json").exists():
++        return disc, source
++    if out.exists():
++        shutil.rmtree(out)
++    fixtures_g.build_g(spec, reference, out)
++    (out / "fixture.json").write_text(json.dumps(spec, indent=1))
++    return disc, source
