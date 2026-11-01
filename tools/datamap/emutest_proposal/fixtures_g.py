@@ -9,7 +9,7 @@
   G2 gltf_retime      every key of one Action at 2x its time (CUBICSPLINE tangents halved,
                       extras raw_duration doubled): the game must play it at half speed
   G3 gltf_resample    G1's edit, then every channel of the Action resampled LINEAR at every
-                      game step (0.5 raw units): a different key count on every track
+                      Blender frame at 30 fps (1 raw unit; spec "step"): a different key count
 
 To install: merge build_g() into tools/emutest/fixtures.py's build_disc() as recipes "G0".."G3"
 (the spec carries character, track, sequence, bone_id), add the expected.json entries from
@@ -202,7 +202,7 @@ def build_g(spec, reference, out):
     if recipe == "G2":
         retime(doc, blob, name, spec.get("factor", 2.0))
     if recipe == "G3":
-        resample(doc, blob, name)
+        resample(doc, blob, name, spec.get("step", 1.0))
     if recipe not in ("G0", "G1", "G2", "G3"):
         raise ValueError("unknown fixture recipe %s" % recipe)
     out.mkdir(parents=True, exist_ok=True)

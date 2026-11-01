@@ -11,7 +11,7 @@ the Minigames character-select preview (Bowser Jr., charID 19, track 15 sequence
 | G0 `gltf_noop` | none | export → import is a no-op: the importer finds no changed track, the bank stays byte-identical | everything PASS, frames and golden bones included |
 | G1 `gltf_rotate_bone` | +30° about bone 23's local X (upper arm) on every rotation key of the preview Action (`q' = q·rx`) | importer conventions (axes, root turn, quaternion sign, bone mapping): the game plays the edited glTF on the right bone; only that track is re-encoded | bones.source, bones.bank, anim_timing, audit PASS; `frames.S1` FAIL/FRAME_MISMATCH and `bones.golden.S1` FAIL/BONES_DIFFER (the pose changed on purpose) |
 | G2 `gltf_retime` | every key of the Action at 2× its time, CUBICSPLINE tangents halved (they are per second), extras `raw_duration` doubled | the 30 Hz time scale, the duration field, key times: the game plays the Action at half speed and wraps at 56 raw units | as G1, on the new `tier1_preview_long` scenario |
-| G3 `gltf_resample` | G1's edit, then every channel of the Action resampled LINEAR every 0.5 raw units | a different key count (57 instead of 24 on the edited track; the importer keeps the other tracks, whose motion is unchanged) | as G1 |
+| G3 `gltf_resample` | G1's edit, then every channel of the Action resampled LINEAR at every Blender frame at 30 fps (1 raw unit), as Blender's sampled export does | a different key count (29 keys on the edited track instead of 24; the Hermite translation of bone 4 becomes 29 linear keys; tracks whose motion is unchanged are kept) | as G1 |
 
 Why G2 needs a longer capture: `anim_timing` only judges key coverage when the capture spans the
 whole action (`frames × 0.5 ≥ duration`); the retimed Action lasts 56 raw units, the Tier 1
@@ -60,6 +60,13 @@ reports say UNLOCKED; every verdict is still produced). Numbers are in the impor
 handback report.
 
 ## Notes for review
+
+* `anim_timing`'s key coverage cannot be met by a looping track keyed every 0.5 raw units: at
+  speed 0.5 the game goes 27.5 → 28 → 0.5 (it wraps past 0), so the segment [0, 0.5) is never
+  sampled and the check FAILs WRONG_ANIM_TIMING (seen with G3 at step 0.5, run
+  20261101_010708: "bone 23 [0,0.5)"). Nothing is skipped that the game would show at the
+  default speed. G3 therefore resamples at 1 raw unit (Blender's 30 fps frames). Worth a look:
+  count [0, t1) as covered when the window shows the wrap.
 
 * `bones.source` reads LINEAR rotations without a shortest-path flip (`pose._sample`), like the
   exporter declares. The importer makes consecutive keys share a hemisphere (the game's slerp

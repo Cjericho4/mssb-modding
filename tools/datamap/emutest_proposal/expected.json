@@ -81,13 +81,14 @@
      }
     },
     "G3": {
-     "comment": "G1's edit, then every channel of the Action resampled LINEAR every 0.5 raw units (57 keys instead of 24 on the edited track): as G1",
+     "comment": "G1's edit, then every channel of the Action resampled LINEAR at every Blender frame at 30 fps (step 1 raw unit; 29 keys instead of 24 on the edited track): as G1",
      "disc": {
       "recipe": "G3",
       "character": 19,
       "track": 15,
       "sequence": 0,
-      "bone_id": 23
+      "bone_id": 23,
+      "step": 1.0
      },
      "target": {
       "overall": "PASS",
