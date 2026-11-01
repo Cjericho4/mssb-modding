@@ -427,8 +427,9 @@ def choose_quantization(values, existing):
     biggest = max([abs(x) for x in flat] + [0.0])
     for shift in range(15, -1, -1):
         if round(biggest * (1 << shift)) <= 32767:
-            return (S16 << 4) | shift, existing is not None
-    return 0x40, existing is not None
+            quant = (S16 << 4) | shift
+            return quant, existing is not None and quant != existing
+    return 0x40, existing is not None and existing != 0x40
 
 
 def quantize(values, quant):

@@ -67,7 +67,7 @@
      p.add_argument("--scenario", default="tier1_preview")
      p.add_argument("--source-gltf", help="the glTF the edit was made from (bones.source); "
 --- a/tools/emutest/fixtures.py	2026-11-01 00:19:58.344049564 -0600
-+++ b/tools/emutest/fixtures.py	2026-11-01 01:02:28.257714443 -0700
++++ b/tools/emutest/fixtures.py	2026-11-01 01:06:45.459426836 -0700
 @@ -7,6 +7,11 @@
                  hash; the reference is never written:
                  N3  rename one track's bone ID in a character's track-15 bank (both the disc
@@ -88,7 +88,7 @@
  
  import scenario  # noqa: E402
  
-@@ -61,3 +67,17 @@
+@@ -61,3 +67,16 @@
      w.finish()
      (out / "fixture.json").write_text(json.dumps(spec, indent=1))
      return out
@@ -99,10 +99,9 @@
 +    key = hashlib.sha256(json.dumps([spec, ref_hash], sort_keys=True).encode()).hexdigest()[:16]
 +    out = Path(work) / "fixtures" / ("%s_%s" % (spec["recipe"], key))
 +    disc, source = out / "disc", out / "source.gltf"
-+    if (disc / "sys" / "main.dol").exists() and (out / "fixture.json").exists():
-+        return disc, source
-+    if out.exists():
-+        shutil.rmtree(out)
-+    fixtures_g.build_g(spec, reference, out)
-+    (out / "fixture.json").write_text(json.dumps(spec, indent=1))
-+    return disc, source
++    if not ((disc / "sys" / "main.dol").exists() and (out / "fixture.json").exists()):
++        if out.exists():
++            shutil.rmtree(out)
++        fixtures_g.build_g(spec, reference, out)
++        (out / "fixture.json").write_text(json.dumps(spec, indent=1))
++    return str(disc), str(source)

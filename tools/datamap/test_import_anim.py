@@ -77,7 +77,7 @@ class QuantizationTests(unittest.TestCase):
 
     def test_off_grid_takes_the_finest_s16(self):
         quant, changed = ia.choose_quantization([[0.1234567, 1.9]], 0x3E)
-        self.assertEqual((quant, changed), (0x3E, True))   # finest s16 that holds 1.9 is /16384
+        self.assertEqual((quant, changed), (0x3E, False))  # finest s16 that holds 1.9 is /16384
         quant, changed = ia.choose_quantization([[0.12345, 3.0]], 0x3E)
         self.assertEqual(quant, 0x3D)                        # 3.0 needs /8192
         self.assertTrue(changed)
