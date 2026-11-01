@@ -8,8 +8,9 @@ Without --rebuilt it first writes <out>/rebuilt (gpc.py rebuild-disc: every char
 and animation bank decoded, re-encoded and put back). Each disc then runs in the
 mssb-dolphin-check image (Dolphin 2503 from Debian trixie, OpenGL on Mesa's llvmpipe inside
 Xvfb, built from the Dockerfile here) with the key script (default to_match.keys: through the
-menus into an exhibition match, about 2.5 minutes) while every frame is dumped. compare.py then
-matches the two frame sequences and writes <out>/compare/report.json and pairs.png.
+menus into an exhibition match, about 4 minutes per disc) while every frame is dumped. compare.py then
+matches the two frame sequences and writes <out>/compare/report.json and pairs.png
+(--baseline: also <out>/baseline/, the original against a second run of itself).
 Needs Docker; stdlib Python 3.8+. Frame dumps (about 1 GB per run) are deleted unless
 --keep-frames. Everything written is game footage of your own disc: don't share it.
 """
@@ -53,6 +54,8 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--keys", type=Path, default=HERE / "to_match.keys",
                         help="key script in this folder (default to_match.keys)")
+    parser.add_argument("--baseline", action="store_true",
+                        help="run the original a second time and compare the two (the noise level)")
     parser.add_argument("--keep-frames", action="store_true")
     args = parser.parse_args()
     if args.out.exists():
@@ -69,11 +72,18 @@ def main():
     docker("build", "-t", IMAGE, HERE)
     run_disc(args.disc, args.out / "original", args.keys)
     run_disc(rebuilt, args.out / "rebuilt_run", args.keys)
-    docker("run", "--rm", *user_args(), "-v", "%s:/out" % args.out.resolve(), "-v",
-           "%s:/s:ro" % HERE, IMAGE, "python3", "/s/compare.py", "/out/original/frames",
-           "/out/rebuilt_run/frames", "/out/compare")
+    runs = ["original", "rebuilt_run"]
+    compares = [("rebuilt_run", "compare")]
+    if args.baseline:
+        run_disc(args.disc, args.out / "original_again", args.keys)
+        runs.append("original_again")
+        compares.append(("original_again", "baseline"))
+    for run, name in compares:
+        docker("run", "--rm", *user_args(), "-v", "%s:/out" % args.out.resolve(), "-v",
+               "%s:/s:ro" % HERE, IMAGE, "python3", "/s/compare.py", "/out/original/frames",
+               "/out/%s/frames" % run, "/out/" + name)
     if not args.keep_frames:
-        for run in ("original", "rebuilt_run"):
+        for run in runs:
             for frame in (args.out / run / "frames").glob("*.png"):
                 frame.unlink()
     print("report: %s" % (args.out / "compare" / "report.json"))
