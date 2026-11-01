@@ -668,3 +668,46 @@ Driver mode (P1), S2–S7 and Tier 2, regions and the pixel kinds, cursor routes
 characters, fixtures beyond the two canaries (G0–G3, F1–F8, N1, N2, N4, N6), left-handed batter
 flips outside the preview's remap, morphs, the video dump, and a run of the harness on Windows
 (WINDOWS.md is written from the Linux runs).
+
+### Review fixes (2026-11-01, after the independent M1 review)
+
+* **No vacuous passes.** Each bone link must judge `min_judged_fraction` (1.0) of all bone
+  samples in the capture, the capture must have bone data on every frame, and frames that blend
+  (weight ≠ 1) are not judged; short of that the link FAILs as INCONCLUSIVE. A declared oracle
+  that SKIPs makes the run INCONCLUSIVE (never PASS) unless the scenario sets `allow_skip`.
+  bones.bank failing is called ORACLE_INCONSISTENT only when bones.source passed with full
+  judgement.
+* **bones.source is judged on every frame.** `export_gltf` now keys each Action at the bank's own
+  key times with the game's interpolation where glTF has it: STEP, LINEAR (rotations: slerp
+  without a shortest-path flip, as the game), CUBICSPLINE for Hermite (no ease) and Bezier
+  channels (tangents per second). Squad rotations, eased Hermite and Euler channels are resampled
+  every 0.5 raw units (the game's step at the default speed) and listed in the Action's extras
+  `dense_samplers`; a bone using one is judged only on that grid. On retail S1 every channel is
+  exact (all slerp rotations, one Hermite translation): bones.source max residual 8.6e-6 over
+  all 3,870 bone samples (was: 45 of 90 frames judged). The old key-grid rule is gone. Retail
+  bank survey: 266k slerp, 12.4k squad, 15k Hermite translation, 2.7k linear scale tracks.
+* **anim_timing**: every bound pipe's previousTime advances by the expected speed (0.5) per
+  retrace and wraps at its track duration (28 for Bowser Jr.'s sequence 0, seen twice in the
+  window); the source action's duration equals the bank's; every key segment at least one game
+  step wide is sampled once the window covers the action (310 segments on retail).
+* The reviewer's discs: tangent ×15 (keys untouched) now fails bones.source SOURCE_MISMATCH with
+  bones.bank passing; keyedit/aramonly fail bones.source SOURCE_MISMATCH (aramonly also Tier 0
+  audit.track15); doctored sessions (pt + 0.25, all frames "actor changed", one blended frame)
+  FAIL or are INCONCLUSIVE instead of passing.
+* **The golden is re-fingerprinted on every use** (events, frame PNG bytes, bones); a changed
+  golden file gives self_determinism FAIL GOLDEN_ALTERED, so the run is INVALID. The golden key
+  holds the image ID and the cache records the lock hash it was made under.
+* **Transcripts never go missing**: every command (audit included) runs inside a run folder that
+  is closed in all cases (verdict HARNESS_ERROR and traceback.txt on an exception), indexed, and
+  its containers are stopped. `--source-gltf` (with separate .bin buffers) is copied into the run
+  folder and hashed. Replay checks every disc hash before starting anything. Capture frames of
+  runs older than the last 20 are pruned (goldens in use excepted; `--keep-all` disables).
+* `runs` shows the lock state and disc hash; `compare` reports git/lock/image/disc changes and by
+  default pairs the last run with the previous run of the same scenario **on the same disc**.
+* **The lock follows imports** (modulefinder over emutest.py and dolphin_session.py): it now
+  covers tools/modding/clone_character.py (ISO and LZSS code), datamap formats.py, stats.py,
+  sound.py besides the decoders. The image is rebuilt when the Dockerfile changes (label), every
+  package version is listed in /etc/emutest-packages.txt and its hash recorded per session, and
+  the harness runs Python with -B.
+* `expected.json` targets take per-check expectations ("FAIL/<class>") for M2 fixtures whose
+  frames and golden bones legitimately differ; reports say whether the overall matched.

@@ -14,7 +14,8 @@ py tools\emutest\emutest.py run --disc D:\Games\mssb_mod.iso --reference $retail
 
 The first run builds the `mssb-emutest` image (Debian's Dolphin 2503, a few minutes) and the
 golden (two runs of the retail disc, about 3 minutes); after that a run takes about 90 seconds and
-prints PASS, FAIL, INVALID, UNLOCKED or UNGUARDED. The report, the captured frames and the logs
+prints PASS, FAIL, INCONCLUSIVE (a check could not judge), INVALID, UNLOCKED, UNGUARDED or
+HARNESS_ERROR. The report, the captured frames and the logs
 are in `.scratch\emutest\runs\<run id>\` (`report.md` first). They are pictures and memory of your
 own game: don't share them.
 

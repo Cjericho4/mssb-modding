@@ -99,6 +99,21 @@ class CanaryTest(unittest.TestCase):
     def test_nondeterministic_golden_invalidates(self):
         self.assertEqual(emutest.overall([PASS], {"status": "FAIL"}, {}, []), "INVALID")
 
+    def test_skipped_oracle_is_inconclusive_never_pass(self):
+        skip = {"check": "bones.bank.S1", "status": "SKIP", "class": None}
+        self.assertEqual(emutest.overall([PASS, skip], DET_OK, {}, []), "INCONCLUSIVE")
+        self.assertEqual(emutest.overall([PASS, dict(skip, allow_skip=True)], DET_OK, {}, []),
+                         "PASS")
+
+    def test_expected_fixture_failure(self):
+        frames = {"check": "frames.S1", "status": "FAIL", "class": "FRAME_MISMATCH"}
+        expect = {"frames.S1": "FAIL/FRAME_MISMATCH"}
+        self.assertEqual(emutest.overall([PASS, frames], DET_OK, {}, [], expect=expect), "PASS")
+        other = dict(frames, **{"class": "DESYNC"})
+        self.assertEqual(emutest.overall([PASS, other], DET_OK, {}, [], expect=expect), "FAIL")
+        self.assertEqual(emutest.overall([PASS, dict(PASS, check="frames.S1")], DET_OK, {}, [],
+                                         expect=expect), "FAIL")
+
     def test_skipped_canaries_never_pass(self):
         self.assertEqual(emutest.overall([PASS], DET_OK, {}, [], guarded=False), "UNGUARDED")
 
