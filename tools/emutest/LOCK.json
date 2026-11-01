@@ -1,0 +1,33 @@
+{
+ "base_image": "debian:trixie@sha256:2dc419c6d7fe3dad0a2f9fd469c34cc90b0f9ba642d8fde837fe3d7d34a0e7f1",
+ "dolphin_version": "2503+dfsg-1+deb13u1",
+ "files": {
+  "datamap/animations.py": "a406702de6095a992560a90b0d82dc438d6dd342795f04877be4762084c2fe3a",
+  "datamap/catalog.py": "f0446aa1306e5fbfa103ed8fe0679071beecd0086c29216da4d8c3cdbfb7d5a4",
+  "datamap/disc.py": "e521c2e70a1bc71d9dc288b006c47475c5d3f337324828654e79b4e852cca387",
+  "datamap/export_gltf.py": "a00a1129ec9e3869f6a14813d33f2fe842dba5aa3407d881bf021fcc1bd940ce",
+  "datamap/mssb_files.py": "200e83f9f51c4df0f46e158175d71d1e8705e7cc74491d90b9793a953528b9fd",
+  "emutest/Dockerfile": "898517b25dd6ad599fa10a19eef6e9bbbaf13fd41b55f6b009eec89ce198e7cf",
+  "emutest/addr.py": "2511e69762b2e8f7348ca3d7139100f5309fe39759d48599652fa4a16f75b6e2",
+  "emutest/audit.py": "25dcda33b561b22e4167aa7254ca9b8e6991070ece9cb0992863d785366b8f77",
+  "emutest/dolphin_session.py": "4ec431489a5091f0cf64f6f004a117823392763884f966bc4ae7caada7b7c4f8",
+  "emutest/dtm.py": "89b72216d7a7f5a455d4de672c7ff16dd7da03dce476ac626b87b1dc383ae20d",
+  "emutest/emutest.py": "e5a03629fd55ec3e6acc65e47c502a12dc182b9d3eec2ebccc9bd3ce9e58351d",
+  "emutest/expected.json": "b784aa6332264059361b9cec61c55058c83f45358f9721cfa2e4045ca753a979",
+  "emutest/fixtures.py": "21410d749d28e2fcdf520377bb9f56250aa1a5d2f276ddf0c6a7201aa039ea78",
+  "emutest/gdb.py": "8dd98a760132f30b9e2429ff5d7f007c00a9555ef9ba488a94164fa9170af1a2",
+  "emutest/lock.py": "2b3e69de20e481ab4d4ea8b42f1428c614750542637da0ecc2448f12d6a1ed3c",
+  "emutest/oracles/__init__.py": "fde22b1e402c7e0a612add639cfda6e0232e7c397f53ceb8c20628d5fbd8c100",
+  "emutest/oracles/bones.py": "3ece6cb15d96e9cc247a1294dd3735b6a25910bf26a6469abfc20eeef291bf58",
+  "emutest/oracles/boot.py": "f6fe5a237304b0c729df2f0c5478910c397d79808b976008879be64115f5794e",
+  "emutest/oracles/checkpoints.py": "55b1a7d0216800a60b8c90f81dad9ce7cee4896d37d5878c606bd91a1a8a85ae",
+  "emutest/oracles/events.py": "374a376f03b6da1ed24db475ace07bd7fa78111a2217e8b223bf0085d93b508a",
+  "emutest/oracles/frames.py": "45e1251a76aa3c48a718e7cadf1b4e40323185562e17233a1d812c894cef3998",
+  "emutest/oracles/memory.py": "289e164b9f7fdd57a7d2089715aada5157b52a17c6becf2058248eee642261b4",
+  "emutest/pose.py": "7e77ab15bc420ec098e60e35e015a1628ef5239855211faa7f388d293b887bb5",
+  "emutest/scenario.py": "06ffbdc21f907ad49e4ee6137ac3a32ebe80dc4a31fc4bcf42212a420cb08b99",
+  "emutest/scenarios/routes.json": "dbec2653e07b06955724d6862316d5f9cb157d40904a1d507b55b8198a270e1b",
+  "emutest/scenarios/tier1_preview.json": "a45d1248cb3eb8f77deda755970dcc2e13b160bc91e415ded478f697099ddc87",
+  "emutest/thresholds.json": "d54812f21f572bf9582f89b1f3fd8abfc831def7ba873d68a759a248f6f049bd"
+ }
+}

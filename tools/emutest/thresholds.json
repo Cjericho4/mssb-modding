@@ -1,0 +1,26 @@
+{
+ "comment": "Every tolerance the oracles use. Changing one changes what the suite checks: run `emutest.py lock` and commit as a relock.",
+ "checkpoints": {
+  "input_tolerance_frames": 0,
+  "load_tolerance_frames": 8,
+  "reason": "an input checkpoint is caused by a press of its own route and lands on a fixed frame; a load checkpoint follows disc reads whose duration depends on file placement and packed size"
+ },
+ "events": {
+  "load_shift_frames": 8,
+  "compare_regs": true,
+  "reason": "breakpoint events must come in the same order with the same arguments; each may move by a few frames with load time"
+ },
+ "frames": {
+  "max_differing_frames": 0,
+  "reason": "frames are a pure function of disc, Dolphin build, config and movie: any difference is real"
+ },
+ "bones": {
+  "abs": 0.002,
+  "rel": 0.0001,
+  "source_on_key_grid_only": true,
+  "reason": "element tolerance max(abs, rel*|value|) on the 12 stored matrix elements. bones.bank matched to 1e-6 on retail (P5). bones.source matched to 1e-6 where the game sampled at a glTF key time (integer raw frames) but differs by up to 8.8e-3 at half frames, because the glTF holds 30 fps samples joined by LINEAR/slerp while the game interpolates the bank's real keys (squad, Hermite); so the source link is judged on key-grid frames and the in-between residual is reported, not judged"
+ },
+ "timeouts": {
+  "wall_seconds": 1200
+ }
+}

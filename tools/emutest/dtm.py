@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Dolphin input movies (.dtm, Dolphin 2503 `DTMHeader`) from scenario steps, and back.
 
-    py dtm.py build scenarios/tier1_preview.json out.dtm [--drop POLL]
+    py dtm.py build scenarios/tier1_preview.json out.dtm [--drop POLL ...]
     py dtm.py steps recorded.dtm            # print a GUI-recorded movie as scenario steps
 
 A movie is a 256-byte header and one 8-byte GameCube pad record per SI poll. The header pins the
@@ -71,18 +71,13 @@ def records(steps, tail=60):
     return polls
 
 
-def build(steps, tail=60, drop=None):
-    """The .dtm bytes; `drop` removes the record of one poll (the N5 desync control)."""
+def build(steps, tail=60, drop=()):
+    """The .dtm bytes; `drop` lists polls whose records are left out (the N5 desync control)."""
     polls = records(steps, tail)
-    if drop is not None:
-        del polls[drop]
+    for poll in sorted(drop, reverse=True):
+        del polls[poll]
     body = b"".join(RECORD.pack(b | CONNECTED, 0, 0, x, y, 128, 128) for b, x, y in polls)
     return header(len(polls)) + body
-
-
-def input_steps(scenario):
-    """The input steps of a scenario (steps that press something)."""
-    return [s for s in scenario["steps"] if "at" in s and ("buttons" in s or "stick" in s)]
 
 
 def to_steps(data):
@@ -116,13 +111,16 @@ def main():
     b = sub.add_parser("build")
     b.add_argument("scenario", type=Path)
     b.add_argument("out", type=Path)
-    b.add_argument("--drop", type=int, help="leave out the record of this poll")
+    b.add_argument("--drop", type=int, nargs="*", default=[], help="leave out these polls")
     s = sub.add_parser("steps")
     s.add_argument("movie", type=Path)
     args = parser.parse_args()
     if args.cmd == "build":
         scenario = json.loads(args.scenario.read_text())
-        args.out.write_bytes(build(input_steps(scenario), scenario.get("tail", 60), args.drop))
+        import scenario as sc
+        routes = sc.load_routes()
+        steps = sc.input_steps(routes, scenario["routes"], scenario.get("params", {}))
+        args.out.write_bytes(build(steps, drop=args.drop))
     else:
         print(json.dumps(to_steps(args.movie.read_bytes()), indent=1))
 

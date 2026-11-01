@@ -1,0 +1,22 @@
+{
+ "id": "tier1_preview",
+ "comment": "Tier 1 (fast): boot -> main menu -> Minigames -> character select. The select screen's 3D preview is the only menu that builds a character from the ARAM hi body with the track-15 bank (fn_80016710; the exhibition captain select draws the separate menu_char_a scenes). S1 captures 90 frames from the moment the preview has loaded, with every bone of slot 0 read at each retrace. The character is the screen's default cursor (Bowser Jr., 19); other characters need cursor routes (M2).",
+ "routes": ["main_menu", "minigames", "char_preview"],
+ "params": {"character": 19},
+ "watches": ["sceneSel", "sceneState", "gameMode", "loadState", "pad0", "slot0_char", "slot0_anim"],
+ "breaks": ["preview", "slot_fill", "model_built", "track15", "subitems"],
+ "captures": [
+  {"id": "S1", "anchor": {"checkpoint": "preview_ready"}, "frames": 90,
+   "bones": {"slot": 0}}
+ ],
+ "end_after": 30,
+ "oracles": [
+  {"kind": "boot"},
+  {"kind": "checkpoints"},
+  {"kind": "events", "breaks": ["preview", "slot_fill", "model_built", "track15", "subitems"]},
+  {"kind": "frames", "capture": "S1"},
+  {"kind": "bones", "capture": "S1", "slot": 0, "character": "$character",
+   "body": "master_body", "bank": {"file": "master", "track": 15}, "sequence_base": 105},
+  {"kind": "memory", "id": "preview_slot", "at": "preview", "expect": {"regs.3": "$character", "regs.4": 0}}
+ ]
+}

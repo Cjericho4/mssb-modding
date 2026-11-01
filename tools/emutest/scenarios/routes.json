@@ -1,0 +1,71 @@
+{
+ "comment": "Screens as reusable routes. A route's steps and checkpoint windows are frames relative to the route's start; a route starts where the previous one ends (its `length`). `frame` = the VI retrace (counted from the game's VIInit) on which the game sees the input; dtm.py turns it into SI polls (2 polls per retrace, offset 2). Every press sits >= 60 frames after the golden arrival of its screen. Checkpoint kinds: input = the change is caused by a press of this route and must land on the golden's frame exactly; load = its frame may shift by thresholds.json checkpoints.load_tolerance_frames. Timings from pilot runs on retail GYQE01 (EMUTEST_DESIGN.md, M1 findings).",
+ "watches": {
+  "sceneSel": {"addr": "lbl_803CBBCC", "offsets": [2], "type": "u16"},
+  "sceneState": {"addr": "lbl_803CBBCC", "offsets": [4], "type": "u16"},
+  "gameMode": {"addr": "g_d_GameSettings+7", "type": "u8"},
+  "loadState": {"addr": "g_hugeAnimStruct+0x2D77", "type": "u8"},
+  "pad0": {"addr": "lbl_803C77B8", "type": "u32"},
+  "slot0_char": {"addr": "g_hugeAnimStruct+0x2C50", "offsets": [594], "type": "s8"},
+  "slot0_anim": {"addr": "g_hugeAnimStruct+0x2C50", "offsets": [98], "type": "s16"}
+ },
+ "breaks": {
+  "preview": {"addr": "fn_80016710", "regs": [3, 4, 67], "limit": 1, "comment": "r3 charID, r4 slot, r67 LR"},
+  "slot_fill": {"addr": "fn_8001758C", "regs": [4, 5, 6, 7, 9, 10], "limit": 1, "comment": "r4 slot, r5 charID, r6 team, r7 player, r9 slotKind, r10 variant"},
+  "model_built": {"addr": "fn_80017814", "regs": [4, 5], "limit": 1},
+  "track15": {"addr": "fn_80021BBC", "regs": [3], "limit": 1, "comment": "track-15 bank from ARAM master[432+charID]"},
+  "subitems": {"addr": "fn_80012B90", "regs": [], "limit": 1}
+ },
+ "crash": ["OSPanic", "__OSUnhandledException"],
+ "routes": {
+  "main_menu": {
+   "comment": "boot: health screen, intro, title, memory card (fresh card each run: 'creating save file'), main menu with the cursor on Exhibition",
+   "after": null,
+   "length": 1700,
+   "steps": [
+    {"frame": 598, "hold": 2, "buttons": ["A"]},
+    {"frame": 873, "hold": 2, "buttons": ["Start"]},
+    {"frame": 1023, "hold": 2, "buttons": ["Start"]},
+    {"frame": 1148, "hold": 2, "buttons": ["A"]},
+    {"frame": 1223, "hold": 2, "buttons": ["A"]},
+    {"frame": 1298, "hold": 2, "buttons": ["A"]},
+    {"frame": 1373, "hold": 2, "buttons": ["A"]},
+    {"frame": 1448, "hold": 2, "buttons": ["A"]},
+    {"frame": 1523, "hold": 2, "buttons": ["A"]},
+    {"frame": 1598, "hold": 2, "buttons": ["A"]}
+   ],
+   "checkpoints": [
+    {"id": "main_menu", "kind": "load", "all": {"sceneSel": 5, "sceneState": 2}, "window": [1500, 1700]}
+   ]
+  },
+  "minigames": {
+   "comment": "main menu: Down x3 to Minigames, A; the minigame list opens with Bob-omb Derby selected",
+   "after": "main_menu",
+   "length": 260,
+   "steps": [
+    {"frame": 23, "hold": 2, "buttons": ["Down"]},
+    {"frame": 73, "hold": 2, "buttons": ["Down"]},
+    {"frame": 123, "hold": 2, "buttons": ["Down"]},
+    {"frame": 223, "hold": 2, "buttons": ["A"]}
+   ],
+   "checkpoints": [
+    {"id": "minigames_chosen", "kind": "input", "all": {"gameMode": 7}, "window": [200, 240]},
+    {"id": "minigame_list", "kind": "load", "all": {"gameMode": 7, "sceneSel": 4, "sceneState": 0}, "window": [200, 260]}
+   ]
+  },
+  "char_preview": {
+   "comment": "minigame list: A (Bob-omb Derby), A; the character select opens on Bowser Jr. (charID 19) and the 3D preview loads him: fn_80016710(19, slot 0) -> hi body from ARAM, track-15 bank from ARAM, bat + hands",
+   "after": "minigames",
+   "length": 230,
+   "params": {"character": 19},
+   "steps": [
+    {"frame": 65, "hold": 2, "buttons": ["A"]},
+    {"frame": 165, "hold": 2, "buttons": ["A"]}
+   ],
+   "checkpoints": [
+    {"id": "preview_requested", "kind": "load", "break": "preview", "regs": {"3": "$character", "4": 0}, "window": [165, 230]},
+    {"id": "preview_ready", "kind": "load", "all": {"loadState": 0, "slot0_char": "$character", "slot0_anim": 105}, "after": "preview_requested", "window": [165, 230], "on_miss": "HANG"}
+   ]
+  }
+ }
+}
