@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """Decode and re-encode GYQE01 character models: body `.gpc` files and sub-items (hands/gloves).
 
-Stdlib only. decode(data) turns a model file into plain Python data (lists, dicts, numbers,
-strings, and bytes for texture pixels); encode(model) lays that data out again the way the
-retail converter did, recomputing every offset, table, copy and padding byte. For every retail
-character model encode(decode(data)) == data (test_gpc_roundtrip.py).
+Stdlib only. decode(data) turns a model file into plain JSON-compatible data (lists, dicts,
+numbers, strings; byte blobs as hex); encode(model) lays that data out again the way the retail
+converter did, recomputing every offset, table, copy and padding byte. For every retail
+character model encode(decode(data)) == data (test_model_roundtrip.py).
+
+    py gpc.py check  subfile.0.gpc              # decode, re-encode, compare
+    py gpc.py decode subfile.0.gpc mario.json   # local game data: don't share the JSON
+    py gpc.py encode mario.json mario.gpc
 
 Files (unrelocated; offsets relative to the file unless noted):
 * body (`subfile.(c*19+0/1)`, `master.0..32`): root {texture archive, actor layout, geo
@@ -188,7 +192,7 @@ def decode_textures(reader, base):
             blocks.setdefault(data, []).append((texture_size(header), "data", i))
         if palette:
             blocks.setdefault(palette, []).append((palette_size(header), "palette", i))
-    textures = [{"header": header} for _, _, header in headers]
+    textures = [{"header": header.hex()} for _, _, header in headers]
     order = []
     starts = sorted(blocks) + [None]
     for off, end in zip(starts, starts[1:]):
@@ -196,7 +200,7 @@ def decode_textures(reader, base):
         if end is not None and end - off < size:
             raise ValueError("texture %d %s overlaps the next block" % (owner, kind))
         reader.check(base + off, size)
-        textures[owner][kind] = bytes(reader.data[base + off:base + off + size])
+        textures[owner][kind] = reader.data[base + off:base + off + size].hex()
         order.append([kind, owner])
         for other_size, other_kind, i in blocks[off]:
             if i != owner or other_kind != kind:
@@ -232,12 +236,12 @@ def encode_textures(archive):
     offsets = {}
     for kind, i in archive["order"]:
         offsets[kind, i] = out.align(32)
-        out.write(textures[i][kind])
+        out.write(bytes.fromhex(textures[i][kind]))
     for i, texture in enumerate(textures):
         if "data_shared_with" in texture:
             offsets["data", i] = offsets["data", texture["data_shared_with"]]
         out.patch(table + 0x20 * i, "II", offsets["data", i], offsets.get(("palette", i), 0))
-        out.data[table + 0x20 * i + 8:table + 0x20 * (i + 1)] = texture["header"]
+        out.data[table + 0x20 * i + 8:table + 0x20 * (i + 1)] = bytes.fromhex(texture["header"])
     return bytes(out.data)
 
 
@@ -911,22 +915,31 @@ def encode(model):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("file", type=Path, help="an extracted body .gpc or sub-item file")
-    parser.add_argument("--out", type=Path, help="write the decoded model as JSON here")
+    sub = parser.add_subparsers(dest="command", required=True)
+    one = sub.add_parser("check", help="decode a model file and check it re-encodes identically")
+    one.add_argument("file", type=Path)
+    one = sub.add_parser("decode", help="model file -> JSON")
+    one.add_argument("file", type=Path)
+    one.add_argument("out", type=Path)
+    one = sub.add_parser("encode", help="JSON (from decode) -> model file")
+    one.add_argument("json", type=Path)
+    one.add_argument("out", type=Path)
     args = parser.parse_args()
-    data = args.file.read_bytes()
-    model = decode(data)
-    same = encode(model) == data
-    print("%s: %s, %d descriptors; re-encodes %s" % (
-        args.file, model["kind"], len(model["geo"]["descriptors"]),
-        "identically" if same else "DIFFERENTLY"))
-    if args.out:
-        def default(value):
-            if isinstance(value, bytes):
-                return value.hex()
-            raise TypeError(type(value))
-        args.out.write_text(json.dumps(model, default=default) + "\n", encoding="utf-8")
-    return 0 if same else 1
+    try:
+        if args.command == "encode":
+            args.out.write_bytes(encode(json.loads(args.json.read_text(encoding="utf-8"))))
+            return 0
+        data = args.file.read_bytes()
+        model = decode(data)
+        if args.command == "decode":
+            args.out.write_text(json.dumps(model, allow_nan=False) + "\n", encoding="utf-8")
+        same = encode(model) == data
+        print("%s: %s, %d bones, %d descriptors; re-encodes %s" % (
+            args.file, model["kind"], len(model["layout"]["bones"]),
+            len(model["geo"]["descriptors"]), "identically" if same else "DIFFERENTLY"))
+        return 0 if same else 1
+    except (ValueError, OSError, KeyError) as error:
+        parser.exit(2, "error: %s\n" % error)
 
 
 if __name__ == "__main__":
