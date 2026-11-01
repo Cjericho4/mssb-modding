@@ -9,6 +9,7 @@ character model encode(decode(data)) == data (test_model_roundtrip.py).
     py gpc.py check  subfile.0.gpc              # decode, re-encode, compare
     py gpc.py decode subfile.0.gpc mario.json   # local game data: don't share the JSON
     py gpc.py encode mario.json mario.gpc
+    py gpc.py rebuild-disc <disc> roundtrip.iso   # every character file re-encoded, put back
 
 Files (unrelocated; offsets relative to the file unless noted):
 * body (`subfile.(c*19+0/1)`, `master.0..32`): root {texture archive, actor layout, geo
@@ -913,6 +914,93 @@ def encode(model):
     return bytes(out.data)
 
 
+# ---------------------------------------------------------------------------------------------
+# every character model and animation bank on a disc
+# ---------------------------------------------------------------------------------------------
+def character_files(cat):
+    """[(catalog file, kind)] for every distinct character file: kind "model" (body or
+    sub-item), "textures" (ARAM texture overlay), "script" (ARAM event script) or "bank"."""
+    def unique(ids):
+        files = {}
+        for name in ids:
+            f = cat.find(name)
+            files.setdefault(f.id, f)
+        return list(files.values())
+
+    disc = ["subfile.%d" % (c * 19 + t) for c in range(54) for t in (0, 1)]
+    disc += ["subitem.%d" % i for i in range(54 * 6)]
+    result = [(f, "model") for f in unique(disc)]
+    for f in unique(["master.%d" % i for i in range(54)]):
+        result.append((f, "model" if f.refs[0].index < 33 else "textures"))
+    # master 54 + c*7 + k: sub-item models and event scripts (mostly k 0..3 and 4..6); a model
+    # starts with its layout offset 0x20
+    for f in unique(["master.%d" % i for i in range(54, 432)]):
+        result.append((f, "model" if cat.head(f, 4) == b"\0\0\0\x20" else "script"))
+    scripts = [f.id for f in cat.files.values()
+               if f.refs[0].table["id"] == "master" and f.refs[0].index >= 486]
+    result += [(f, "script") for f in unique(scripts)]
+    banks = ["subfile.%d" % (c * 19 + t) for c in range(54) for t in range(2, 19)]
+    result += [(f, "bank") for f in unique(banks + ["master.%d" % (432 + c) for c in range(54)])]
+    return result
+
+
+def reencode(data, kind):
+    """Decode a character file of `kind` (character_files) and encode it again."""
+    import animations
+    if kind == "model":
+        return encode(json.loads(json.dumps(decode(data), allow_nan=False)))  # via JSON too
+    if kind == "textures":
+        return encode_textures(decode_textures(Reader(data), 0))
+    if kind == "script":
+        return encode_script(decode_script(Reader(data), 0))
+    return animations.write_bank(animations.parse_bank(data, keyframes=True))
+
+
+def rebuild_disc(source, out, log=print):
+    """Write a copy of `source` (disc folder or ISO) to `out` (folder, or ISO if it ends in
+    .iso) with every character model and bank decoded, re-encoded and put back through
+    mssb_files' replace logic. Returns {replaced, same_packed, moved}."""
+    import shutil
+    import tempfile
+    import mssb_files as mf
+    import disc as dm
+    source, out = Path(source), Path(out)
+    if out.exists():
+        raise ValueError("%s already exists" % out)
+    iso = out.suffix.lower() == ".iso"
+    root = Path(tempfile.mkdtemp(prefix="mssb_rebuild_", dir=str(out.parent))) / "disc" \
+        if iso else out
+    stats = {"replaced": 0, "same_packed": 0, "moved": 0}
+    try:
+        log("copying %s ..." % source)
+        if source.is_file():
+            dm.cc.extract_iso(source, root, log)
+        else:
+            shutil.copytree(str(source), str(root))
+        work = mf.Work(root)
+        orig_fst = bytes(work.disc.fst)
+        for f, kind in character_files(work.cat):
+            data = work.cat.data(f)
+            new = reencode(data, kind)
+            if new != data:
+                raise ValueError("%s does not re-encode identically" % f.id)
+            packed, _, _ = mf.build_packed(f, new)
+            stats["same_packed"] += packed == work.cat.raw(f)
+            report = mf.apply_replace(work, f.id, new)
+            stats["moved"] += not report["placement"].startswith("in place")
+            stats["replaced"] += 1
+        work.finish()
+        if iso:
+            log("writing %s ..." % out)
+            mf.write_iso(root, out, orig_fst, base_iso=source if source.is_file() else None)
+    finally:
+        if iso:
+            shutil.rmtree(str(root.parent), ignore_errors=True)
+    log("%(replaced)d files re-encoded and put back; %(same_packed)d repacked to the retail "
+        "bytes, %(moved)d moved" % stats)
+    return stats
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -924,8 +1012,15 @@ def main():
     one = sub.add_parser("encode", help="JSON (from decode) -> model file")
     one.add_argument("json", type=Path)
     one.add_argument("out", type=Path)
+    one = sub.add_parser("rebuild-disc", help="copy a disc with every character model and bank "
+                                              "re-encoded (a round-trip check)")
+    one.add_argument("disc", type=Path)
+    one.add_argument("out", type=Path, help="new folder, or a .iso")
     args = parser.parse_args()
     try:
+        if args.command == "rebuild-disc":
+            rebuild_disc(args.disc, args.out)
+            return 0
         if args.command == "encode":
             args.out.write_bytes(encode(json.loads(args.json.read_text(encoding="utf-8"))))
             return 0

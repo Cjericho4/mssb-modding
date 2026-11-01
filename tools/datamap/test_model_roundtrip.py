@@ -12,10 +12,8 @@ copies (`master.0..32` bodies, `master.33..53` texture overlays, `master.54..431
 and scripts, `master.486..` body scripts). Banks (animations.write_bank): `subfile.(c*19+2..18)`
 and `master.432..485`. Reads the disc only; the slow test writes to a temporary copy.
 """
-import json
 import os
 import shutil
-import struct
 import sys
 import tempfile
 import unittest
@@ -27,54 +25,10 @@ import animations  # noqa: E402
 import catalog as ct  # noqa: E402
 import disc as dm  # noqa: E402
 import gpc  # noqa: E402
-import mssb_files as mf  # noqa: E402
-from animations import Reader  # noqa: E402
 
 REAL = os.environ.get("MSSB_DISC") or str(HERE.parents[1] / "orig" / "GYQE01")
 HAVE_REAL = (Path(REAL) / "files" / "ZZZZ.dat").exists() or Path(REAL).is_file()
 SLOW = os.environ.get("MSSB_SLOW") == "1"
-
-
-def unique(cat, ids):
-    """Catalog files for `ids`, each file once (variants share banks and hands)."""
-    files = {}
-    for name in ids:
-        f = cat.find(name)
-        files.setdefault(f.id, f)
-    return list(files.values())
-
-
-def model_files(cat):
-    """[(file, kind)]: kind "model" (body or sub-item), "textures" or "script"."""
-    disc = ["subfile.%d" % (c * 19 + t) for c in range(54) for t in (0, 1)]
-    disc += ["subitem.%d" % i for i in range(54 * 6)]
-    result = [(f, "model") for f in unique(cat, disc)]
-    for f in unique(cat, ["master.%d" % i for i in range(54)]):
-        result.append((f, "model" if f.refs[0].index < 33 else "textures"))
-    # master 54 + c*7 + k: models and event scripts (mostly k 0..3 and 4..6; a model starts
-    # with its layout offset 0x20)
-    for f in unique(cat, ["master.%d" % i for i in range(54, 432)]):
-        result.append((f, "model" if cat.head(f, 4) == b"\0\0\0\x20" else "script"))
-    scripts = [f for f in cat.files.values() if f.refs[0].table["id"] == "master" and
-               f.refs[0].index >= 486]
-    result += [(f, "script") for f in unique(cat, [f.id for f in scripts])]
-    return result
-
-
-def bank_files(cat):
-    ids = ["subfile.%d" % (c * 19 + t) for c in range(54) for t in range(2, 19)]
-    return unique(cat, ids + ["master.%d" % (432 + c) for c in range(54)])
-
-
-def reencode(data, kind):
-    if kind == "model":
-        model = json.loads(json.dumps(gpc.decode(data), allow_nan=False))  # JSON-safe too
-        return gpc.encode(model)
-    if kind == "textures":
-        return gpc.encode_textures(gpc.decode_textures(Reader(data), 0))
-    if kind == "script":
-        return gpc.encode_script(gpc.decode_script(Reader(data), 0))
-    return animations.write_bank(animations.parse_bank(data, keyframes=True))
 
 
 @unittest.skipUnless(HAVE_REAL, "no retail disc (set MSSB_DISC)")
@@ -83,7 +37,7 @@ class RoundTrip(unittest.TestCase):
     def setUpClass(cls):
         cls.disc = dm.Disc(REAL)
         cls.cat = ct.Catalog(cls.disc)
-        cls.files = model_files(cls.cat) + [(f, "bank") for f in bank_files(cls.cat)]
+        cls.files = gpc.character_files(cls.cat)
 
     @classmethod
     def tearDownClass(cls):
@@ -98,7 +52,7 @@ class RoundTrip(unittest.TestCase):
             count += 1
             data = self.cat.data(f)
             try:
-                if reencode(data, k) != data:
+                if gpc.reencode(data, k) != data:
                     bad.append(f.id)
             except ValueError as error:
                 bad.append("%s: %s" % (f.id, error))
@@ -122,33 +76,17 @@ class RoundTrip(unittest.TestCase):
         unpack to the original bytes."""
         tmp = Path(tempfile.mkdtemp(prefix="mssb_roundtrip_"))
         try:
-            root = tmp / "disc"
-            if Path(REAL).is_file():
-                dm.cc.extract_iso(Path(REAL), root, lambda message: None)
-            else:
-                shutil.copytree(REAL, root)
-            work = mf.Work(root)
-            same_packed = moved = 0
-            replaced = []
-            for f, kind in self.files:
-                if f.container not in ("ZZZZ", "blob"):
-                    continue
-                data = reencode(self.cat.data(f), kind)
-                packed, _, _ = mf.build_packed(f, data)
-                same_packed += packed[:f.packed] == self.cat.raw(f)
-                report = mf.apply_replace(work, f.id, data)
-                moved += report["placement"] not in ("in place", "in place (ARAM blob)")
-                replaced.append(f.id)
-            work.finish()
-            print("\n%d files replaced: %d repacked to the retail bytes, %d no longer fit "
-                  "in place" % (len(replaced), same_packed, moved), file=sys.stderr)
-            rebuilt = dm.Disc(root)
+            stats = gpc.rebuild_disc(REAL, tmp / "disc", log=lambda message: None)
+            print("\n%(replaced)d files replaced: %(same_packed)d repacked to the retail bytes, "
+                  "%(moved)d no longer fit in place" % stats, file=sys.stderr)
+            rebuilt = dm.Disc(tmp / "disc")
             cat2 = ct.Catalog(rebuilt)
             bad = [f.id for f in self.cat.files.values() if not f.id.startswith("blob.") and
                    cat2.data(cat2.find(f.id)) != self.cat.data(f)]
             rebuilt.close()
             self.assertEqual(bad, [])
-            self.assertEqual(moved, 0)
+            self.assertEqual(stats["replaced"], len(self.files))
+            self.assertEqual(stats["moved"], 0)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
