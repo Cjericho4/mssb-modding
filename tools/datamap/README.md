@@ -238,6 +238,32 @@ pools, pool order) is read from the file. Repacked files are smaller than retail
 so they always fit in place but are not the retail packed bytes. The JSON is your game's data:
 don't share it.
 
+**Importing edited animations.** `import_anim.py` takes a glTF written by `export_gltf.py`
+whose Actions you edited (in Blender, or by script) and writes them back into the character's
+animation banks, on the same skeleton. Each Action goes to the bank sequence its name starts
+with (`t15_s00_id105` = track 15, sequence 0; Blender's `.001` suffixes are fine):
+
+```powershell
+py tools/datamap/import_anim.py --disc $disc --gltf bowserjr_edited.gltf --character bowserjr --out D:\Games\mssb_anim.iso
+py tools/datamap/import_anim.py --disc $disc --gltf bowserjr_edited.gltf --character bowserjr     # report only
+py tools/datamap/import_anim.py ... --actions t15_s00_id105                                       # only this Action
+py tools/datamap/test_import_anim.py
+```
+
+Only bone tracks whose motion differs from the bank are rewritten, so unedited Actions (and an
+unedited export) leave the bank byte-identical. A rewritten track is keyed at the glTF's own key
+times (raw ANIM time = seconds × 30) when every channel of that bone is STEP or LINEAR, and every
+0.5 raw units (one game update) otherwise; translation and scale are written linear, rotations
+as slerp, with consecutive keys made to share a hemisphere (the game's slerp never takes the
+short way by itself). Values keep the track's quantization when they lie on its grid, else the
+finest 16-bit format that holds them. The Action's last key sets the sequence's length: stretch
+the Action and the game plays it slower. Track 15 is written to both of its copies (disc and
+ARAM). glTF Separate (.gltf + .bin) and embedded .gltf both work; .glb does not. Bone nodes
+must keep their `bone_<id>` names, the rest pose must stay the game's (no Edit Mode changes;
+bones that a tool only re-orients are converted back), and mesh edits are ignored. A bank file
+shared by several characters (colour variants) changes for all of them; the tool says so.
+Blender steps: [BLENDER_EXPORT.md](BLENDER_EXPORT.md#put-an-edited-animation-back-into-the-game).
+
 **Checking a disc in Dolphin.** `tools/emutest/emutest.py` (needs Docker; on Windows, Docker
 Desktop) plays a scripted input movie in headless Dolphin (Debian's Dolphin 2503 pinned, OpenGL
 on Mesa llvmpipe, single core, fresh memory card) on your disc and on the retail disc, and

@@ -40,3 +40,42 @@ On Mac or Linux use `python3` instead of `py`. Use any character name, e.g. `dk`
 
 The exported file contains the game's models and textures: keep it to yourself, don't share it.
 More options: [the full exporter guide](https://github.com/Cjericho4/mssb-modding/blob/main/tools/datamap/README.md#exporting-a-character-mesh-skeleton-and-clip-to-gltf).
+
+## Put an edited animation back into the game
+
+`import_anim.py` writes the Actions you changed back into the game's animation banks (same
+skeleton; mesh changes are ignored). The quickest check is the 3D figure on the **Minigames**
+character select, which plays Bowser Jr.'s Action `t15_s00_id105`:
+
+1. **Export** just that Action:
+   `py tools/datamap/export_gltf.py --disc "C:\Games\MSSB.iso" --character bowserjr --bank 15 --sequence 0 --out bowserjr.gltf`
+2. **Edit in Blender.** In a new scene set **Output Properties > Format > Frame Rate** to **30**
+   *before* importing (one frame is then one game animation unit), then **File > Import >
+   glTF 2.0** with the default options. Select the skeleton, enter **Pose Mode**, click the
+   bone `bone_23` (an upper arm; the Outliner lists the bones by name). On frame 0 rotate it
+   (**R X 45**, Enter) and press **I** to key it; do the same on frame 28 (the last frame) so
+   the loop closes. Don't move bones in Edit Mode or rename them.
+3. **Export from Blender:** **File > Export > glTF 2.0**, with:
+   * **Format:** glTF Separate (.gltf + .bin) (glTF Embedded works too; .glb does not)
+   * **Include:** nothing under *Limit to* ticked; *Custom Properties* ticked
+   * **Transform:** *+Y Up* ticked
+   * **Data > Armature:** *Use Rest Position Armature* ticked, *Export Deformation Bones Only*
+     **un**ticked
+   * **Animation:** ticked; *Animation Mode* **Actions**; *Always Sample Animations* ticked
+     (sampling rate 1); *Export all Armature Actions* ticked
+
+   Save as `bowserjr_edited.gltf` (keep the `.bin` next to it).
+4. **Import into a new ISO:**
+   `py tools/datamap/import_anim.py --disc "C:\Games\MSSB.iso" --gltf bowserjr_edited.gltf --character bowserjr --out "C:\Games\MSSB_anim.iso"`
+   It lists the bone tracks it rewrote (bone 23 at least; bones whose Blender curve differs
+   slightly from the game's are rewritten too, which is harmless) and the bank files it wrote.
+5. **Play it** in Dolphin: start `MSSB_anim.iso`, **Main menu > Minigames > Bob-omb Derby**; the
+   character select opens on Bowser Jr., whose figure now moves the arm as you posed it
+   (compare with your original ISO). The figure is mirrored, so it may be the arm on the other
+   side.
+
+Any other Action works the same way (`t2_s02_id77_BatterSwingBat` is the normal swing, seen at
+bat in a match); with `--all-animations` exports, only the Actions you changed are rewritten.
+Making an Action longer or shorter (move its last keys) changes how long the game plays it.
+This Blender route has been checked with scripted edits of the glTF, not yet in Blender itself:
+if the importer refuses the file, the message says what to change.
