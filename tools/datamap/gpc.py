@@ -635,7 +635,7 @@ def skin_cache_ranges(skin, target):
     base, size = skin.get("bzero", (0, -1))
     if not (base <= first and first + span <= base + size):
         base, size = first, align(first + span, 32) - first // 32 * 32 if only else 0
-    cleared = set((base + 32 * k) // 32 for k in range(size // 32))
+    cleared = set((base + 32 * k) // 32 for k in range(align(size, 32) // 32))  # SKNBzero32B rounds the size up
     clash = sorted(v for v in covered if cleared.intersection(lines_of(v)))
     if clash:
         raise ValueError("skin bzero range [0x%X, +0x%X) would clear SK1/SK2 output (vertex %d "
