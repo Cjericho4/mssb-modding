@@ -13,11 +13,12 @@ What is written:
   * Only bone tracks whose motion differs from the bank are re-encoded; every other track is
     kept as it is, so an unedited Action (and an unedited glTF) leaves the bank byte-identical.
   * A re-encoded track gets keys at the glTF's own key times (raw ANIM time = seconds x 30) when
-    all of that bone's channels are STEP or LINEAR, else keys every 0.5 raw units (one game
-    update at the default speed: exact at every time the game samples). Translation and scale
-    are written LINEAR (or STEP), rotations as slerp (mode 6) with consecutive keys made to
-    share a hemisphere, since the game's slerp takes no shortest path by itself. Squad and
-    eased Hermite are never written.
+    all of that bone's channels are STEP or LINEAR (or CUBICSPLINE translation/scale keyed at
+    the same times as the rest), else keys every 0.5 raw units (one game update at the default
+    speed: exact at every time the game samples). Translation and scale are written LINEAR,
+    STEP or, for CUBICSPLINE, the game's Hermite without ease; rotations as slerp (mode 6) with
+    consecutive keys made to share a hemisphere, since the game's slerp takes no shortest path
+    by itself. Squad and eased Hermite are never written.
   * Values keep the track's quantization when they lie exactly on its grid; otherwise the finest
     s16 format that holds them (float if none does) is used, and the change is reported.
   * The sequence lasts until the Action's last key. If that differs from the bank, every track of
@@ -456,9 +457,12 @@ def continuous(quats, first_hint=None):
 
 
 def key_times(curves, duration):
-    """The glTF's own key times when every channel is STEP or LINEAR, else every game step;
-    always 0 and the duration."""
-    if all(c.kind in ("STEP", "LINEAR") for c in curves.values()):
+    """The glTF's own key times when every channel is STEP or LINEAR, or when the only cubic
+    channels are translation/scale keyed at the same times as every other channel (written as
+    the game's Hermite); else every game step. Always 0 and the duration."""
+    cubic = [n for n, c in curves.items() if c.kind == "CUBICSPLINE"]
+    shared = len({tuple(c.times) for c in curves.values()}) == 1
+    if not cubic or shared and all(n in ("translation", "scale") for n in cubic):
         times = {0.0, duration}
         for c in curves.values():
             times.update(t for t in c.times if t <= duration)
@@ -493,7 +497,26 @@ def encode_track(skel, index, curves, old, duration):
         notes.append("%d key pair(s) more than 180 degrees apart: played the short way" % flips)
     vector_names = [n for n, bit in (("scale", 2), ("scale_quaternion", 0x20), ("translation", 1))
                     if kind & bit]
-    vectors = [s[n] for s in samples for n in vector_names]
+    hermite = {}  # channel -> [(in, out)] per key, game tangents (per segment, not per second)
+    for n in vector_names:
+        c = curves.get(n)
+        if c is None or c.kind != "CUBICSPLINE" or how != "keys":
+            continue
+        where = {t: i for i, t in enumerate(c.times)}
+        zero = [0.0] * len(c.values[0])
+        pairs = []
+        for j, t in enumerate(times):
+            i = where.get(t)
+            tin = tout = zero
+            if i is not None and j > 0 and i > 0 and times[j - 1] == c.times[i - 1]:
+                tin = [x * (t - times[j - 1]) / SECONDS for x in c.tin[i]]
+            if i is not None and j + 1 < len(times) and i + 1 < len(c.times) \
+                    and times[j + 1] == c.times[i + 1]:
+                tout = [x * (times[j + 1] - t) / SECONDS for x in c.tout[i]]
+            pairs.append((tin, tout))
+        hermite[n] = pairs
+    vectors = [s[n] for s in samples for n in vector_names] + \
+        [v for pairs in hermite.values() for pair in pairs for v in pair]
     if vector_names:
         quant, changed = choose_quantization(vectors, old["quantization"] if old else None)
         if changed:
@@ -501,17 +524,21 @@ def encode_track(skel, index, curves, old, duration):
     else:
         quant = old["quantization"] if old else 0x30
     keyframes = []
-    for t, s, q in zip(times, samples, quats):
+    for j, (t, s, q) in enumerate(zip(times, samples, quats)):
         channels = {}
         for n in vector_names:
             channels[n] = quantize(s[n], quant)
         if kind & 8:
             channels["quaternion"] = quantize(q, 0x3E)
+        auxiliary = {n: {"in": quantize(pairs[j][0], quant), "out": quantize(pairs[j][1], quant),
+                         "ease": [0.0, 0.0]} for n, pairs in hermite.items()}
         keyframes.append({"time": struct.unpack(">f", struct.pack(">f", t))[0],
-                          "channels": channels, "auxiliary": {}})
+                          "channels": channels, "auxiliary": auxiliary})
 
     def mode(name, linear):
         c = curves.get(name)
+        if name in hermite:
+            return 3
         return 0 if c is not None and c.kind == "STEP" else linear
     interp = 0
     if kind & 1:

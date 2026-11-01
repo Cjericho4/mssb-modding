@@ -112,11 +112,13 @@ class CurveTests(unittest.TestCase):
         curve = ia.Curve([0.0, 10.0], [a, b], "LINEAR", "rotation")
         self.assertTrue(close(curve.at(5.0), eg.slerp(a, b, 0.5), 1e-12))
 
-    def test_dense_times_for_curves(self):
-        c = ia.Curve([0.0, 3.2], [[0, 0, 0]] * 6, "CUBICSPLINE", "translation")
-        times, how = ia.key_times({"translation": c}, 3.2)
+    def test_dense_times_for_cubic_rotations(self):
+        c = ia.Curve([0.0, 3.2], [[0, 0, 0, 1]] * 6, "CUBICSPLINE", "rotation")
+        times, how = ia.key_times({"quaternion": c}, 3.2)
         self.assertEqual(times[:3], [0.0, 0.5, 1.0])
         self.assertEqual(times[-2:], [3.0, 3.2])
+        c = ia.Curve([0.0, 3.2], [[0, 0, 0]] * 6, "CUBICSPLINE", "translation")
+        self.assertEqual(ia.key_times({"translation": c}, 3.2), ([0.0, 3.2], "keys"))
 
 
 class EncodeTests(unittest.TestCase):
@@ -146,6 +148,24 @@ class EncodeTests(unittest.TestCase):
             s = eg.sample_track(track, t)
             self.assertTrue(ia.quat_close(eg.unit(s["quaternion"]), reference.at(t), 2e-4))
             self.assertTrue(close(s["translation"], curves["translation"].at(t), 1e-4))
+
+    def test_cubic_translation_becomes_the_games_hermite(self):
+        """CUBICSPLINE translation (tangents per second) keyed with the rotation: written as
+        Hermite mode 3 without ease at the same keys, exact between keys."""
+        skel = StubSkeleton()
+        times = [1.0, 4.0, 6.0]
+        rows = [[0.3, 0, 0], [0, 0, 0], [-0.2, 0.1, 0],
+                [0, 0, 0], [0.5, 0.2, 0], [0.1, 0, 0],
+                [0.0, -0.4, 0], [1.0, 0.0, 0.5], [0, 0, 0]]
+        curves = {"translation": ia.Curve(times, rows, "CUBICSPLINE", "translation"),
+                  "quaternion": ia.Curve(times, [axis_angle([0, 0, 1], d) for d in (0, 30, 50)],
+                                         "LINEAR", "rotation")}
+        track, notes = ia.encode_track(skel, 0, curves, None, 8.0)
+        self.assertEqual(track["translation_interpolation"], 3)
+        self.assertEqual([k["time"] for k in track["keyframes"]], [0.0] + times + [8.0])
+        for t in [x * 0.25 for x in range(33)]:
+            got = eg.sample_track(track, t)["translation"]
+            self.assertTrue(close(got, curves["translation"].at(t), 2e-4), (t, got))
 
     def test_step_channels_and_constant_rest_channels(self):
         skel = StubSkeleton()
