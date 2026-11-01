@@ -250,6 +250,8 @@ def skeleton(body, character, scale_axes=frozenset(), markers=True):
             node["mesh"] = 0
         node["children"] = []
         node["extras"] = {"bone_id": bone_id}
+        if pose["fold"]:
+            node["extras"]["folded_scale"] = pose["fold"]  # rest scale moved into the geometry
         doc["nodes"].append(node)
         if not chained:
             handles.append((main, main, main, main))
