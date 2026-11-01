@@ -6,6 +6,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "datamap"))
 import addr  # noqa: E402
 import dtm  # noqa: E402
 import emutest  # noqa: E402
@@ -85,6 +86,56 @@ class AddrTest(unittest.TestCase):
     @unittest.skipUnless((DTK / "config" / "GYQE01" / "symbols.txt").exists(), "no mssb-dtk")
     def test_table_matches_symbols(self):
         self.assertEqual(addr.verify(DTK), [])
+
+
+class ExactCurveTest(unittest.TestCase):
+    """export_gltf's samplers, evaluated by pose._sample, reproduce sample_track at any time."""
+
+    def key(self, time, name, value, inside=None, out=None, ease=(0, 0)):
+        aux = {name: {"in": inside, "out": out, "ease": list(ease)}} if inside else {}
+        return {"time": time, "channels": {name: value}, "auxiliary": aux}
+
+    def track(self, keys, name, mode):
+        shift = 4 if name == "quaternion" else 0
+        return {"keyframes": keys, "interpolation": mode << shift, "scale_interpolation": 0,
+                "rotation_interpolation": mode if name == "quaternion" else 0, "duration": 9}
+
+    def check(self, track, channel, path):
+        import pose
+        import export_gltf as eg
+        kind, times, values, tin, tout = eg.channel_curve(track, channel)
+        rows = values if kind != "CUBICSPLINE" else [
+            v for a, x, b in zip(tin, values, tout) for v in (a, x, b)]
+        for i in range(91):
+            t = i * 0.1
+            want = eg.sample_track(track, t)[channel]
+            got = pose._sample([[x / 30] for x in times], rows, t / 30, path, kind)
+            for a, b in zip(want, got):
+                self.assertAlmostEqual(a, b, places=9, msg="%s mode at t=%g" % (kind, t))
+
+    def test_translation_modes(self):
+        keys = [self.key(0, "translation", [0, 1, 2], [0, 0, 0], [3, -1, 0.5]),
+                self.key(4, "translation", [5, 0, 1], [1, 2, -2], [0.5, 0.5, 0.5]),
+                self.key(9, "translation", [2, 2, 2], [-1, 0, 1], [0, 0, 0])]
+        for mode in (0, 1, 2, 3):
+            self.check(self.track(keys, "translation", mode), "translation", "translation")
+
+    def test_rotation_modes(self):
+        import math
+        h = math.sqrt(0.5)
+        keys = [self.key(0, "quaternion", [0, 0, 0, 1]), self.key(4, "quaternion", [0, h, 0, h]),
+                self.key(9, "quaternion", [h, 0, 0, h])]
+        for mode in (0, 6):
+            self.check(self.track(keys, "quaternion", mode), "quaternion", "rotation")
+
+    def test_inexpressible_modes_are_resampled(self):
+        import export_gltf as eg
+        q = [0, 0, 0, 1]
+        keys = [self.key(0, "quaternion", q, q, q), self.key(4, "quaternion", q, q, q)]
+        self.assertIsNone(eg.channel_curve(self.track(keys, "quaternion", 4), "quaternion"))
+        eased = [self.key(0, "translation", [0, 0, 0], [0] * 3, [1] * 3, (0, 0.25)),
+                 self.key(4, "translation", [1, 1, 1], [1] * 3, [0] * 3, (0.25, 0))]
+        self.assertIsNone(eg.channel_curve(self.track(eased, "translation", 3), "translation"))
 
 
 class CompareTest(unittest.TestCase):

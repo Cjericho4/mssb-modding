@@ -20,8 +20,10 @@
  "bones": {
   "abs": 0.002,
   "rel": 0.0001,
-  "source_on_key_grid_only": true,
-  "reason": "element tolerance max(abs, rel*|value|) on the 12 stored matrix elements. bones.bank matched to 1e-6 on retail (P5). bones.source matched to 1e-6 where the game sampled at a glTF key time (integer raw frames) but differs by up to 8.8e-3 at half frames, because the glTF holds 30 fps samples joined by LINEAR/slerp while the game interpolates the bank's real keys (squad, Hermite); so the source link is judged on key-grid frames and the in-between residual is reported, not judged"
+  "reason": "element tolerance max(abs, rel*|value|) on the 12 stored matrix elements; bones.bank matched retail to 1e-6 (P5). The source glTF keeps the bank's keys with exact STEP/LINEAR/CUBICSPLINE samplers, so bones.source is judged on every frame; channels glTF cannot carry exactly (squad, eased Hermite, Euler) are resampled every 0.5 raw units and judged only there. A link must judge min_judged_fraction of all bone samples, or it is INCONCLUSIVE. anim_timing: previousTime advances by the expected speed within timing_eps; one sequence change is allowed in a window",
+  "min_judged_fraction": 1.0,
+  "timing_eps": 0.0001,
+  "max_sequence_changes": 1
  },
  "timeouts": {
   "wall_seconds": 1200

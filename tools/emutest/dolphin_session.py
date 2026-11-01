@@ -26,6 +26,7 @@ emulator is never paused by wall-clock logic: all stops are breakpoints or expli
 so a run is a pure function of (disc, Dolphin build, config, movie).
 """
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -38,10 +39,11 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import addr  # noqa: E402
 import gdb as gdblib  # noqa: E402
 
-RETRACE_COUNT = 0x803CBEEC  # VI retraceCount (vi.c, .sbss)
-RETRACE_CALLBACK = 0x800A84C4  # fn_800A84C4, the VI pre-retrace callback: main loop asleep
+RETRACE_COUNT = addr.resolve("retraceCount")  # VI retraceCount (vi.c, .sbss)
+RETRACE_CALLBACK = addr.resolve("fn_800A84C4")  # VI pre-retrace callback: main loop asleep
 PORT = 9123
 TYPES = {"u8": ">B", "s8": ">b", "u16": ">H", "s16": ">h", "u32": ">I", "s32": ">i", "f32": ">f"}
 
@@ -288,8 +290,9 @@ class Session:
                     row = {"m": [round(v, 6) for v in struct.unpack_from(">12f", data[5], 0x30 * i)]}
                     p = layout["pipes"][i]
                     if p:
-                        t, pt, _, track = struct.unpack_from(">fffI", data[7], p - layout["pipe_lo"])
-                        row.update(t=t, pt=pt, track=track)
+                        t, pt, sp, track, _, _, _, forward, loop = struct.unpack_from(
+                            ">fffIIHBBB", data[7], p - layout["pipe_lo"])
+                        row.update(t=t, pt=pt, sp=sp, track=track, forward=forward, loop=loop)
                     rows.append(row)
                 table["frames"].append({"retrace": retrace,
                                         "anim": list(struct.unpack(">hhh", data[3])),
@@ -479,7 +482,12 @@ def main():
     logfile = s.user / "Logs" / "dolphin.log"
     if logfile.exists():
         shutil.copy(str(logfile), str(Path(args.out) / "osreport.log"))
-    result = {"status": status, "dolphin_version": version, "final_retrace": s.final_retrace,
+    packages = Path("/etc/emutest-packages.txt")
+    pkg = packages.read_text() if packages.exists() else ""
+    mesa = next((line.split()[1] for line in pkg.splitlines()
+                 if line.startswith("libgl1-mesa-dri ")), None)
+    result = {"status": status, "dolphin_version": version,
+              "packages_sha256": hashlib.sha256(pkg.encode()).hexdigest(), "mesa": mesa, "final_retrace": s.final_retrace,
               "epoch": s.epoch, "dumped_frames": total, "events": s.events,
               "captures": s.captures, "capture_frames": kept, "bones": s.bones,
               "snapshots": getattr(s, "snapshots", {}), "crash": s.crash, "timings": s.timings,

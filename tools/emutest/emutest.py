@@ -15,17 +15,20 @@ patched disc and judge it against the reference disc's golden run.
 Discs are extracted folders (sys/ + files/) or .iso files; any patched disc works (importer,
 Clone Maker, gpc.py rebuild-disc); the harness never writes to them. `run` = Tier 0 audit (on
 the host while the containers play), the golden (two runs of the reference, cached per
-disc/scenario/Dolphin/harness), the disc under test and the canaries (expected.json) in parallel
-containers, then every oracle the scenario declares. Overall: PASS, FAIL, INVALID (the golden is
-not reproducible or a canary did not fail as expected), UNLOCKED (would pass, but a locked file
-differs from LOCK.json) or UNGUARDED (would pass, canaries skipped).
+disc/scenario/Dolphin/image/harness and re-verified on every use), the disc under test and the
+canaries (expected.json) in parallel containers, then every oracle the scenario declares.
+Overall: PASS; FAIL; INCONCLUSIVE (a declared oracle could not judge); INVALID (the golden is not
+reproducible or was altered, or a canary did not fail as expected); UNLOCKED (would pass, but a
+locked file differs from LOCK.json); UNGUARDED (would pass, canaries skipped); HARNESS_ERROR.
 
-Every command writes a run folder <work>/runs/<id>/ that is never overwritten (inputs: plan,
-movie, Dolphin INIs; Dolphin output and log; event log, memory reads, capture frames; report and
-metrics) and appends a line to <work>/runs/index.jsonl. `replay` re-runs a run from its folder and
-says whether it reproduced; `compare` shows metric deltas and flags regressions. --work defaults
-to <repo>/.scratch/emutest: game frames and memory, never commit or share. Needs Docker; the
-image is built from the Dockerfile here on first use. Stdlib only.
+Every command writes a run folder <work>/runs/<id>/ that is never reused (inputs: plan, movie,
+Dolphin INIs, the source glTF; Dolphin output and log; event log, memory reads, capture frames;
+report and metrics; a traceback when the harness failed) and appends a line to
+<work>/runs/index.jsonl. Capture frames of runs older than the last KEEP_FRAMES_RUNS are pruned
+(transcripts, reports and metrics are kept); --keep-all disables that. `replay` re-runs a run from
+its folder and says whether it reproduced; `compare` shows metric deltas and flags regressions.
+--work defaults to <repo>/.scratch/emutest: game frames and memory, never commit or share.
+Needs Docker; the image is built from the Dockerfile here on first use. Stdlib only.
 """
 import argparse
 import datetime
@@ -34,10 +37,13 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import subprocess
 import sys
 import time
+import traceback
 
+sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 sys.path.insert(0, str(HERE))
@@ -51,6 +57,12 @@ import scenario as sc  # noqa: E402
 IMAGE = "mssb-emutest"
 WORK = REPO / ".scratch" / "emutest"
 SNAPSHOT_STRUCTS = ("g_hugeAnimStruct", "inMemRoster", "lbl_803C6724", "g_d_GameSettings")
+KEEP_FRAMES_RUNS = 20
+CONTAINERS = []  # names of the containers this process started
+
+
+class HarnessError(Exception):
+    pass
 
 
 def log(msg):
@@ -65,10 +77,17 @@ def thresholds():
     return load_json(HERE / "thresholds.json")
 
 
+def lock_hash():
+    path = HERE / "LOCK.json"
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
+
+
 # --- discs ----------------------------------------------------------------------------------
 def disc_hash(path):
     """sha256 of an ISO, or of a folder's relative paths and contents (sorted)."""
     path = Path(path)
+    if not path.exists():
+        raise HarnessError("%s does not exist" % path)
     h = hashlib.sha256()
     files = [path] if path.is_file() else sorted(p for p in path.rglob("*") if p.is_file())
     for p in files:
@@ -85,7 +104,7 @@ def disc_mount(path):
     if path.is_file():
         return path.parent, "/disc/" + path.name
     if not (path / "sys" / "main.dol").exists():
-        raise SystemExit("%s is neither an ISO nor an extracted disc (sys/main.dol)" % path)
+        raise HarnessError("%s is neither an ISO nor an extracted disc (sys/main.dol)" % path)
     return path, "/disc/sys/main.dol"
 
 
@@ -121,45 +140,89 @@ def image_id():
     return r.stdout.strip() or None
 
 
-def new_run(work, kind, name):
-    """A fresh run folder (never reused) and its run.json skeleton."""
-    rid = "%s_%s_%s_%s" % (datetime.datetime.now().strftime("%Y%m%d_%H%M%S"), kind, name,
-                           secrets.token_hex(2))
-    folder = Path(work) / "runs" / rid
-    folder.mkdir(parents=True)
-    lock_file = HERE / "LOCK.json"
-    meta = {"id": rid, "kind": kind, "scenario": name,
-            "started": datetime.datetime.now().isoformat(timespec="seconds"),
-            "git_commit": git_commit(),
-            "lock_hash": hashlib.sha256(lock_file.read_bytes()).hexdigest() if lock_file.exists()
-            else None, "lock_mismatch": lock.verify(), "dolphin_pinned": lock.dockerfile_pins()[1],
-            "image_id": image_id(), "sessions": {}}
-    return rid, folder, meta
-
-
-def close_run(work, folder, meta, verdict, metrics):
-    meta["verdict"] = verdict
-    meta["metrics"] = metrics
-    meta["finished"] = datetime.datetime.now().isoformat(timespec="seconds")
-    (folder / "run.json").write_text(json.dumps(meta, indent=1))
-    row = {k: meta.get(k) for k in ("id", "kind", "scenario", "started", "git_commit", "verdict")}
-    row["discs"] = {n: s.get("disc_hash") for n, s in meta["sessions"].items()}
-    row["timings"] = metrics.get("timings", {})
-    with open(Path(work) / "runs" / "index.jsonl", "a") as f:
-        f.write(json.dumps(row) + "\n")
-
-
 def read_index(work):
     path = Path(work) / "runs" / "index.jsonl"
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] \
         if path.exists() else []
 
 
+class Run:
+    """A run folder that is always closed: run.json and an index line are written even when the
+    harness fails (verdict HARNESS_ERROR, traceback saved) and every container it started is
+    stopped."""
+
+    def __init__(self, work, kind, name, keep_all=False):
+        self.work, self.kind, self.keep_all = Path(work), kind, keep_all
+        self.id = "%s_%s_%s_%s" % (datetime.datetime.now().strftime("%Y%m%d_%H%M%S"), kind, name,
+                                   secrets.token_hex(2))
+        self.folder = self.work / "runs" / self.id
+        self.folder.mkdir(parents=True)
+        self.verdict, self.metrics = "HARNESS_ERROR", {}
+        self.t0 = time.time()
+        self.meta = {"id": self.id, "kind": kind, "scenario": name,
+                     "started": datetime.datetime.now().isoformat(timespec="seconds"),
+                     "git_commit": git_commit(), "lock_hash": lock_hash(),
+                     "lock_mismatch": lock.verify(), "dolphin_pinned": lock.dockerfile_pins()[1],
+                     "image_id": image_id(), "sessions": {}}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, exc, tb):
+        stop_containers()
+        if exc is not None:
+            self.verdict = "HARNESS_ERROR"
+            self.meta["error"] = "".join(traceback.format_exception(kind, exc, tb))
+            (self.folder / "traceback.txt").write_text(self.meta["error"])
+        self.metrics.setdefault("timings", {})["wall"] = round(time.time() - self.t0, 1)
+        self.meta.update(verdict=self.verdict, metrics=self.metrics,
+                         finished=datetime.datetime.now().isoformat(timespec="seconds"))
+        (self.folder / "run.json").write_text(json.dumps(self.meta, indent=1))
+        target = self.meta["sessions"].get("target") or self.meta["sessions"].get("goto") or {}
+        row = {k: self.meta.get(k) for k in ("id", "kind", "scenario", "started", "git_commit",
+                                             "lock_hash", "image_id", "verdict")}
+        row["lock_ok"] = not self.meta["lock_mismatch"]
+        row["disc_hash"] = target.get("disc_hash")
+        row["discs"] = {n: s.get("disc_hash") for n, s in self.meta["sessions"].items()}
+        row["timings"] = self.metrics.get("timings", {})
+        with open(self.work / "runs" / "index.jsonl", "a") as f:
+            f.write(json.dumps(row) + "\n")
+        if not self.keep_all:
+            prune_frames(self.work)
+        if exc is not None and not isinstance(exc, (KeyboardInterrupt, SystemExit)):
+            log("HARNESS_ERROR (run %s): %s; traceback in %s" % (
+                self.id, exc, self.folder / "traceback.txt"))
+            return True  # recorded; main() exits non-zero
+        return False
+
+
+def prune_frames(work):
+    """Delete capture-frame folders of runs older than the last KEEP_FRAMES_RUNS, except goldens
+    the cache still points at. Reports, transcripts and metrics are never deleted."""
+    work = Path(work)
+    keep = {load_json(p)["run_id"] for p in (work / "golden").glob("*/*.json")} \
+        if (work / "golden").exists() else set()
+    rows = read_index(work)
+    for row in rows[:-KEEP_FRAMES_RUNS]:
+        folder = work / "runs" / row["id"]
+        if row["id"] in keep or not folder.exists() or (folder / "FRAMES_PRUNED").exists():
+            continue
+        for frames in folder.glob("*/frames"):
+            shutil.rmtree(frames, ignore_errors=True)
+        (folder / "FRAMES_PRUNED").write_text("capture frames pruned; everything else kept\n")
+
+
 # --- docker ---------------------------------------------------------------------------------
 def ensure_image():
-    if subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True).returncode:
-        log("building the %s image (once) ..." % IMAGE)
-        subprocess.run(["docker", "build", "-t", IMAGE, str(HERE)], check=True)
+    """Build the image when it is missing or was built from another Dockerfile."""
+    want = lock.file_hash(HERE / "Dockerfile")
+    r = subprocess.run(["docker", "image", "inspect", "-f",
+                        '{{index .Config.Labels "org.mssb.emutest.dockerfile"}}', IMAGE],
+                       capture_output=True, text=True)
+    if r.returncode or r.stdout.strip() != want:
+        log("building the %s image ..." % IMAGE)
+        subprocess.run(["docker", "build", "--label", "org.mssb.emutest.dockerfile=" + want,
+                        "-t", IMAGE, str(HERE)], check=True)
 
 
 def user_args():
@@ -168,19 +231,27 @@ def user_args():
     return ["-e", "HOME=/tmp"]
 
 
-def start_session(disc, plan, movie, out, meta=None, name=None, dhash=None):
+def stop_containers():
+    for name in CONTAINERS:
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+    CONTAINERS.clear()
+
+
+def start_session(disc, plan, movie, out, run=None, name=None, dhash=None):
     """Start one container on (disc, plan, movie) writing to `out`; returns (Popen, out)."""
     out = Path(out)
     out.mkdir(parents=True)
     (out / "plan.json").write_text(json.dumps(plan, indent=1))
     (out / "run.dtm").write_bytes(movie)
-    if meta is not None:
-        meta["sessions"][name] = {"disc": str(Path(disc).resolve()), "disc_hash": dhash,
-                                  "dir": out.name}
+    if run is not None:
+        run.meta["sessions"][name] = {"disc": str(Path(disc).resolve()), "disc_hash": dhash,
+                                      "dir": out.name}
     mount, boot = disc_mount(disc)
-    cmd = ["docker", "run", "--rm", "--shm-size=2g", *user_args(),
+    container = "emutest_%s" % secrets.token_hex(6)
+    CONTAINERS.append(container)
+    cmd = ["docker", "run", "--rm", "--name", container, "--shm-size=2g", *user_args(),
            "-v", "%s:/disc:ro" % mount, "-v", "%s:/work" % out.resolve(),
-           "-v", "%s:/s:ro" % HERE, IMAGE, "python3", "/s/dolphin_session.py",
+           "-v", "%s:/s:ro" % HERE, IMAGE, "python3", "-B", "/s/dolphin_session.py",
            "--disc", boot, "--movie", "/work/run.dtm", "--plan", "/work/plan.json",
            "--out", "/work"]
     return subprocess.Popen(cmd, stdout=open(out / "docker.log", "w"), stderr=subprocess.STDOUT), out
@@ -193,12 +264,12 @@ def finish(sessions):
         proc.wait()
         path = out / "session.json"
         if not path.exists():
-            raise SystemExit("the Dolphin container failed; see %s" % (out / "docker.log"))
+            raise HarnessError("the Dolphin container failed; see %s" % (out / "docker.log"))
         runs.append({"session": load_json(path), "dir": out})
     version = lock.dockerfile_pins()[1]
     for r in runs:
         if r["session"]["dolphin_version"] != version:
-            raise SystemExit("Dolphin %r in the image, %s pinned: rebuild the image" % (
+            raise HarnessError("Dolphin %r in the image, %s pinned: rebuild the image" % (
                 r["session"]["dolphin_version"], version))
     return runs
 
@@ -222,13 +293,15 @@ def judge(scen, run, golden, ctx):
     ctx = dict(ctx, params=params, thresholds=thresholds())
     out = []
     for spec in scen["oracles"]:
-        out += oracles.KINDS[spec["kind"]](sc.subst(spec, params), run, golden, ctx)
+        for v in oracles.KINDS[spec["kind"]](sc.subst(spec, params), run, golden, ctx):
+            v["allow_skip"] = bool(spec.get("allow_skip"))
+            out.append(v)
     return out
 
 
 def session_fingerprint(run):
     """Hash of what a session observed: breakpoint and watch events (game proper), capture
-    frames, bone tables. Two runs of the same inputs must give the same fingerprint."""
+    frames (PNG bytes), bone tables. Two runs of the same inputs must give the same one."""
     s = run["session"]
     events = [{k: e[k] for k in ("retrace", "kind", "name", "value", "regs") if k in e}
               for e in sc.final_epoch(s["events"]) if e["kind"] in ("break", "watch")]
@@ -240,13 +313,15 @@ def session_fingerprint(run):
 def golden_key(reference_hash, name, plan, movie):
     harness = [lock.file_hash(HERE / n) for n in ("dolphin_session.py", "gdb.py", "Dockerfile")]
     blob = json.dumps([reference_hash, name, plan, hashlib.sha256(movie).hexdigest(),
-                       lock.dockerfile_pins(), harness], sort_keys=True)
+                       lock.dockerfile_pins(), image_id(), harness], sort_keys=True)
     return hashlib.sha256(blob.encode()).hexdigest()[:20]
 
 
-def ensure_golden(reference, name, work, refresh=False, ref_hash=None):
+def ensure_golden(reference, name, work, refresh=False, ref_hash=None, keep_all=False):
     """(golden run, golden meta). The golden is two runs of the reference disc in one run folder
-    (kind golden); the cache entry <work>/golden/<scenario>/<key>.json points at it."""
+    (kind golden); the cache entry <work>/golden/<scenario>/<key>.json points at it. A cached
+    golden is re-fingerprinted on every use: a changed file makes self_determinism FAIL
+    (GOLDEN_ALTERED), so the run is INVALID."""
     scen, plan, movie, cps = prepare(name)
     ref_hash = ref_hash or disc_hash(reference)
     key = golden_key(ref_hash, name, plan, movie)
@@ -256,41 +331,67 @@ def ensure_golden(reference, name, work, refresh=False, ref_hash=None):
     old = load_json(entry) if entry.exists() else None
     if old and not refresh:
         gdir = Path(work) / "runs" / old["run_id"]
-        return attach({"session": load_json(gdir / "a" / "session.json"), "dir": gdir / "a"},
-                      cps), old
+        golden = {"session": load_json(gdir / "a" / "session.json"), "dir": gdir / "a"}
+        now = session_fingerprint(golden)
+        if now != old["golden_hash"]:
+            old = dict(old, self_determinism={
+                "check": "self_determinism", "status": "FAIL", "class": "GOLDEN_ALTERED",
+                "detail": "cached golden %s fingerprints %s, recorded %s: its files changed" % (
+                    old["run_id"], now[:12], old["golden_hash"][:12])})
+        return attach(golden, cps), old
     log("golden %s for %s: two runs of the reference disc ..." % (key, name))
     ensure_image()
-    rid, folder, meta = new_run(work, "golden", name)
-    t0 = time.time()
-    a, b = finish([start_session(reference, plan, movie, folder / "a", meta, "a", ref_hash),
-                   start_session(reference, plan, movie, folder / "b", meta, "b", ref_hash)])
-    a, b = attach(a, cps), attach(b, cps)
-    ctx = {"disc": reference, "reference": reference, "mode": "determinism"}
-    verdicts = [v for v in judge(scen, b, a, ctx) if v["check"].split(".")[0] in
-                ("boot", "checkpoint", "events", "frames", "bones")]
-    prints = [session_fingerprint(a), session_fingerprint(b)]
-    ok = prints[0] == prints[1] and all(v["status"] != "FAIL" for v in verdicts)
-    det = {"check": "self_determinism", "status": "PASS" if ok else "FAIL",
-           "class": None if ok else "NONDETERMINISTIC",
-           "detail": "golden runs a/b fingerprints %s / %s" % (prints[0][:12], prints[1][:12]),
-           "verdicts": verdicts}
-    gmeta = {"key": key, "scenario": name, "run_id": rid, "reference_hash": ref_hash,
-             "golden_hash": prints[0], "self_determinism": det, "created": meta["started"],
-             "refreshed_from": old and old["golden_hash"]}
-    entry.write_text(json.dumps(gmeta, indent=1))
-    with open(cache / "history.jsonl", "a") as f:
-        f.write(json.dumps({"key": key, "run_id": rid, "old_hash": old and old["golden_hash"],
-                            "new_hash": prints[0], "refresh": refresh,
-                            "at": meta["started"]}) + "\n")
-    meta["golden"] = gmeta
-    metrics = {"timings": {"golden": round(time.time() - t0, 1)}, "session": session_metrics(a)}
-    close_run(work, folder, meta, det["status"], metrics)
+    with Run(work, "golden", name, keep_all) as run:
+        a, b = finish([start_session(reference, plan, movie, run.folder / "a", run, "a", ref_hash),
+                       start_session(reference, plan, movie, run.folder / "b", run, "b", ref_hash)])
+        a, b = attach(a, cps), attach(b, cps)
+        ctx = {"disc": reference, "reference": reference, "mode": "determinism"}
+        verdicts = [v for v in judge(scen, b, a, ctx) if v["check"].split(".")[0] in
+                    ("boot", "checkpoint", "events", "frames", "bones")]
+        prints = [session_fingerprint(a), session_fingerprint(b)]
+        ok = prints[0] == prints[1] and all(v["status"] != "FAIL" for v in verdicts)
+        det = {"check": "self_determinism", "status": "PASS" if ok else "FAIL",
+               "class": None if ok else "NONDETERMINISTIC",
+               "detail": "golden runs a/b fingerprints %s / %s" % (prints[0][:12], prints[1][:12]),
+               "verdicts": verdicts}
+        gmeta = {"key": key, "scenario": name, "run_id": run.id, "reference_hash": ref_hash,
+                 "golden_hash": prints[0], "self_determinism": det,
+                 "created": run.meta["started"], "lock_hash": run.meta["lock_hash"],
+                 "lock_mismatch": run.meta["lock_mismatch"], "image_id": run.meta["image_id"],
+                 "refreshed_from": old and old["golden_hash"]}
+        entry.write_text(json.dumps(gmeta, indent=1))
+        with open(cache / "history.jsonl", "a") as f:
+            f.write(json.dumps({"key": key, "run_id": run.id, "old_hash": old and old["golden_hash"],
+                                "new_hash": prints[0], "refresh": refresh,
+                                "at": run.meta["started"]}) + "\n")
+        run.meta["golden"] = gmeta
+        run.verdict = det["status"]
+        run.metrics = {"session": session_metrics(a)}
+    if run.verdict == "HARNESS_ERROR":
+        raise HarnessError("the golden could not be made (run %s)" % run.id)
     return a, gmeta
 
 
 # --- verdicts, metrics ------------------------------------------------------------------------
-def summarize(verdicts):
-    return "FAIL" if any(v["status"] == "FAIL" for v in verdicts) else "PASS"
+def outcome(v, expect=None):
+    """ok | bad | skip | skip-ok for one verdict against its expectation in expected.json
+    (default PASS; "FAIL/<class>" for a check a fixture must fail)."""
+    want = (expect or {}).get(v["check"], "PASS")
+    if v["status"] == "SKIP":
+        return "skip-ok" if v.get("allow_skip") else "skip"
+    got = v["status"] + ("/" + v["class"] if v["class"] else "")
+    return "ok" if got == want else "bad"
+
+
+def summarize(verdicts, expect=None):
+    """FAIL if any verdict differs from its expectation; INCONCLUSIVE if a declared oracle
+    skipped without `allow_skip`; else PASS. A skip never counts as a pass."""
+    res = [outcome(v, expect) for v in verdicts]
+    if "bad" in res:
+        return "FAIL"
+    if "skip" in res:
+        return "INCONCLUSIVE"
+    return "PASS"
 
 
 def canary_outcome(name, spec, verdicts, audit_verdicts=()):
@@ -315,14 +416,14 @@ def canary_outcome(name, spec, verdicts, audit_verdicts=()):
         want["check"], want["class"])
 
 
-def overall(target, det, canaries, unlocked, guarded=True):
-    """INVALID beats everything: the golden is not reproducible or a canary did not fail as
-    expected. A run that would pass is UNLOCKED when locked files changed and UNGUARDED when the
-    canaries were skipped."""
+def overall(target, det, canaries, unlocked, guarded=True, expect=None):
+    """INVALID beats everything: the golden is not reproducible or was altered, or a canary did
+    not fail as expected. A run that would pass is UNLOCKED when locked files changed and
+    UNGUARDED when the canaries were skipped."""
     if det["status"] != "PASS" or any(not c["ok"] for c in canaries.values()):
         state = "INVALID"
     else:
-        state = summarize(target)
+        state = summarize(target, expect)
     if state == "PASS" and unlocked:
         state = "UNLOCKED"
     elif state == "PASS" and not guarded:
@@ -362,7 +463,8 @@ def write_report(out, report):
         lines += ["**UNLOCKED**: locked files differ from LOCK.json, so no verdict below can make "
                   "this run PASS: " + ", ".join(report["unlocked"]), ""]
     g = report["golden"]
-    lines += ["* run: `%s` (git %s)" % (report["id"], report["git_commit"]),
+    lines += ["* run: `%s` (git %s, lock %s)" % (report["id"], report["git_commit"],
+                                                  (report["lock_hash"] or "-")[:12]),
               "* disc under test: `%s` (sha256 %s)" % (report["disc"], report["disc_hash"][:16]),
               "* reference: `%s` (sha256 %s)" % (report["reference"], report["reference_hash"][:16]),
               "* golden: key %s, hash %s, run `%s`%s" % (
@@ -371,12 +473,14 @@ def write_report(out, report):
                   else ""),
               "* self_determinism: %s (%s)" % (report["self_determinism"]["status"],
                                                report["self_determinism"]["detail"]),
+              "* expected: %s" % report["expected"],
               "* wall time: %s" % ", ".join("%s %.0f s" % kv for kv in report["timings"].items()),
-              "", "## Disc under test", "", "| check | status | class | detail |",
-              "|---|---|---|---|"]
+              "", "## Disc under test", "", "| check | status | class | expected | detail |",
+              "|---|---|---|---|---|"]
     for v in report["audit"] + report["target"]:
-        lines.append("| %s | %s | %s | %s |" % (v["check"], v["status"], v["class"] or "",
-                                                v["detail"].replace("|", "/")))
+        lines.append("| %s | %s | %s | %s | %s |" % (v["check"], v["status"], v["class"] or "",
+                                                     v.get("expected", "PASS"),
+                                                     v["detail"].replace("|", "/")))
     if report["canaries"]:
         lines += ["", "## Canaries (must fail in their class)", "", "| canary | ok | outcome |",
                   "|---|---|---|"]
@@ -387,87 +491,121 @@ def write_report(out, report):
     (out / "report.md").write_text("\n".join(lines))
 
 
+def copy_source(path, folder):
+    """Copy a source glTF (and its .bin buffers) into the run folder; returns (copy, sha256)."""
+    import pose
+    path = Path(path)
+    doc = pose.load_gltf(path)
+    dest = folder / "source"
+    dest.mkdir()
+    h = hashlib.sha256(path.read_bytes())
+    shutil.copy(path, dest / path.name)
+    for b in doc.get("buffers", []):
+        uri = b.get("uri", "")
+        if uri and not uri.startswith("data:"):
+            shutil.copy(path.parent / uri, dest / uri)
+            h.update((path.parent / uri).read_bytes())
+    pose.gltf_blob(pose.load_gltf(dest / path.name))  # fails now if a buffer is missing
+    return dest / path.name, h.hexdigest()
+
+
 # --- commands -------------------------------------------------------------------------------
 def cmd_run(args):
     t_start = time.time()
     work = Path(args.work)
     reference = reference_arg(args.reference)
-    expected = load_json(HERE / "expected.json")["suites"].get(args.scenario, {})
-    ref_hash = disc_hash(reference)
-    disc_h = disc_hash(args.disc)
+    suite = load_json(HERE / "expected.json")["suites"].get(args.scenario, {})
+    expect = suite.get("target", {}).get("checks", {})
     timings = {}
     t0 = time.time()
-    golden, gmeta = ensure_golden(reference, args.scenario, work, ref_hash=ref_hash)
+    ref_hash = disc_hash(reference)
+    golden, gmeta = ensure_golden(reference, args.scenario, work, ref_hash=ref_hash,
+                                  keep_all=args.keep_all)
     timings["golden"] = time.time() - t0
-    rid, out, meta = new_run(work, "run", args.scenario)
-    unlocked = meta["lock_mismatch"]
-    if unlocked:
-        log("UNLOCKED: " + "; ".join(unlocked))
-    scen, plan, movie, cps = prepare(args.scenario)
-    ensure_image()
-    jobs = {"target": (args.disc, plan, movie, disc_h)}
-    canary_specs = {} if args.no_canaries else expected.get("canaries", {})
-    for name, spec in canary_specs.items():
-        disc, h = reference, ref_hash
-        if isinstance(spec.get("disc"), dict):
-            disc = fixtures.build_disc(spec["disc"], reference, work, ref_hash)
-            h = disc_hash(disc)
-        drop = fixtures.drop_polls(spec["movie"]["drop_frames"]) if "movie" in spec else ()
-        _, cplan, cmovie, _ = prepare(args.scenario, drop=drop)
-        jobs[name] = (disc, cplan, cmovie, h)
-    t0 = time.time()
-    started = {name: start_session(d, p, m, out / name, meta, name, h)
-               for name, (d, p, m, h) in jobs.items()}
-    t1 = time.time()  # Tier 0 runs on the host while the containers play
-    audit_v = audit_mod.audit(args.disc, reference)
-    canary_audit = {name: audit_mod.audit(jobs[name][0], reference)
-                    for name, spec in canary_specs.items() if "audit" in spec}
-    timings["tier0"] = time.time() - t1
-    runs = dict(zip(started, finish(list(started.values()))))
-    timings["sessions"] = time.time() - t0
-    ctx = {"reference": reference, "source_gltf": args.source_gltf, "mode": "target"}
-    target = judge(scen, attach(runs["target"], cps), golden, dict(ctx, disc=args.disc))
-    canaries = {}
-    for name, spec in canary_specs.items():
-        v = judge(scen, attach(runs[name], cps), golden,
-                  dict(ctx, disc=jobs[name][0], source_gltf=None))
-        ok, text = canary_outcome(name, spec, v, canary_audit.get(name, ()))
-        canaries[name] = {"ok": ok, "outcome": text, "verdicts": v,
-                          "audit": canary_audit.get(name, [])}
-    target_all = audit_v + target
-    for v in target_all:
-        v["unlocked"] = bool(unlocked)
-    det = gmeta["self_determinism"]
-    state = overall(target_all, det, canaries, unlocked, guarded=bool(canary_specs))
-    timings["total"] = time.time() - t_start
-    timings = {k: round(v, 1) for k, v in timings.items()}
-    metrics = {"timings": timings, "session": session_metrics(runs["target"]),
-               **verdict_metrics(target_all),
-               "canaries": {n: c["ok"] for n, c in canaries.items()}}
-    report = {"id": rid, "git_commit": meta["git_commit"], "scenario": args.scenario,
-              "overall": state, "expected": expected.get("target", {}).get("overall"),
-              "disc": str(args.disc), "disc_hash": disc_h, "reference": str(reference),
-              "reference_hash": ref_hash,
-              "golden": {k: gmeta.get(k) for k in ("key", "golden_hash", "run_id", "created",
-                                                   "refreshed_from")},
-              "self_determinism": {k: det[k] for k in ("status", "class", "detail")},
-              "unlocked": unlocked, "audit": audit_v, "target": target, "canaries": canaries,
-              "timings": timings, "metrics": metrics}
-    write_report(out, report)
-    meta.update(golden_run=gmeta["run_id"], checkpoints=cps, source_gltf=args.source_gltf)
-    close_run(work, out, meta, state, metrics)
-    log("")
-    for v in target_all:
-        log("  %-28s %-5s %-20s %s" % (v["check"], v["status"], v["class"] or "", v["detail"][:110]))
-    for name, c in canaries.items():
-        log("  canary %-21s %-5s %s" % (name, "ok" if c["ok"] else "NO", c["outcome"][:110]))
-    log("%s  (run %s, %.0f s; report %s)" % (state, rid, timings["total"], out / "report.md"))
-    return 0 if state == "PASS" else 1
+    with Run(work, "run", args.scenario, args.keep_all) as run:
+        out, meta = run.folder, run.meta
+        disc_h = disc_hash(args.disc)
+        unlocked = meta["lock_mismatch"]
+        if unlocked:
+            log("UNLOCKED: " + "; ".join(unlocked))
+        source, source_hash = (copy_source(args.source_gltf, out) if args.source_gltf
+                               else (None, None))
+        meta.update(golden_run=gmeta["run_id"], source_gltf=args.source_gltf,
+                    source_hash=source_hash, reference=str(reference), reference_hash=ref_hash)
+        scen, plan, movie, cps = prepare(args.scenario)
+        meta["checkpoints"] = cps
+        ensure_image()
+        jobs = {"target": (args.disc, plan, movie, disc_h)}
+        canary_specs = {} if args.no_canaries else suite.get("canaries", {})
+        for name, spec in canary_specs.items():
+            disc, h = reference, ref_hash
+            if isinstance(spec.get("disc"), dict):
+                disc = fixtures.build_disc(spec["disc"], reference, work, ref_hash)
+                h = disc_hash(disc)
+            drop = fixtures.drop_polls(spec["movie"]["drop_frames"]) if "movie" in spec else ()
+            _, cplan, cmovie, _ = prepare(args.scenario, drop=drop)
+            jobs[name] = (disc, cplan, cmovie, h)
+        t0 = time.time()
+        started = {name: start_session(d, p, m, out / name, run, name, h)
+                   for name, (d, p, m, h) in jobs.items()}
+        t1 = time.time()  # Tier 0 runs on the host while the containers play
+        audit_v = audit_mod.audit(args.disc, reference)
+        canary_audit = {name: audit_mod.audit(jobs[name][0], reference)
+                        for name, spec in canary_specs.items() if "audit" in spec}
+        timings["tier0"] = time.time() - t1
+        runs = dict(zip(started, finish(list(started.values()))))
+        timings["sessions"] = time.time() - t0
+        ctx = {"reference": reference, "source_gltf": source, "mode": "target"}
+        target = judge(scen, attach(runs["target"], cps), golden, dict(ctx, disc=args.disc))
+        canaries = {}
+        for name, spec in canary_specs.items():
+            v = judge(scen, attach(runs[name], cps), golden,
+                      dict(ctx, disc=jobs[name][0], source_gltf=None))
+            ok, text = canary_outcome(name, spec, v, canary_audit.get(name, ()))
+            canaries[name] = {"ok": ok, "outcome": text, "verdicts": v,
+                              "audit": canary_audit.get(name, [])}
+        target_all = audit_v + target
+        for v in target_all:
+            v["unlocked"] = bool(unlocked)
+            v["expected"] = expect.get(v["check"], "PASS")
+        det = gmeta["self_determinism"]
+        state = overall(target_all, det, canaries, unlocked, guarded=bool(canary_specs),
+                        expect=expect)
+        want = suite.get("target", {}).get("overall")
+        timings["total"] = time.time() - t_start
+        timings = {k: round(v, 1) for k, v in timings.items()}
+        run.metrics = {"timings": timings, "session": session_metrics(runs["target"]),
+                       **verdict_metrics(target_all),
+                       "canaries": {n: c["ok"] for n, c in canaries.items()}}
+        report = {"id": run.id, "git_commit": meta["git_commit"], "lock_hash": meta["lock_hash"],
+                  "scenario": args.scenario, "overall": state, "expected": want,
+                  "matches_expected": state == want,
+                  "disc": str(args.disc), "disc_hash": disc_h, "reference": str(reference),
+                  "reference_hash": ref_hash, "source_gltf": args.source_gltf,
+                  "source_hash": source_hash,
+                  "golden": {k: gmeta.get(k) for k in ("key", "golden_hash", "run_id", "created",
+                                                       "refreshed_from", "lock_hash")},
+                  "self_determinism": {k: det[k] for k in ("status", "class", "detail")},
+                  "unlocked": unlocked, "audit": audit_v, "target": target, "canaries": canaries,
+                  "timings": timings, "metrics": run.metrics}
+        write_report(out, report)
+        run.verdict = state
+        log("")
+        for v in target_all:
+            log("  %-28s %-5s %-20s %s" % (v["check"], v["status"], v["class"] or "",
+                                           v["detail"][:110]))
+        for name, c in canaries.items():
+            log("  canary %-21s %-5s %s" % (name, "ok" if c["ok"] else "NO", c["outcome"][:110]))
+        if det["status"] != "PASS":
+            log("  self_determinism %s %s: %s" % (det["status"], det["class"], det["detail"]))
+        log("%s  (run %s, %.0f s; report %s)" % (state, run.id, timings["total"],
+                                                 out / "report.md"))
+    return 0 if run.verdict == "PASS" else (2 if run.verdict == "HARNESS_ERROR" else 1)
 
 
 def cmd_golden(args):
     _, meta = ensure_golden(reference_arg(args.reference), args.scenario, Path(args.work),
-                            refresh=args.refresh)
+                            refresh=args.refresh, keep_all=args.keep_all)
     log(json.dumps(dict({k: meta[k] for k in ("key", "golden_hash", "run_id", "created")},
                         self_determinism=meta["self_determinism"]["status"],
                         refreshed_from=meta.get("refreshed_from")), indent=1))
@@ -496,75 +634,94 @@ def cmd_goto(args):
     plan, movie, cps = sc.compile_plan(scen, routes, extra={"keep_last": args.frames,
                                                            "snapshots": snaps})
     ensure_image()
-    rid, folder, meta = new_run(args.work, "goto", args.route)
-    meta["checkpoints"] = cps
-    run, = finish([start_session(args.disc, plan, movie, folder / "goto", meta, "goto",
-                                 disc_hash(args.disc))])
-    run = attach(run, cps)
-    s = run["session"]
-    close_run(args.work, folder, meta, s["status"], {"session": session_metrics(run)})
-    log("run %s: status %s, retrace %d, %.0f s" % (rid, s["status"], s["final_retrace"],
-                                                   s["timings"]["total_s"]))
-    for c in cps:
-        log("  checkpoint %-20s %s" % (c["id"], run["arrivals"][c["id"]]))
-    for e in s["events"]:
-        if e["kind"] == "break":
-            log("  break %-14s retrace %d regs %s" % (e["name"], e["retrace"], e.get("regs")))
-    log("frames: %s" % (run["dir"] / "frames" / "last"))
-    for n, snap in s["snapshots"].items():
-        log("  %-18s 0x%08X +0x%X -> %s" % (n, snap["addr"], snap["size"], run["dir"] / snap["file"]))
-    return 0 if s["status"] == "ok" else 1
+    with Run(args.work, "goto", args.route, args.keep_all) as run:
+        run.meta["checkpoints"] = cps
+        session, = finish([start_session(args.disc, plan, movie, run.folder / "goto", run, "goto",
+                                         disc_hash(args.disc))])
+        session = attach(session, cps)
+        s = session["session"]
+        run.verdict = s["status"]
+        run.metrics = {"session": session_metrics(session)}
+        log("run %s: status %s, retrace %d, %.0f s" % (run.id, s["status"], s["final_retrace"],
+                                                       s["timings"]["total_s"]))
+        for c in cps:
+            log("  checkpoint %-20s %s" % (c["id"], session["arrivals"][c["id"]]))
+        for e in s["events"]:
+            if e["kind"] == "break":
+                log("  break %-14s retrace %d regs %s" % (e["name"], e["retrace"], e.get("regs")))
+        log("frames: %s" % (session["dir"] / "frames" / "last"))
+        for n, snap in s["snapshots"].items():
+            log("  %-18s 0x%08X +0x%X -> %s" % (n, snap["addr"], snap["size"],
+                                               session["dir"] / snap["file"]))
+    return 0 if run.verdict == "ok" else 1
 
 
 def cmd_audit(args):
-    verdicts = audit_mod.audit(args.disc, reference_arg(args.reference))
-    for v in verdicts:
-        log("  %-18s %-5s %-20s %s" % (v["check"], v["status"], v["class"] or "", v["detail"]))
-    return 0 if summarize(verdicts) == "PASS" else 1
+    reference = reference_arg(args.reference)
+    with Run(args.work, "audit", "tier0", args.keep_all) as run:
+        run.meta["sessions"]["target"] = {"disc": str(Path(args.disc).resolve()),
+                                          "disc_hash": disc_hash(args.disc), "dir": None}
+        verdicts = audit_mod.audit(args.disc, reference)
+        run.verdict = summarize(verdicts)
+        run.metrics = verdict_metrics(verdicts)
+        (run.folder / "report.json").write_text(json.dumps(
+            {"id": run.id, "overall": run.verdict, "disc": str(args.disc),
+             "reference": str(reference), "audit": verdicts}, indent=1))
+        for v in verdicts:
+            log("  %-18s %-5s %-20s %s" % (v["check"], v["status"], v["class"] or "", v["detail"]))
+        log("%s  (run %s)" % (run.verdict, run.id))
+    return 0 if run.verdict == "PASS" else 1
 
 
 def cmd_replay(args):
     """Re-run every session of a past run from its saved plan and movie, on the same discs
-    (checked by hash), and compare what was observed."""
+    (all hashes checked before anything starts), and compare what was observed."""
     work = Path(args.work)
     src = work / "runs" / args.run
     meta = load_json(src / "run.json")
     problems = []
-    if meta.get("lock_hash") != hashlib.sha256((HERE / "LOCK.json").read_bytes()).hexdigest():
+    if meta.get("lock_hash") != lock_hash():
         problems.append("LOCK.json differs from the run's")
     if meta.get("image_id") and meta["image_id"] != image_id():
         problems.append("Docker image differs from the run's (%s)" % meta["image_id"][:19])
-    ensure_image()
-    rid, folder, new = new_run(work, "replay", meta["scenario"])
-    new["replay_of"] = args.run
-    jobs = {}
+    discs = {}
     for name, s in meta["sessions"].items():
-        disc = Path(args.disc) if args.disc and name in ("target", "goto") else Path(s["disc"])
-        h = disc_hash(disc)
-        if s.get("disc_hash") and h != s["disc_hash"]:
-            problems.append("%s: disc %s has another hash than the run's" % (name, disc))
+        if not s.get("dir"):
             continue
-        d = src / s["dir"]
-        jobs[name] = start_session(disc, load_json(d / "plan.json"), (d / "run.dtm").read_bytes(),
-                                   folder / name, new, name, h)
-    results = {}
-    for name, run in zip(jobs, finish(list(jobs.values()))):
-        d = src / meta["sessions"][name]["dir"]
-        a = session_fingerprint({"session": load_json(d / "session.json"), "dir": d})
-        b = session_fingerprint(run)
-        results[name] = {"reproduced": a == b, "before": a[:16], "after": b[:16]}
-        if a != b:
-            problems.append("%s: observed something else (fingerprint %s -> %s)" % (
-                name, a[:12], b[:12]))
-    verdict = "REPRODUCED" if not problems else "MISMATCH"
-    close_run(work, folder, new, verdict, {"replay": results})
-    for name, r in results.items():
-        log("  %-12s %s (%s -> %s)" % (name, "same" if r["reproduced"] else "DIFFERENT",
-                                       r["before"], r["after"]))
-    for p in problems:
-        log("  ! " + p)
-    log("%s  (run %s)" % (verdict, rid))
-    return 0 if verdict == "REPRODUCED" else 1
+        disc = Path(args.disc) if args.disc and name in ("target", "goto") else Path(s["disc"])
+        h = disc_hash(disc) if disc.exists() else None
+        if s.get("disc_hash") and h != s["disc_hash"]:
+            raise SystemExit("%s: disc %s does not have the run's hash %s; nothing started" % (
+                name, disc, s["disc_hash"][:16]))
+        discs[name] = (disc, h)
+    ensure_image()
+    with Run(work, "replay", meta["scenario"], args.keep_all) as run:
+        run.meta["replay_of"] = args.run
+        jobs = {}
+        for name, (disc, h) in discs.items():
+            d = src / meta["sessions"][name]["dir"]
+            jobs[name] = start_session(disc, load_json(d / "plan.json"),
+                                       (d / "run.dtm").read_bytes(), run.folder / name, run, name, h)
+        results = {}
+        for name, session in zip(jobs, finish(list(jobs.values()))):
+            d = src / meta["sessions"][name]["dir"]
+            if not (d / "frames").exists() and session["session"]["capture_frames"]:
+                problems.append("%s: the original's frames were pruned; frames not compared" % name)
+            a = session_fingerprint({"session": load_json(d / "session.json"), "dir": d})
+            b = session_fingerprint(session)
+            results[name] = {"reproduced": a == b, "before": a[:16], "after": b[:16]}
+            if a != b:
+                problems.append("%s: observed something else (fingerprint %s -> %s)" % (
+                    name, a[:12], b[:12]))
+        run.verdict = "REPRODUCED" if not problems else "MISMATCH"
+        run.metrics = {"replay": results, "problems": problems}
+        for name, r in results.items():
+            log("  %-12s %s (%s -> %s)" % (name, "same" if r["reproduced"] else "DIFFERENT",
+                                           r["before"], r["after"]))
+        for p in problems:
+            log("  ! " + p)
+        log("%s  (run %s)" % (run.verdict, run.id))
+    return 0 if run.verdict == "REPRODUCED" else 1
 
 
 def flatten(d, prefix=""):
@@ -598,7 +755,7 @@ def regressions(ma, mb, va, vb, t):
                 flag = "RESIDUAL UP"
         elif k.startswith("session.checkpoint_frames."):
             flag = "MOVED"
-        elif numeric and k in ("fail",) and y > x:
+        elif numeric and k == "fail" and y > x:
             flag = "MORE FAILS"
         elif numeric and k.endswith("differing_frames") and y > x:
             flag = "MORE PIXELS"
@@ -607,24 +764,38 @@ def regressions(ma, mb, va, vb, t):
 
 
 def cmd_compare(args):
-    """Metric deltas between two runs of a scenario; regressions per thresholds.json."""
+    """Metric deltas between two runs; by default the last run and the previous run of the same
+    scenario on the same disc. Regressions per thresholds.json `compare`."""
     work = Path(args.work)
     rows = [r for r in read_index(work) if r["kind"] == "run"]
+    by_id = {r["id"]: r for r in rows}
     if args.b:
         a, b = args.a, args.b
     else:
         b = args.a or (rows[-1]["id"] if rows else None)
         if not b:
             raise SystemExit("no runs yet")
-        scen = load_json(work / "runs" / b / "run.json")["scenario"]
-        prev = [r["id"] for r in rows if r["scenario"] == scen and r["id"] < b]
+        rb_row = by_id.get(b) or {}
+        prev = [r["id"] for r in rows if r["scenario"] == rb_row.get("scenario") and
+                r.get("disc_hash") == rb_row.get("disc_hash") and r["id"] < b]
         if not prev:
-            raise SystemExit("no earlier run of %s" % scen)
+            raise SystemExit("no earlier run of %s on the same disc" % rb_row.get("scenario"))
         a = prev[-1]
     ra, rb = (load_json(work / "runs" / x / "run.json") for x in (a, b))
+    log("%s -> %s" % (a, b))
+    for key in ("git_commit", "lock_hash", "image_id", "dolphin_pinned"):
+        if ra.get(key) != rb.get(key):
+            log("  %-12s %s -> %s" % (key, ra.get(key), rb.get(key)))
+    da = {n: s.get("disc_hash") for n, s in ra["sessions"].items()}
+    db = {n: s.get("disc_hash") for n, s in rb["sessions"].items()}
+    for n in sorted(set(da) | set(db)):
+        if da.get(n) != db.get(n):
+            log("  disc %-7s %s -> %s" % (n, (da.get(n) or "-")[:16], (db.get(n) or "-")[:16]))
+    if bool(ra.get("lock_mismatch")) != bool(rb.get("lock_mismatch")):
+        log("  lock state   %s -> %s" % ("UNLOCKED" if ra.get("lock_mismatch") else "locked",
+                                         "UNLOCKED" if rb.get("lock_mismatch") else "locked"))
     out = regressions(flatten(ra["metrics"]), flatten(rb["metrics"]), ra["verdict"],
                       rb["verdict"], thresholds()["compare"])
-    log("%s -> %s" % (a, b))
     for k, x, y, flag in out:
         log("  %-52s %-16s %-16s %s" % (k, x, y, flag))
     flagged = [r for r in out if r[3]]
@@ -634,8 +805,10 @@ def cmd_compare(args):
 
 def cmd_runs(args):
     for r in read_index(args.work)[-args.last:]:
-        log("%-56s %-10s %s" % (r["id"], r["verdict"],
-                                ", ".join("%s %s" % kv for kv in r.get("timings", {}).items())))
+        log("%-56s %-13s %-8s %-8s %s" % (
+            r["id"], r["verdict"], "locked" if r.get("lock_ok", True) else "UNLOCKED",
+            (r.get("disc_hash") or "-")[:8],
+            ", ".join("%s %s" % kv for kv in r.get("timings", {}).items())))
     return 0
 
 
@@ -649,12 +822,15 @@ def cmd_lock(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--work", default=str(WORK), help="runs and cache folder")
+    parser.add_argument("--keep-all", action="store_true",
+                        help="never prune capture frames of old runs")
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("run")
     p.add_argument("--disc", required=True)
     p.add_argument("--reference")
     p.add_argument("--scenario", default="tier1_preview")
-    p.add_argument("--source-gltf", help="the glTF the edit was made from (bones.source)")
+    p.add_argument("--source-gltf", help="the glTF the edit was made from (bones.source); "
+                   "copied into the run folder")
     p.add_argument("--no-canaries", action="store_true",
                    help="skip the canaries (quick look; the result is then UNGUARDED, never PASS)")
     p = sub.add_parser("golden")
@@ -681,9 +857,15 @@ def main(argv=None):
     p.add_argument("--last", type=int, default=20)
     sub.add_parser("lock")
     args = parser.parse_args(argv)
-    return {"run": cmd_run, "golden": cmd_golden, "goto": cmd_goto, "audit": cmd_audit,
-            "replay": cmd_replay, "compare": cmd_compare, "runs": cmd_runs,
-            "lock": cmd_lock}[args.cmd](args)
+    try:
+        return {"run": cmd_run, "golden": cmd_golden, "goto": cmd_goto, "audit": cmd_audit,
+                "replay": cmd_replay, "compare": cmd_compare, "runs": cmd_runs,
+                "lock": cmd_lock}[args.cmd](args)
+    except HarnessError as e:
+        log("HARNESS_ERROR: %s" % e)
+        return 2
+    finally:
+        stop_containers()
 
 
 if __name__ == "__main__":

@@ -22,10 +22,9 @@ class LockTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.root = self.tmp / "emutest"
-        shutil.copytree(HERE, self.root, ignore=shutil.ignore_patterns("__pycache__"))
-        (self.tmp / "datamap").mkdir()
-        for name in lock.DATAMAP_FILES:
-            shutil.copy(HERE.parent / "datamap" / name, self.tmp / "datamap" / name)
+        for name in ("emutest", "datamap", "modding"):
+            shutil.copytree(HERE.parent / name, self.tmp / name,
+                            ignore=shutil.ignore_patterns("__pycache__", "*.so", "*.pyd"))
         lock.write(self.root)
 
     def tearDown(self):
@@ -55,6 +54,15 @@ class LockTest(unittest.TestCase):
         self.assertEqual(lock.verify(self.root), [], "a CRLF checkout must not unlock")
         oracle.write_text(oracle.read_text() + "\n# loosened\n")
         self.assertTrue(lock.verify(self.root))
+
+    def test_imported_module_is_locked(self):
+        names = set(lock.compute(self.root)["files"])
+        for name in ("modding/clone_character.py", "datamap/formats.py", "datamap/stats.py",
+                     "datamap/export_gltf.py", "datamap/animations.py"):
+            self.assertIn(name, names)
+        lzss = self.tmp / "modding" / "clone_character.py"
+        lzss.write_text(lzss.read_text() + "\n# changed\n")
+        self.assertTrue(any("clone_character" in d for d in lock.verify(self.root)))
 
     def test_dolphin_pin_change_unlocks(self):
         docker = self.root / "Dockerfile"

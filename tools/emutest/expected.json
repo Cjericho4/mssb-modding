@@ -2,21 +2,50 @@
  "comment": "Expected outcomes as data. `target`: what a good disc must give. `canaries`: deliberately broken inputs played next to every full run; each must FAIL in `expect.check` with `expect.class` (and `pass` checks must PASS). A canary that passes, or fails in another class, makes the run INVALID: the suite has been weakened or broken.",
  "suites": {
   "tier1_preview": {
-   "target": {"overall": "PASS"},
+   "target": {
+    "overall": "PASS",
+    "checks": {},
+    "comment": "overall: what a good disc must give. checks: per-check expectations that differ from PASS, as \"FAIL/<class>\" (an M2 fixture whose frames and golden bones legitimately differ lists frames.S1 and bones.golden.S1 here)"
+   },
    "canaries": {
     "N5_desync": {
      "comment": "the polls of one frame left out of the movie before the first press: every later press lands one frame early. (A single dropped poll is absorbed: 2 polls per frame and presses held 2 frames.)",
      "disc": "reference",
-     "movie": {"drop_frames": {"frame": 500, "frames": 1}},
-     "expect": {"check": "checkpoint.minigames_chosen", "class": "DESYNC"},
-     "pass": ["boot"]
+     "movie": {
+      "drop_frames": {
+       "frame": 500,
+       "frames": 1
+      }
+     },
+     "expect": {
+      "check": "checkpoint.minigames_chosen",
+      "class": "DESYNC"
+     },
+     "pass": [
+      "boot"
+     ]
     },
     "N3_bone_id": {
      "comment": "Bowser Jr.'s track-15 bank (preview, sequence 0): the track of bone 5 renamed to bone 250, which the body lacks, in the subfile and the ARAM master copy. The game plays bone 5 at rest; the bank link agrees (the written bank has no track for it), the source link (the retail glTF keys it) does not; Tier 0 flags the dangling track.",
-     "disc": {"recipe": "N3", "character": 19, "sequence": 0, "bone_id": 5, "new_id": 250},
-     "expect": {"check": "bones.source.S1", "class": "ANIM_TRACK_DROPPED"},
-     "pass": ["boot", "bones.bank.S1"],
-     "audit": {"check": "audit.bank_bones", "class": "ANIM_TRACK_DROPPED"}
+     "disc": {
+      "recipe": "N3",
+      "character": 19,
+      "sequence": 0,
+      "bone_id": 5,
+      "new_id": 250
+     },
+     "expect": {
+      "check": "bones.source.S1",
+      "class": "ANIM_TRACK_DROPPED"
+     },
+     "pass": [
+      "boot",
+      "bones.bank.S1"
+     ],
+     "audit": {
+      "check": "audit.bank_bones",
+      "class": "ANIM_TRACK_DROPPED"
+     }
     }
    }
   }

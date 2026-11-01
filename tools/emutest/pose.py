@@ -140,67 +140,126 @@ def local_matrices(layout, rest, anim, remap=None):
 
 
 # --- glTF side ---------------------------------------------------------------------------
+def load_gltf(path):
+    """A .gltf with an embedded (data URI) or separate (.bin next to it) buffer, as written by
+    export_gltf or Blender ("glTF Separate"). .glb is not read."""
+    import json
+    path = Path(path)
+    doc = json.loads(path.read_text())
+    doc["_base"] = str(path.parent)
+    return doc
+
+
+def gltf_blob(doc):
+    buffers = doc.get("buffers") or []
+    if len(buffers) != 1:
+        raise ValueError("glTF must have exactly one buffer (got %d)" % len(buffers))
+    uri = buffers[0].get("uri")
+    if uri is None:
+        raise ValueError("glTF buffer without a uri (.glb is not supported; export .gltf)")
+    if uri.startswith("data:"):
+        return base64.b64decode(uri.split(",", 1)[1])
+    path = Path(doc.get("_base", ".")) / uri
+    if not path.exists():
+        raise ValueError("glTF buffer file %s not found next to the .gltf" % path)
+    return path.read_bytes()
+
+
 def _accessor(doc, blob, index):
     acc = doc["accessors"][index]
     view = doc["bufferViews"][acc["bufferView"]]
     width = {"SCALAR": 1, "VEC3": 3, "VEC4": 4}[acc["type"]]
+    if acc["componentType"] != 5126:
+        raise ValueError("animation accessor %d is not float" % index)
     start = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
-    flat = struct.unpack_from("<%df" % (acc["count"] * width), blob, start)
-    return [list(flat[i:i + width]) for i in range(0, len(flat), width)]
+    stride = view.get("byteStride", 4 * width)
+    return [list(struct.unpack_from("<%df" % width, blob, start + i * stride))
+            for i in range(acc["count"])]
 
 
-def _sample(times, values, t, path):
-    if t <= times[0][0]:
-        return values[0]
-    for i in range(len(times) - 1):
-        a, b = times[i][0], times[i + 1][0]
-        if t < b:
-            u = (t - a) / (b - a) if b > a else 0.0
-            if path == "rotation":
-                return eg.slerp(values[i], values[i + 1], u)
-            return eg.lerp(values[i], values[i + 1], u)
-    return values[-1]
+def _sample(times, values, t, path, kind):
+    """A glTF sampler at time t (seconds): STEP, LINEAR (rotation: the game's slerp) or
+    CUBICSPLINE (values are [in tangent, value, out tangent] per key)."""
+    keys = [x[0] for x in times]
+    if kind == "CUBICSPLINE":
+        tin, vals, tout = values[0::3], values[1::3], values[2::3]
+    else:
+        vals = values
+    if t <= keys[0] or len(keys) == 1:
+        return vals[0]
+    if t >= keys[-1]:
+        return vals[-1]
+    i = max(k for k in range(len(keys) - 1) if keys[k] <= t)
+    a, b = keys[i], keys[i + 1]
+    u = (t - a) / (b - a) if b > a else 0.0
+    if kind == "STEP":
+        return vals[i]
+    if kind == "LINEAR":
+        return eg.slerp(vals[i], vals[i + 1], u) if path == "rotation" else \
+            eg.lerp(vals[i], vals[i + 1], u)
+    if kind == "CUBICSPLINE":
+        td = b - a
+        return [(2*u**3 - 3*u*u + 1)*p0 + td*(u**3 - 2*u*u + u)*m0 + (3*u*u - 2*u**3)*p1 +
+                td*(u**3 - u*u)*m1
+                for p0, m0, p1, m1 in zip(vals[i], tout[i], vals[i + 1], tin[i + 1])]
+    raise ValueError("unsupported glTF interpolation %s" % kind)
 
 
 def gltf_controls(doc, action, layout, seconds):
-    """{bone index: (control, 1)} for the animated bones, in game space, from a glTF written by export_gltf (or edited
-    from one): node TRS at `seconds` (the Action's own timeline; {bone id: t}), with the
-    exporter's conventions undone: the 180° X turn of root bones, the four-node scale-axis
-    chain (T·R, Qs, S, Qs⁻¹) and leaf rest scales folded into geometry (node extras
-    `folded_scale`). Bones are matched by node extras `bone_id`."""
-    uri = doc["buffers"][0]["uri"]
-    blob = base64.b64decode(uri.split(",", 1)[1])
-    anim = next(a for a in doc.get("animations", []) if a["name"] == action)
+    """({bone index: (control, 1)} for the animated bones in game space, {bone indices whose
+    value is not exact at their time}) from a glTF written by export_gltf (or edited from one):
+    node TRS at `seconds` ({bone id: t} on the Action's own timeline), with the exporter's
+    conventions undone: the 180° X turn of root bones, the four-node scale-axis chain
+    (T·R, Qs, S, Qs⁻¹) and leaf rest scales folded into geometry (node extras `folded_scale`).
+    A sampler the exporter resampled (extras dense_samplers) is exact only on its
+    dense_step_raw grid; between grid points its bone is reported as not exact. Bones are
+    matched by node extras `bone_id` and node name `bone_<id>`."""
+    blob = gltf_blob(doc)
+    anims = [a for a in doc.get("animations", []) if a.get("name") == action]
+    if not anims:
+        raise ValueError("the glTF has no animation named %s (has: %s)" % (
+            action, ", ".join(a.get("name", "?") for a in doc.get("animations", []))))
+    anim = anims[0]
+    dense = set(anim.get("extras", {}).get("dense_samplers", []))
+    step = anim.get("extras", {}).get("dense_step_raw", 0.5)
     channels = {}
     for ch in anim["channels"]:
         s = anim["samplers"][ch["sampler"]]
         channels[(ch["target"]["node"], ch["target"]["path"])] = (
-            _accessor(doc, blob, s["input"]), _accessor(doc, blob, s["output"]))
+            _accessor(doc, blob, s["input"]), _accessor(doc, blob, s["output"]),
+            s.get("interpolation", "LINEAR"), ch["sampler"] in dense)
     nodes = doc["nodes"]
     by_name = {n.get("name"): i for i, n in enumerate(nodes)}
+    inexact = set()
 
-    def trs(node_index, path, default, t):
+    def trs(node_index, path, default, t, index):
         key = (node_index, path)
         if key in channels:
-            return _sample(channels[key][0], channels[key][1], t, path)
+            times, values, kind, is_dense = channels[key]
+            raw = t * 30
+            if is_dense and abs(raw / step - round(raw / step)) > 1e-4:
+                inexact.add(index)
+            return _sample(times, values, t, path, kind)
         return nodes[node_index].get(path, default)
 
-    animated = {node for node, _ in channels}
     out = {}
+    animated = {node for node, _ in channels}
     for index, bone in enumerate(layout["bones"]):
         bid = bone["bone_id"]
-        main = next(i for i, n in enumerate(nodes) if n.get("extras", {}).get("bone_id") == bid
-                    and n["name"] == "bone_%d" % bid)
+        main = by_name.get("bone_%d" % bid)
+        if main is None or nodes[main].get("extras", {}).get("bone_id", bid) != bid:
+            raise ValueError("the glTF has no node bone_%d for bone %d (renamed or removed "
+                             "joint?)" % (bid, bid))
         t = seconds.get(bid, 0.0)
-        translation = trs(main, "translation", [0.0, 0.0, 0.0], t)
-        rotation = trs(main, "rotation", IDENTITY_Q, t)
+        translation = trs(main, "translation", [0.0, 0.0, 0.0], t, index)
+        rotation = trs(main, "rotation", IDENTITY_Q, t, index)
         axis = by_name.get("bone_%d_scale_axis" % bid)
         if axis is not None:
             scaled = by_name["bone_%d_scale" % bid]
-            scale = trs(scaled, "scale", [1.0, 1.0, 1.0], t)
-            scale_q = trs(axis, "rotation", IDENTITY_Q, t)
+            scale = trs(scaled, "scale", [1.0, 1.0, 1.0], t, index)
+            scale_q = trs(axis, "rotation", IDENTITY_Q, t, index)
         else:
-            scale = trs(main, "scale", [1.0, 1.0, 1.0], t)
+            scale = trs(main, "scale", [1.0, 1.0, 1.0], t, index)
             scale_q = IDENTITY_Q
         fold = nodes[main].get("extras", {}).get("folded_scale")
         if fold:
@@ -212,7 +271,16 @@ def gltf_controls(doc, action, layout, seconds):
         if animated & nodes_of_bone:
             out[index] = ({"translation": translation, "rotation": rotation, "scale": scale,
                            "scale_quaternion": scale_q}, 1)
-    return out
+    return out, inexact
+
+
+def action_duration(doc, action):
+    """Raw ANIM duration of a glTF action: extras raw_duration, else the last key * 30."""
+    anim = next(a for a in doc["animations"] if a.get("name") == action)
+    if "raw_duration" in anim.get("extras", {}):
+        return anim["extras"]["raw_duration"]
+    blob = gltf_blob(doc)
+    return max(_accessor(doc, blob, s["input"])[-1][0] for s in anim["samplers"]) * 30
 
 
 def forward_matrices(layout, locals_, world, remapped=False):

@@ -1,9 +1,9 @@
 """Tamper evidence: LOCK.json pins every file that defines what the suite checks.
 
 Locked: the harness (*.py here except tests), scenarios/*.json, oracles/*.py, thresholds.json,
-expected.json, the Dockerfile (pinned base image digest and Dolphin version), and the datamap
-modules the predictions are made with (animations.py, export_gltf.py, mssb_files.py, catalog.py,
-disc.py). On a mismatch the suite still runs, but every verdict is marked UNLOCKED and the
+expected.json, the Dockerfile (pinned base image digest and Dolphin version), and every repository
+module the harness imports, found with modulefinder (the datamap decoders, the exporter,
+clone_character.py's LZSS and ISO code, ...). On a mismatch the suite still runs, but every verdict is marked UNLOCKED and the
 overall result can never be PASS. `emutest.py lock` rewrites LOCK.json; commit that change on
 its own with a message that says "relock" and why.
 """
@@ -11,19 +11,36 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import sys
 
 HERE = Path(__file__).resolve().parent
-DATAMAP = HERE.parent / "datamap"
 LOCK = HERE / "LOCK.json"
-DATAMAP_FILES = ("animations.py", "export_gltf.py", "mssb_files.py", "catalog.py", "disc.py")
+
+
+def imported_files(root):
+    """Every repository module the harness and its oracles import (followed statically with
+    modulefinder through tools/emutest, tools/datamap and tools/modding)."""
+    import modulefinder
+    tools = root.parent
+    finder = modulefinder.ModuleFinder(path=[str(root), str(tools / "datamap"),
+                                             str(tools / "modding")] + sys.path[1:])
+    for script in ("emutest.py", "dolphin_session.py"):
+        finder.run_script(str(root / script))
+    out = set()
+    for mod in finder.modules.values():
+        f = getattr(mod, "__file__", None)
+        if f and str(Path(f).resolve()).startswith(str(tools.resolve()) + "/"):
+            out.add(Path(f).resolve())
+    return out
 
 
 def locked_files(root=HERE):
-    files = [p for p in sorted(root.glob("*.py")) if not p.name.startswith("test_")]
-    files += sorted((root / "oracles").glob("*.py")) + sorted((root / "scenarios").glob("*.json"))
-    files += [root / "thresholds.json", root / "expected.json", root / "Dockerfile"]
-    files += [root.parent / "datamap" / n for n in DATAMAP_FILES]
-    return files
+    files = {p.resolve() for p in root.glob("*.py") if not p.name.startswith("test_")}
+    files |= {p.resolve() for p in (root / "oracles").glob("*.py")}
+    files |= {p.resolve() for p in (root / "scenarios").glob("*.json")}
+    files |= {(root / n).resolve() for n in ("thresholds.json", "expected.json", "Dockerfile")}
+    files |= imported_files(root)
+    return sorted(files)
 
 
 def file_hash(path):
@@ -41,7 +58,7 @@ def dockerfile_pins(root=HERE):
 def compute(root=HERE):
     files = {}
     for p in locked_files(root):
-        files[p.relative_to(root.parent).as_posix()] = file_hash(p)
+        files[p.relative_to(root.parent.resolve()).as_posix()] = file_hash(p)
     base, version = dockerfile_pins(root)
     return {"files": files, "base_image": base, "dolphin_version": version}
 

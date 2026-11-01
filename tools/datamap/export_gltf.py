@@ -555,64 +555,139 @@ def sample_track(track, time):
     return result
 
 
+DENSE_STEP = 0.5  # raw ANIM time per game update at the default slot speed
+
+
+def channel_curve(track, channel):
+    """One bone channel as glTF keys: (interpolation, raw times, values, in tangents, out
+    tangents) with tangents per second (glTF), or None when glTF cannot carry the game's curve
+    exactly (squad rotations, eased Hermite, Euler), in which case the caller resamples it.
+    STEP = the game's mode 0; LINEAR = lerp, or slerp without a shortest-path flip as the game
+    does; CUBICSPLINE = Hermite (mode 3, no ease) and Bezier (mode 2) as Hermite."""
+    keys = track["keyframes"]
+    times = [k["time"] for k in keys]
+    if channel == "quaternion":
+        mode = track["rotation_interpolation"]
+        kinds = {0: "STEP", 6: "LINEAR"}
+    elif channel == "scale_quaternion":
+        mode = track["scale_interpolation"]
+        kinds = {0: "STEP", 1: "LINEAR", 2: "LINEAR", 3: "LINEAR"}
+    elif channel == "euler":
+        return None
+    else:
+        mode = (track["interpolation"] >> {"scale": 2, "translation": 0}[channel]) & 3
+        kinds = {0: "STEP", 1: "LINEAR", 2: "CUBICSPLINE", 3: "CUBICSPLINE"}
+    kind = kinds.get(mode)
+    if kind is None or len(keys) < 2 and kind == "CUBICSPLINE":
+        return None if kind is None else ("STEP", times, [k["channels"][channel] for k in keys],
+                                          None, None)
+    values = [k["channels"][channel] for k in keys]
+    if kind != "CUBICSPLINE":
+        return kind, times, values, None, None
+    zero = [0.0] * len(values[0])
+    tin, tout = [list(zero) for _ in keys], [list(zero) for _ in keys]
+    for i in range(len(keys) - 1):
+        span = (times[i + 1] - times[i]) / 30  # glTF tangents are per second
+        if span <= 0:
+            return None
+        if mode == 3 and any(animations.segment_ease(keys[i], keys[i + 1], channel)):
+            return None
+        out = keys[i]["auxiliary"][channel]["out"]
+        inside = keys[i + 1]["auxiliary"][channel]["in"]
+        factor = 3.0 if mode == 2 else 1.0  # Bezier offsets -> Hermite tangents
+        tout[i] = [factor * x / span for x in out]
+        tin[i + 1] = [(-factor if mode == 2 else 1.0) * x / span for x in inside]
+    return kind, times, values, tin, tout
+
+
 def add_animation(doc, buffer, bank, sequence_id, layout, handles, poses, name=None):
+    """One glTF animation per bank sequence, keyed at the bank's own key times (seconds = raw
+    ANIM time / 30). Each channel keeps the game's interpolation where glTF can express it
+    exactly (channel_curve); the others are sampled every DENSE_STEP raw units with LINEAR,
+    which is exact at the times the game samples at the default speed (listed in the
+    animation's extras as dense_samplers)."""
     if not 0 <= sequence_id < bank["num_sequences"]:
         raise ValueError("sequence %d is outside bank" % sequence_id)
     sequence = bank["sequences"][sequence_id]
     duration = max((t["duration"] for t in sequence["tracks"]), default=0)
     if not math.isfinite(duration) or duration < 0:
         raise ValueError("invalid animation duration")
-    frames = list(range(math.floor(duration)+1))
-    if not frames or frames[-1] != duration:
-        frames.append(duration)
-    seconds = [t/30 for t in frames]
-    time_accessor = None
     animation = {"name": name or "bank%d_sequence%d" % (bank["bank_id"], sequence_id),
                  "samplers": [], "channels": [],
-                 "extras": {"raw_duration": duration, "sample_rate_hz": 30}}
+                 "extras": {"raw_duration": duration, "seconds_per_raw_unit": 1 / 30,
+                            "dense_step_raw": DENSE_STEP, "dense_samplers": [],
+                            "slerp": "no shortest-path flip, as the game"}}
     bone_by_id = {}
     for index, bone in enumerate(layout["bones"]):
         bone_by_id.setdefault(bone["bone_id"], index)
+    times_cache = {}
 
-    def channel(node, path, values):
-        nonlocal time_accessor
-        if time_accessor is None:
-            time_accessor = buffer.add(seconds, 5126, "SCALAR")
+    def channel(node, path, kind, times, values, tin=None, tout=None, dense=False):
+        key = tuple(times)
+        if key not in times_cache:
+            times_cache[key] = buffer.add([t / 30 for t in times], 5126, "SCALAR")
         width = 4 if path == "rotation" else 3
-        flattened = [x for value in values for x in value]
-        output = buffer.add(flattened, 5126, "VEC4" if width == 4 else "VEC3")
+        if kind == "CUBICSPLINE":
+            rows = [v for a, x, b in zip(tin, values, tout) for v in (a, x, b)]
+        else:
+            rows = values
+        output = buffer.add([x for value in rows for x in value], 5126,
+                            "VEC4" if width == 4 else "VEC3")
         sampler = len(animation["samplers"])
-        animation["samplers"].append({"input": time_accessor, "output": output,
-                                      "interpolation": "LINEAR"})
+        animation["samplers"].append({"input": times_cache[key], "output": output,
+                                      "interpolation": kind})
+        if dense:
+            animation["extras"]["dense_samplers"].append(sampler)
         animation["channels"].append({"sampler": sampler,
                                       "target": {"node": node, "path": path}})
 
+    def dense_times(track):
+        end = max(track["duration"], track["keyframes"][-1]["time"])
+        times = [DENSE_STEP * i for i in range(int(math.floor(end / DENSE_STEP)) + 1)]
+        if times[-1] != end:
+            times.append(end)
+        return times
+
     for track in sequence["tracks"]:
         index = bone_by_id.get(track["bone_id"])
-        if index is None:
+        if index is None or not track["keyframes"]:
             continue  # Aux tracks such as 0xFFFF have no actor bone.
-        samples = [sample_track(track, t) for t in frames]
-        if not samples:
-            continue
         main, axis, scaled, leaf = handles[index]
         turn = poses[index].get("turn")
         fold = poses[index].get("fold")
-        names = samples[0]
+        names = track["keyframes"][0]["channels"]
+
+        def emit(node, path, chan, convert, inverse_too=None):
+            curve = channel_curve(track, chan)
+            if curve is None:
+                times = dense_times(track)
+                samples = [eg_sample(track, t, chan) for t in times]
+                channel(node, path, "LINEAR", times, [convert(v) for v in samples], dense=True)
+                if inverse_too is not None:
+                    channel(inverse_too, path, "LINEAR", times,
+                            [inverse(convert(v)) for v in samples], dense=True)
+                return
+            kind, times, values, tin, tout = curve
+            linear = convert  # every conversion below is linear in the value
+            channel(node, path, kind, times, [convert(v) for v in values],
+                    tin and [linear(v) for v in tin], tout and [linear(v) for v in tout])
+            if inverse_too is not None:
+                channel(inverse_too, path, kind, times, [inverse(convert(v)) for v in values])
+
         if "translation" in names:
-            channel(main, "translation", [turn_vector(s["translation"]) if turn
-                                          else s["translation"] for s in samples])
-        if "quaternion" in names or "euler" in names:
-            rotations = [unit(s["quaternion"]) if "quaternion" in s
-                         else euler_xyz(s["euler"]) for s in samples]
-            channel(main, "rotation", [multiply(TURN, q) if turn else q
-                                       for q in rotations])
+            emit(main, "translation", "translation",
+                 lambda v: turn_vector(v) if turn else list(v))
+        if "quaternion" in names:
+            emit(main, "rotation", "quaternion",
+                 lambda q: multiply(TURN, unit(q)) if turn else unit(q))
+        elif "euler" in names:
+            emit(main, "rotation", "euler",
+                 lambda q: multiply(TURN, q) if turn else q)
         if "scale" in names:
-            channel(scaled, "scale", [[v/f for v, f in zip(s["scale"], fold)] if fold
-                                      else s["scale"] for s in samples])
+            emit(scaled, "scale", "scale",
+                 lambda v: [x / f for x, f in zip(v, fold)] if fold else list(v))
         if "scale_quaternion" in names and axis != main:
-            axes = [unit(s["scale_quaternion"]) for s in samples]
-            channel(axis, "rotation", axes)
-            channel(leaf, "rotation", [inverse(q) for q in axes])
+            emit(axis, "rotation", "scale_quaternion", unit, inverse_too=leaf)
     if animation["channels"]:
         # Blender keeps rest scale only in the pose, so key the unfolded rest scales a clip
         # leaves alone; each Action then poses the whole body even after a pose reset.
@@ -621,10 +696,16 @@ def add_animation(doc, buffer, bank, sequence_id, layout, handles, poses, name=N
         for index, pose in enumerate(poses):
             scale = pose.get("node_scale", [1.0, 1.0, 1.0])
             if scale != [1.0, 1.0, 1.0] and handles[index][2] not in scaled_nodes:
-                channel(handles[index][2], "scale", [scale] * len(frames))
+                channel(handles[index][2], "scale", "STEP", [0.0], [scale])
         doc.setdefault("animations", []).append(animation)
         return animation
     return None
+
+
+def eg_sample(track, time, channel):
+    """One channel of sample_track as the value glTF stores (Euler as a quaternion)."""
+    value = sample_track(track, time)[channel]
+    return euler_xyz(value) if channel == "euler" else value
 
 
 def gx_triangles(op, vertices):

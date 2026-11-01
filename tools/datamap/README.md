@@ -129,7 +129,11 @@ pitching clip the glove on the non-throwing hand and a bare throwing hand, other
 hands by batting stance, each in the hand shape (morph) of the clip's first frame. With
 `--all-animations` that is the batting pair. `--no-attachments` leaves them out.
 Each draw group uses its primary texture. By default it has
-one animation sampled every raw ANIM frame at 30 fps. `--all-animations` adds every nonempty
+one animation, keyed at the bank's own key times (1 raw ANIM time unit = 1/30 s) with the
+game's interpolation where glTF has it: STEP, LINEAR (rotations: slerp), and CUBICSPLINE for
+Hermite and Bezier channels (Blender imports them as Bezier keys). Channels glTF cannot express
+(squad rotations, eased Hermite, Euler) are sampled every half raw unit, the step the game
+samples at; the Action's extras list them. `--all-animations` adds every nonempty
 sequence from normal-match tracks 2 (batting), 3 (running), 4 (fielding), 5 (pitching) and
 15 (extra); use `--banks` to choose other disc tracks. The Actions share the same skeleton
 and have names such as `t2_s02_id77_BatterSwingBat`. Gameplay IDs and labels are
