@@ -43,8 +43,12 @@ cp tools/datamap/emutest_proposal/tier1_preview_long.json tools/emutest/scenario
 python3 tools/emutest/emutest.py lock      # commit as "relock: G0-G3 import fixtures"
 ```
 
-The lock's import scan will then also cover `tools/datamap/import_anim.py` (the importer under
-test is part of what a fixture builds) and `fixtures_g.py`.
+**Decision for the coordinator:** installed like this, the lock's import scan follows
+`emutest.py → fixtures → fixtures_g → import_anim` and pins `tools/datamap/import_anim.py`, so
+every importer change makes every run UNLOCKED until a relock (the code under test becomes part
+of the locked harness). The alternative is one line in `build_g`: call the importer as a
+subprocess (`[sys.executable, "tools/datamap/import_anim.py", ...]`) instead of importing it;
+fixtures_g then only imports export_gltf/animations/mssb_files, which are already locked.
 
 ```
 python3 tools/emutest/emutest.py run --fixture G0

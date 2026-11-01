@@ -53,8 +53,9 @@ character select, which plays Bowser Jr.'s Action `t15_s00_id105`:
    *before* importing (one frame is then one game animation unit), then **File > Import >
    glTF 2.0** with the default options. Select the skeleton, enter **Pose Mode**, click the
    bone `bone_23` (an upper arm; the Outliner lists the bones by name). On frame 0 rotate it
-   (**R X 45**, Enter) and press **I** to key it; do the same on frame 28 (the last frame) so
-   the loop closes. Don't move bones in Edit Mode or rename them.
+   (e.g. **R X 45**, Enter) and press **I** to key it; do the same on frame 28 (the last frame)
+   so the loop closes. (Two keys, so the arm eases in and out of the pose; any edit works.)
+   Don't move bones in Edit Mode or rename them.
 3. **Export from Blender:** **File > Export > glTF 2.0**, with:
    * **Format:** glTF Separate (.gltf + .bin) (glTF Embedded works too; .glb does not)
    * **Include:** nothing under *Limit to* ticked; *Custom Properties* ticked
