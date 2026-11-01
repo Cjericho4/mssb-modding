@@ -252,8 +252,9 @@ py tools\emutest\emutest.py run --disc D:\Games\roundtrip.iso --reference $disc
 ```
 
 It prints PASS, FAIL (with a named class such as DESYNC, CRASH, FRAME_MISMATCH,
-ANIM_TRACK_DROPPED), INVALID (the retail golden is not reproducible or a canary did not fail as
-expected) or UNLOCKED (a file that defines the checks differs from `tools/emutest/LOCK.json`).
+ANIM_TRACK_DROPPED), INCONCLUSIVE (a check could not judge enough to decide), INVALID (the retail golden is not reproducible or a canary did not fail as
+expected, or the cached golden changed) or UNLOCKED (a file that defines the checks differs
+from `tools/emutest/LOCK.json`).
 The first run builds the image and the retail golden (about 5 minutes); later runs take about
 90 seconds. Reports, frames and logs go to `.scratch/emutest/runs/<run id>/`. Details, the
 other commands (`goto`, `audit`, `replay`, `compare`) and the Windows hand check:
