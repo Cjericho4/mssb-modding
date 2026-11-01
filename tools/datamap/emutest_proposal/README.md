@@ -55,9 +55,19 @@ python3 tools/emutest/emutest.py run --fixture G2 --scenario tier1_preview_long 
 
 ## Pre-install runs
 
-Run from a copy of tools/emutest in `.scratch/ecopy/emutest` with this proposal applied (so the
-reports say UNLOCKED; every verdict is still produced). Numbers are in the importer commit /
-handback report.
+Run 2026-11-01 from a copy of tools/emutest with this proposal applied (`.scratch/ecopy`), so
+the overall says UNLOCKED where it would be PASS (every check matched its expectation);
+canaries N5 and N3 failed as expected in every run.
+
+| run | bones.source max residual | bones.bank | anim_timing | frames / bones.golden |
+|---|---|---|---|---|
+| G0 `--fixture G0` | 8.6e-6 | 1.05e-6 | PASS (310 segments) | PASS / PASS (bank byte-identical, nothing written) |
+| G1 `--fixture G1` | 9.65e-5 | 1.05e-6 | PASS | FAIL FRAME_MISMATCH (89/90) / FAIL BONES_DIFFER, as expected |
+| G3 `--fixture G3` | 1.62e-4 | 1.12e-6 | PASS (315 segments) | as G1 |
+| G2 `--scenario tier1_preview_long --fixture G2` | 2.02e-4 (6450 samples, 150 frames) | 1.15e-6 | PASS: wraps at 56, 310 segments | as G1 |
+
+With the locked harness (`--disc ... --source-gltf ...`, tier1_preview) the same discs give the
+same bone numbers; G2 there has anim_timing INCONCLUSIVE (window shorter than the action).
 
 ## Notes for review
 
