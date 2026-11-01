@@ -234,32 +234,33 @@ pools, pool order) is read from the file. Repacked files are smaller than retail
 so they always fit in place but are not the retail packed bytes. The JSON is your game's data:
 don't share it.
 
-**Checking a rebuilt disc in Dolphin.** `tools/dolphin_check/dolphin_check.py` (needs Docker; on
-Windows, Docker Desktop) boots the original and a rebuilt disc in headless Dolphin (Debian's
-Dolphin 2503, OpenGL on Mesa llvmpipe inside Xvfb, fixed clock), presses through the menus into
-an exhibition match with `xdotool` (`to_match.keys`), dumps every frame and compares the runs.
-It runs the original twice (the second run is the noise baseline; `--no-baseline` skips it), so
-allow about 15 minutes and 3 GB of temporary frames:
+**Checking a disc in Dolphin.** `tools/emutest/emutest.py` (needs Docker; on Windows, Docker
+Desktop) plays a scripted input movie in headless Dolphin (Debian's Dolphin 2503 pinned, OpenGL
+on Mesa llvmpipe, single core, fresh memory card) on your disc and on the retail disc, and
+compares what the game does: menu checkpoints, the model-load breakpoints, every frame of a
+capture window and, read from the game's memory at each frame, every bone matrix of the
+character (checked against the bank written on the disc and against the exported glTF). Tier 1
+plays to the Minigames character select, whose 3D preview is built from the ARAM body and the
+track-15 bank:
 
 ```powershell
-py tools\dolphin_check\dolphin_check.py --disc $disc --out D:\mssb_check            # rebuilds first
-py tools\dolphin_check\dolphin_check.py --disc $disc --rebuilt D:\Games\mod.iso --out D:\mssb_check2
+py tools\emutest\emutest.py run --disc D:\Games\roundtrip.iso --reference $disc
 ```
 
-It prints PASS (exit code 0) when both runs reach the match and at least 90% of the in-match
-samples (the last quarter of the run) are pixel-identical to the original's, FAIL otherwise.
-`<out>\compare\report.json` lists, for every 10th frame of the original run, the closest frame of
-the rebuilt run within 300 frames and how much they differ (`<out>\baseline\` the same for the
-second original run); `pairs.png` shows the worst pairs side by side. Key presses are timed by
-the wall clock, so the runs drift by some frames and anything random (the CPU team's name,
-pitches) can differ: read the menu numbers against the baseline. On a slow machine the menus
-may not keep up with the 3-second presses; lengthen the sleeps in `to_match.keys` (a good run
-shows captain select, teammates, batting order, loading, then "PLAY BALL").
+It prints PASS, FAIL (with a named class such as DESYNC, CRASH, FRAME_MISMATCH,
+ANIM_TRACK_DROPPED), INVALID (the retail golden is not reproducible or a canary did not fail as
+expected) or UNLOCKED (a file that defines the checks differs from `tools/emutest/LOCK.json`).
+The first run builds the image and the retail golden (about 5 minutes); later runs take about
+90 seconds. Reports, frames and logs go to `.scratch/emutest/runs/<run id>/`. Details, the
+other commands (`goto`, `audit`, `replay`, `compare`) and the Windows hand check:
+`tools/emutest/WINDOWS.md`. To change what the test checks: edit, run, `emutest.py lock`, commit
+LOCK.json alone as a "relock:" commit that says why.
 
 What this proves today: Phase 1 puts back files whose unpacked bytes are identical to retail,
 so the disc check exercises repacking and placement (descriptors, LZSS, the ARAM blob, ISO
-writing), not the model codec; the codec itself is proven by the byte-exact round trip. It
-becomes a codec check once edited models (Phase 2) are put back.
+writing), not the model codec; the codec itself is proven by the byte-exact round trip. A
+`gpc.py rebuild-disc` disc passes every check. It becomes a codec check once edited models
+(Phase 2) are put back.
 
 ## How replace works
 

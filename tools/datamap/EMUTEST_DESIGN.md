@@ -552,3 +552,119 @@ where I put it, is my character on screen, are the bones where my keys say, did 
 edited change*. The fixtures encode the edits the importer must support (vertex count change, bone
 rotation, growth and move, texture), each with one predicted effect, and the negative controls pin
 each failure class to a signature so that a red result names the subsystem, not just "different".
+
+## M1 findings (2026-11-01, built and run)
+
+M1 is built in `tools/emutest` (see its `emutest.py` docstring and `WINDOWS.md`). Everything
+below was measured on this machine with the pinned image (`debian:trixie@sha256:2dc419c6…`,
+`dolphin-emu 2503+dfsg-1+deb13u1`) and `orig/GYQE01`. Where it contradicts the design above, this
+section wins.
+
+### Corrections to the design
+
+1. **S1 is the Minigames character select, not the exhibition captain select.** On the whole
+   exhibition path (captain select, teammates, batting order, park, into the match) `fn_80016710`
+   is never called: the captain/teammate screens draw the separate `menu_char_a` scenes. The 3D
+   figure of **Main menu → Minigames → Bob-omb Derby → character select** is the one
+   `fn_80016710` builds. Its caller is game.rel `fn_3_10C81C` (LR = game .text+0x10CACC, matched
+   by code bytes; game.rel .text was at 0x8063F094), not menus `fn_2_481F4` (§2.1 row 1 is wrong
+   about the caller and the screen). Arguments: `charID` 19 (the screen's default cursor,
+   Bowser Jr.), `slot` 0 → `loadFielderAnimBank(0)` → **track 15** through `fn_80021BBC` (ARAM
+   `master[432+19]`), `fn_8001758C` variant 1 / slotKind 0 (ARAM hi body `master[19]`, 43 bones),
+   `fn_80012B90` sub-items, animation ID 105 = sequence 0. So S1 still proves what §2.2 wanted
+   (ARAM body + track-15 bank + sub-items). Other characters need a cursor route (M2).
+2. **The preview actor is remapped (mirrored).** `boneRemap != NULL`: left/right limb indices are
+   swapped, every animated bone is conjugated by FlipY (FlipX for the root) and actorWorld is
+   post-multiplied by diag(−1,1,−1). §3.4 step 4 ("first version: boneRemap == NULL") is
+   impossible here; `pose.py` implements the remap path from the matched `fn_800B313C`
+   (`boneRemap[i]` is indexed by **array index**, not by a bone-ID lookup as animations.md §5.1
+   says; `+0x137` is 0 on every bone; no remap callback; blend weight 1 throughout S1).
+3. **2 SI polls per retrace.** The game sees poll *p* on retrace *p*/2 − 2. Routes are written in
+   frames and `scenario.py` converts. **A single dropped record is absorbed** (presses are held 4
+   polls and the game samples one of each pair), so N5 drops the polls of one whole frame
+   (2 records): every later press lands one frame early and the first input checkpoint
+   (`minigames_chosen`, tolerance 0) reports DESYNC. Verified both ways by runs.
+4. **The VI retrace counter restarts at the game's VIInit** (about 556 retraces after power-on,
+   after the IPL/apploader). All frame numbers in routes and reports count from that restart;
+   events before it are kept but marked epoch 0.
+5. **Qt `--batch` is not the bottleneck; PNG frame dumping is.** Tier 1 with 3 containers in
+   parallel: 29.9 fps with PNG dumps, 47.2 fps without dumping (≈ nogui's 46), 29.8 fps with a
+   320×240 Xvfb screen (no effect). The design's "Qt 20 vs nogui 46 fps" was the dump cost. A
+   video dump (`DumpFramesAsImages=False`) ran at 49.9 fps but its output was not checked (needs
+   ffmpeg in the image and decoded-frame identity): the obvious next reduction (~85 s → ~50 s).
+6. **MemoryWatcher is not free**: Dolphin sends its datagrams with blocking sends from the CPU
+   thread, so an undrained socket stalls the emulator (seen as a hang after 11 bone frames).
+   `dolphin_session.py` drains it at every stop and in every wait.
+7. **GDB stub facts:** each request costs one turn of a ~40 ms loop, but all requests already
+   queued are answered in that turn (10 × 4992-byte reads in 41 ms), so reads are pipelined
+   (`gdb.read_batch`); bone reads for 90 frames × 43 bones take 7.9 s instead of 74 s. `m`
+   answers 4992 bytes, refuses 8192. Ctrl-C yields *stop, empty packet, stop*; a breakpoint hit
+   yields one stop. Registers: 0–31 GPR, 64 PC, 67 LR.
+8. **Checkpoints need no stops.** Arrivals are evaluated after the run from the MemoryWatcher
+   event stream (`*(lbl_803CBBCC)+2` selection and `+4` state, gameMode, loadState, slot 0
+   charID/animID) and breakpoint hits; only captures anchor in real time. Input checkpoints must
+   land on the golden's frame exactly, load checkpoints within 8 frames (thresholds.json).
+9. **P7 (frame index):** once video runs there is exactly one dumped frame per retrace; the file
+   count at a stop is stable after waiting for the PNG writer; the retrace − file-index offset is
+   constant (23) over a run. A capture is measured at retrace-callback stops at both ends (an
+   interrupt stop at the start gave 89 files for 90 retraces). Windows stay event-anchored.
+10. **addr.py is a table, not a symbols.txt reader**: mssb-modding users have no decomp checkout.
+    The table is checked against `config/GYQE01/symbols.txt` by `addr.verify` / `test_emutest.py`
+    when mssb-dtk sits next to the repo. REL symbols are not used yet.
+11. **The movie's last press is ~1 s before S1**; Dolphin then reverts to the idle live pad, and
+    the run continues deterministically (no pad = no input).
+
+### Prototype results
+
+* **P2:** the synthesized movie reaches the preview through 5 checkpoints (main menu 1658,
+  minigames chosen 1923, minigame list 1936, preview requested 2161, preview ready 2184), the
+  same frames on every run; the phase-1 rebuilt disc (`gpc.py rebuild-disc`, every character file
+  re-encoded and repacked with tighter LZSS) lands on the **same** frames: no load shift at all
+  in Tier 1. The preview has no CPU picks, so `ROSTER_DRIFT` cannot occur in Tier 1. Not tested:
+  a moved/grown file (F5, M3).
+* **P3:** see correction 5. Tier 1 session 84–87 s; a full `run` with a cached golden 90 s wall
+  (Tier 0 and the two canaries run in parallel with the target).
+* **P5:** on retail S1, 90 frames × 43 bones: `bones.bank` max residual **1.05e-6**,
+  `bones.source` **1.07e-6** on frames whose sampled time is on the glTF's 30 fps key grid and
+  **8.8e-3** between keys. The between-keys residual is the glTF's LINEAR/slerp resampling of the
+  bank's squad/Hermite interpolation, not a convention error, so `bones.source` is judged on the
+  key grid and reports the rest (thresholds.json says why). The source glTF is built from the
+  disc subfiles (what a user exports) and matches the game's ARAM master copies. `export_gltf`
+  now records a folded leaf rest scale in node extras (`folded_scale`), which the source link
+  needs to undo the fold from the glTF alone.
+* **P7:** see correction 9.
+
+### Acceptance runs (M1)
+
+* `self_determinism`: golden runs a/b identical (fingerprint over all game-proper events,
+  checkpoint frames, 90 capture frames and the bone tables), and a later `replay` of a full run
+  reproduced all three sessions bit-for-bit.
+* Phase-1 rebuilt disc: boot, 5 checkpoints, 5 breakpoint events, 90/90 frames, bones.bank,
+  bones.source, bones.golden, memory: all PASS against the retail golden; Tier 0 audit PASS.
+* Canaries on every run: N5 (one frame of polls dropped) → `checkpoint.minigames_chosen` FAIL
+  **DESYNC**; N3 (track of bone 5 renamed to 250 in Bowser Jr.'s track-15 bank, subfile and ARAM
+  copies) → `bones.source.S1` FAIL **ANIM_TRACK_DROPPED** while `bones.bank.S1` passes, and Tier 0
+  `audit.bank_bones` FAIL ANIM_TRACK_DROPPED.
+
+### Structure (for all mssb-modding features, not only the importer)
+
+* **Routes** (`scenarios/routes.json`): named screen-to-screen step lists with arrival
+  checkpoints, composed by scenarios; `emutest.py goto <route> --disc …` plays to a screen and
+  saves frames and named structs for interactive feature work. Discs come from any tool.
+* **Generic oracle kinds** (`oracles/`): boot, checkpoints, events (breakpoint log), frames,
+  bones, memory; a pixel-region kind is the planned M3 addition. Scenarios declare them in JSON.
+* **Tamper evidence**: `LOCK.json` (UNLOCKED, never PASS), `expected.json` with canaries
+  (INVALID when a canary passes or fails in another class), golden key + hash in every report,
+  `golden --refresh` recorded in `history.jsonl`; `test_lock.py` proves both rules.
+* **Validates / replayable / transcripts / benchmarks**: every command writes a never-reused
+  run folder (inputs, Dolphin INIs and logs, event log, memory, frames, report, metrics) and a
+  line in `runs/index.jsonl`; `replay <id>` re-runs it from its folder and checks the
+  fingerprint; `compare` diffs metrics (times, fps, checkpoint frames, residuals, verdicts) and
+  flags regressions per thresholds.json.
+
+### Not done in M1
+
+Driver mode (P1), S2–S7 and Tier 2, regions and the pixel kinds, cursor routes for other
+characters, fixtures beyond the two canaries (G0–G3, F1–F8, N1, N2, N4, N6), left-handed batter
+flips outside the preview's remap, morphs, the video dump, and a run of the harness on Windows
+(WINDOWS.md is written from the Linux runs).
