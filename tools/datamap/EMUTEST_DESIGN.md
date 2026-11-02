@@ -711,3 +711,32 @@ flips outside the preview's remap, morphs, the video dump, and a run of the harn
   the harness runs Python with -B.
 * `expected.json` targets take per-check expectations ("FAIL/<class>") for M2 fixtures whose
   frames and golden bones legitimately differ; reports say whether the overall matched.
+
+## P4 findings: practice mode (2026-11-01, pilot + proposal)
+
+Details, run ids and the harness patch: `tools/datamap/emutest_proposal/practice/README.md`.
+Corrections to the sections above:
+
+* **§2.3 option 2 works and replaces the exhibition match for S2/S3/S4.** Main menu → Practice
+  → Free Play → *Free Batting* or *Free Pitching* opens a character select on the exhibition
+  roster grid (`lbl_800FDE84`, cursor on Mario); any character unlocked on a fresh card is
+  reachable by D-pad (the cursor stops on locked cells). The Batting/Pitching *lessons* always
+  use Mario vs Luigi. No CPU picks, no RNG on screen before the first pitch (Free Batting: a
+  pitching machine throws every 313 frames; Free Pitching: no batter, the pitcher waits for A).
+* **§2.1/§2.2 rows for practice:** the batter is slot 9, team 1, variant 1 (ARAM hi body),
+  remapped (boneRemap set), and plays **track 10** (not 2; identical data for sequences 0–5 on
+  retail, so only an edit distinguishes them); the pitcher is **slot 0**, variant 0 (disc lo
+  body), not remapped, and plays **track 18** (not 5). Swing = 77 (12 updates, first frame
+  blended) → 80 (16 updates); the regular throw = 66 (100 updates, 4 blended lead frames). The
+  stance re-dispatches 75 with a 10-frame blend every 60 raw units instead of wrapping.
+* **§1.3 / M1 finding 11:** the movie's header settings (fast disc) apply only while the movie
+  plays; a load after its last record takes longer (9 frames for the batter). Scenarios keep the
+  movie running to the end (`movie_to_end`).
+* **§2.4 / §3.3:** watch-triggered captures start 3–4 frames after the change; captures that must
+  include an animation's first frame are armed by a breakpoint/watch and then polled at retrace
+  callbacks with the CPU held (exact). Windows that open on an animation's first frame begin
+  with a blend from the previous one; such leading frames are declared (`lead_blend_frames`) and
+  only timed.
+* **§6 Tier 2 cost:** one practice scene ≈ 3,650 emulated frames, a full `run` ≈ 190 s wall
+  (session ≈ 177 s at 22 fps incl. ≈ 18 s of bone reads); the importer's G1 on the swing is
+  provable in one such run.
