@@ -292,13 +292,14 @@ and for groups of one or two vertices, every list on its own 32-byte cache line,
 Display lists are plain triangle lists, so a body is about 10 % larger than retail.
 
 The face shapes (the body's morph block) survive only while the head keeps the export's
-vertex order (moving or scaling vertices keeps it, Blender keeps it too); any change of the
+vertex order (moving or scaling vertices keeps it; Blender 5.0 kept it for Mario's head); any change of the
 head's vertex or face count drops them and the face no longer changes expression (several
 retail bodies have none). Refused with a message: a body bigger than the game's per-actor
 workspace (0x86A0 bytes; Mario uses 0x5260, and only bones and drawn pieces count, not
 vertices), skin lists over the runtime's locked-cache limits, a rigid piece left without
-faces, and a character whose body is shared with colour variants (Toads, Shy Guys, Piantas,
-Koopas, ...; that needs Clone Maker's slot takeover). A low-detail body over 0x12C40 bytes
+faces, a character whose body is shared with colour variants (Toads, Shy Guys, Piantas,
+Koopas, ...; that needs Clone Maker's slot takeover), and a mesh weighted to a bone id several
+bones share (Luigi, Toadette and Toadsworth use id 65535 more than once). A low-detail body over 0x12C40 bytes
 (the fixed fielder buffers) is not written: the retail one stays and the report says so. A body
 bigger than the largest retail one (153,396 bytes hi, 81,536 lo) works in practice batting and
 pitching, but every body buffer grows with it; the report warns. Checked in headless Dolphin
@@ -371,7 +372,8 @@ py test_mssb_files.py                      # synthetic disc (no game data) + qui
 $env:MSSB_DISC = "D:\Games\Mario Superstar Baseball (US).iso"
 $env:MSSB_SLOW = "1"; py test_mssb_files.py RealDisc   # decompress every file, real replace round trip
 py test_model_roundtrip.py                 # every character model and bank re-encodes identically (1 min)
-py test_import_model.py                    # model import (set $env:BLENDER to also build the test figure)
+py test_import_model.py                    # model import ($env:BLENDER builds the test figure too;
+                                           # $env:MSSB_SLOW = "1" round-trips every character, 1 min)
 $env:MSSB_SLOW = "1"; py test_model_roundtrip.py      # ... and put back into a copy of the disc
 ```
 
