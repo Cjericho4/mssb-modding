@@ -101,7 +101,8 @@ def semantic(data):
     out = {}
     for d, desc in enumerate(m["geo"]["descriptors"]):
         role = "skin" if d == layout["skin_file_id"] else owner[d]
-        P, U = desc["positions"]["values"], desc["texcoords"][0]["values"]
+        P = desc["positions"]["values"]
+        U = desc["texcoords"][0]["values"] if desc["texcoords"] else []
         N = desc["normals"].get("values")
         vcd = tex = None
         tris = collections.Counter()
@@ -120,9 +121,10 @@ def semantic(data):
                     for i in t:
                         r = recs[i]
                         p = P[r[1]]
-                        pos, nrm = (p[:3], p[3:]) if desc["positions"]["comps"] == 6 else (p, N[r[2]])
+                        pos, nrm = ((p[:3], p[3:]) if desc["positions"]["comps"] == 6 else
+                                    (p, N[r[2]] if 2 in r else ()))
                         w = tuple(sorted(weights[r[1]].items())) if role == "skin" else ()
-                        cs.append((tuple(pos), tuple(nrm), tuple(U[r[5]]), w))
+                        cs.append((tuple(pos), tuple(nrm), tuple(U[r[5]]) if 5 in r else (), w))
                     k = cs.index(min(cs))
                     tris[(tex, tuple(cs[k:] + cs[:k]))] += 1
         out[role] = tris
@@ -141,7 +143,11 @@ def compare(test, a, b, normal_tol=1, weight_tol=1):
         for t, n in b[role].items():
             for _ in range(n):
                 test.assertTrue(pool[key(t)], "%s: triangle %s not in retail" % (role, key(t)))
-                u = pool[key(t)].pop()
+                # coincident triangles (same corners, other normals) exist: take the closest
+                cands = pool[key(t)]
+                u = min(cands, key=lambda c: sum(abs(x - y) for ca, cb in zip(c[1], t[1])
+                                                 for x, y in zip(ca[1], cb[1])))
+                cands.remove(u)
                 for ca, cb in zip(u[1], t[1]):
                     test.assertLessEqual(max(abs(x - y) for x, y in zip(ca[1], cb[1])), normal_tol)
                     test.assertEqual(ca[2], cb[2])
@@ -276,6 +282,36 @@ class DiscTests(unittest.TestCase):
                                  self.cat.data(self.cat.find("subfile.1")))
             finally:
                 check.disc.close()
+
+
+@unittest.skipUnless(HAVE_REAL and os.environ.get("MSSB_SLOW"), "needs your game and MSSB_SLOW=1")
+class EveryCharacterTests(unittest.TestCase):
+    def test_unchanged_exports_match_retail(self):
+        """Every character whose body is its own: export, import unchanged, same triangles.
+        Normals within the importer's weld tolerance (1/64)."""
+        disc, cat = mssb_files.open_catalog(REAL)
+        dol = bytes(cat.disc.dol.data)
+        refused = []
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                for c in range(54):
+                    if im.body_entries(cat, dol, c)[3]:
+                        continue                                  # colour variants: refused
+                    gltf = Path(tmp) / ("c%d.gltf" % c)
+                    run_export(gltf, str(c))
+                    doc, blob = ia.load_gltf(gltf)
+                    try:
+                        files, _ = im.plan_import(cat, dol, doc, blob, c, log=lambda m: None)
+                    except im.ModelError as e:
+                        self.assertIn("several bones of this skeleton share", str(e))
+                        refused.append(c)
+                        continue
+                    with self.subTest(character=c):
+                        compare(self, semantic(cat.data(cat.find("subfile.%d" % (c * 19)))),
+                                semantic(files["subfile.%d" % (c * 19)]), normal_tol=32)
+        finally:
+            cat.disc.close()
+        self.assertEqual(refused, [1, 15, 28])   # bodies weighted to a shared bone id (65535)
 
 
 BLENDER = os.environ.get("BLENDER")   # path to a Blender 3.6+ executable (optional)

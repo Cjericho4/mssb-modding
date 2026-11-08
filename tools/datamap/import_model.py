@@ -115,7 +115,7 @@ def node_worlds(doc):
 
 def joint_bone_id(name):
     """bone_<id> or the exporter's chained leaf bone_<id>_scale_axis_inverse."""
-    m = re.match(r"^bone_(\d+)(?:_scale_axis_inverse)?$", name or "")
+    m = re.match(r"^bone_(\d+)(?:_scale_axis_inverse)?(?:\.\d+)?$", name or "")
     return int(m.group(1)) if m else None
 
 
@@ -463,14 +463,21 @@ def uv_array(template, uvs_needed):
 
 
 def build_rigid(template, tris, default_texture):
-    """A rigid descriptor (positions, normals, UVs separately indexed) from tris in bone space."""
+    """A rigid descriptor (positions, normals, UVs separately indexed) from tris in bone space.
+    Normals and UVs are written only where the template's vertex descriptor draws them."""
     desc = {k: v for k, v in template.items()}
     pos_q = template["positions"]["quant"]
     if template["positions"]["comps"] != 3:
         raise ModelError("rigid template descriptor has interleaved positions")
+    vcd = template_vcd(template)
+    fields = vcd_fields(vcd)
+    nrm = template["normals"] if fields[2] else None
+    if fields[2] and (not nrm or "values" not in nrm):
+        raise ModelError("the template draws normals it has no array for")
+    has_uv = bool(fields[5])
     pshift = fitting_shift([c["pos"] for _, cs in tris for c in cs], pos_q & 15)
-    tex_channel, ushift = uv_array(template, [c["uv"] for _, cs in tris for c in cs])
-    nrm = template["normals"]
+    if has_uv:
+        tex_channel, ushift = uv_array(template, [c["uv"] for _, cs in tris for c in cs])
     nshift = nrm["quant"] & 15 if nrm else 0
     positions, normals, uvs = {}, {}, {}
 
@@ -483,28 +490,29 @@ def build_rigid(template, tris, default_texture):
     for texture, cs in tris:
         out = []
         for c in cs:
-            p = tuple(quantize(c["pos"], pshift, "position"))
-            n = tuple(quantize(c["nrm"] or [0.0, 0.0, 1.0], nshift, "normal")) if nrm else None
-            u = tuple(quantize([c["uv"][0], c["uv"][1]], ushift, "UV"))
-            out.append({1: index(positions, p), 2: index(normals, n) if nrm else None,
-                        5: index(uvs, u)})
+            corner = {1: index(positions, tuple(quantize(c["pos"], pshift, "position")))}
+            if nrm:
+                corner[2] = index(normals, tuple(quantize(c["nrm"] or [0.0, 0.0, 1.0], nshift,
+                                                          "normal")))
+            if has_uv:
+                corner[5] = index(uvs, tuple(quantize([c["uv"][0], c["uv"][1]], ushift, "UV")))
+            out.append(corner)
         keyed.append((texture, out))
     by_value = lambda table: [list(k) for k, _ in sorted(table.items(), key=lambda kv: kv[1])]
     desc["positions"] = dict(template["positions"], quant=(pos_q & 0xF0) | pshift,
                              values=by_value(positions))
-    if nrm:
-        desc["normals"] = dict(nrm, values=by_value(normals))
-    desc["texcoords"] = [dict(tex_channel, quant=(tex_channel["quant"] & 0xF0) | ushift,
-                              values=by_value(uvs))] + list(template["texcoords"][1:])
-    vcd = template_vcd(template)
     vcd = set_vcd_width(vcd, 1, len(positions))
     if nrm:
+        desc["normals"] = dict(nrm, values=by_value(normals))
         vcd = set_vcd_width(vcd, 2, len(normals))
-    vcd = set_vcd_width(vcd, 5, len(uvs))
+    if has_uv:
+        desc["texcoords"] = [dict(tex_channel, quant=(tex_channel["quant"] & 0xF0) | ushift,
+                                  values=by_value(uvs))] + list(template["texcoords"][1:])
+        vcd = set_vcd_width(vcd, 5, len(uvs))
     draws = []
     for texture, group in group_by_texture(keyed, default_texture):
         draws.append((texture, display_commands(
-            group, vcd, lambda c, k: c[k] if k in (1, 2, 5) else other_index(k, template))))
+            group, vcd, lambda c, k: c[k] if k in c else other_index(k, template))))
     desc["states"] = with_vcd(build_states(template["states"], draws), vcd)
     desc["bounds"] = bounds_of([dequant(v, pshift) for v in desc["positions"]["values"]])
     return desc
@@ -562,7 +570,9 @@ def build_skin(template, skin_template, tris, rank, default_texture):
     if template["positions"]["comps"] != 6 or template["positions"]["quant"] & 15 != shift:
         raise ModelError("unexpected skin descriptor layout in the template")
     nrm_shift = template["normals"]["quant"] & 15
-    tex_channel, ushift = uv_array(template, [c["uv"] for _, cs in tris for c in cs])
+    has_uv = bool(vcd_fields(template_vcd(template))[5])
+    if has_uv:
+        tex_channel, ushift = uv_array(template, [c["uv"] for _, cs in tris for c in cs])
     vertices = {}  # (position + normal raw values, ((rank, byte weight), ...)) -> first seen
     welds = {}
     weld = (1 << nrm_shift) * NORMAL_WELD
@@ -589,7 +599,7 @@ def build_skin(template, skin_template, tris, rank, default_texture):
                 key = (pos + nrm, weights)
                 welds[(pos, weights)].append(key)
             vertices.setdefault(key, len(vertices))
-            u = tuple(quantize([c["uv"][0], c["uv"][1]], ushift, "UV"))
+            u = tuple(quantize([c["uv"][0], c["uv"][1]], ushift, "UV")) if has_uv else ()
             uvs.setdefault(u, len(uvs))
             out.append((key, uvs[u]))
         keyed.append((texture, out))
@@ -662,12 +672,13 @@ def build_skin(template, skin_template, tris, rank, default_texture):
         raise ModelError("the skin has %d vertices; arrays stop at 65535" % count)
     desc["positions"] = dict(template["positions"], values=values)
     desc["normals"] = dict(template["normals"])
-    uv_values = [list(k) for k, _ in sorted(uvs.items(), key=lambda kv: kv[1])]
-    desc["texcoords"] = [dict(tex_channel, quant=(tex_channel["quant"] & 0xF0) | ushift,
-                              values=uv_values)] + list(template["texcoords"][1:])
     vcd = template_vcd(template)
     vcd = set_vcd_width(set_vcd_width(vcd, 1, count), 2, count)
-    vcd = set_vcd_width(vcd, 5, len(uvs))
+    if has_uv:
+        uv_values = [list(k) for k, _ in sorted(uvs.items(), key=lambda kv: kv[1])]
+        desc["texcoords"] = [dict(tex_channel, quant=(tex_channel["quant"] & 0xF0) | ushift,
+                                  values=uv_values)] + list(template["texcoords"][1:])
+        vcd = set_vcd_width(vcd, 5, len(uvs))
     draws = []
     for texture, group in group_by_texture(keyed, default_texture):
         def index_of(corner, k):
@@ -760,12 +771,13 @@ def build_exact_rigid(template, mapped):
             length = math.sqrt(sum(x * x for x in n)) or 1.0
             normals[i] = quantize([x / length for x in n], nshift, "normal")
         desc["normals"] = dict(template["normals"], values=normals)
-    channel = template["texcoords"][0]
-    ushift = channel["quant"] & 15
-    uvs = [list(v) for v in channel["values"]]
-    for i, u in mapped["uvs"].items():
-        uvs[i] = quantize(u, ushift, "UV")
-    desc["texcoords"] = [dict(channel, values=uvs)] + list(template["texcoords"][1:])
+    if template["texcoords"]:
+        channel = template["texcoords"][0]
+        ushift = channel["quant"] & 15
+        uvs = [list(v) for v in channel["values"]]
+        for i, u in mapped["uvs"].items():
+            uvs[i] = quantize(u, ushift, "UV")
+        desc["texcoords"] = [dict(channel, values=uvs)] + list(template["texcoords"][1:])
     old = template["positions"]["values"]
     if values != old:
         desc["bounds"] = bounds_of([dequant(v, pshift) for v in values])
@@ -842,8 +854,13 @@ def build_body(template_bytes, neutral, label, exported=False):
     for bone in layout["bones"]:
         if bone["geometry_id"] != 0xFFFF:
             owners.setdefault(bone["geometry_id"], []).append(bone["bone_id"])
+    ids = [b["bone_id"] for b in layout["bones"]]
+    followed = []
     for d, bones in sorted(owners.items()):
         bone_id = bones[0]
+        if ids.count(bone_id) > 1:
+            raise ModelError("%s: descriptor %d is drawn by bone id %d, which several bones of "
+                             "this skeleton share: not supported yet" % (label, d, bone_id))
         if len(set(bones)) > 1:
             raise ModelError("%s: descriptor %d is drawn by bones %s; not supported" % (label, d, bones))
         tris = neutral["rigid"].get(bone_id)
@@ -860,16 +877,20 @@ def build_body(template_bytes, neutral, label, exported=False):
                 descriptors[d] = build_exact_rigid(template, mapped)
                 shift_morph(model["morph"], d, template["positions"]["values"],
                             descriptors[d]["positions"]["values"],
-                            template["texcoords"][0]["values"],
-                            descriptors[d]["texcoords"][0]["values"])
-                notes.append("descriptor %d (bone %d) keeps the export's vertex order: the "
-                             "morph shapes follow it" % (d, bone_id))
+                            template["texcoords"][0]["values"] if template["texcoords"] else [],
+                            descriptors[d]["texcoords"][0]["values"] if template["texcoords"] else [])
+                followed.append("descriptor %d (bone %d) keeps the export's vertex order: the "
+                                "morph shapes follow it" % (d, bone_id))
                 continue
             keep_morph = False
         descriptors[d] = build_rigid(template, tris, default_texture)
     if model["morph"] is not None and not keep_morph:
         model["morph"] = None
-        notes.append("morph block dropped (the face shapes need the export's vertex order)")
+        notes.append("morph block dropped (the face shapes need the export's vertex order%s)" %
+                     (" of the skinned body, which the importer lays out itself"
+                      if skin_id in morph_targets else ""))
+    elif model["morph"] is not None:
+        notes += followed
     data = gpc.encode(model)
     check = gpc.decode(data)
     if gpc.encode(check) != data:
@@ -886,6 +907,15 @@ def neutral_mesh(doc, blob, hi_bytes):
     hi = gpc.decode(hi_bytes)
     meshes = read_gltf_meshes(doc, blob, len(hi["textures"]["textures"]))
     places = rigid_places(hi_bytes, hi["layout"]["bones"])
+    ids = [b["bone_id"] for b in hi["layout"]["bones"]]
+    shared = {i for i in ids if ids.count(i) > 1}
+    for mesh in meshes:
+        for prim in mesh["primitives"]:
+            for c in prim["corners"]:
+                for b, _ in c["influences"]:
+                    if b in shared:
+                        raise ModelError("mesh %s is weighted to bone_%d, an id several bones of "
+                                         "this skeleton share: not supported yet" % (mesh["name"], b))
     neutral = route_meshes(meshes, hi, places)
     # per-corner bone-space copies of the geo_<n> primitives for the exact-order check
     owner = {b["geometry_id"]: b["bone_id"] for b in hi["layout"]["bones"]
@@ -953,8 +983,16 @@ def plan_import(cat, dol_bytes, doc, blob, character, lo_mode="auto", log=print)
     files = {hi_id: hi_new, master_id: hi_new}
     lo_bytes = cat.data(cat.find(lo_id))
     if lo_mode != "keep":
-        lo_new, notes, used = build_body(lo_bytes, neutral, lo_id)
-        if len(lo_new) > LO_BODY_LIMIT:
+        try:
+            lo_new, notes, used = build_body(lo_bytes, neutral, lo_id)
+        except ModelError as e:
+            if lo_mode == "same":
+                raise
+            lo_new = None
+            report["skipped"].append("the low-detail body was kept: %s" % e)
+        if lo_new is None:
+            pass
+        elif len(lo_new) > LO_BODY_LIMIT:
             message = ("the low-detail body would be %d bytes; the fielder buffers hold %d "
                        "(0x%X): the retail low-detail body was kept" %
                        (len(lo_new), LO_BODY_LIMIT, LO_BODY_LIMIT))
