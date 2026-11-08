@@ -92,3 +92,38 @@ the importer writes your edit there too, so it shows in every mode, and lists it
 to t2_s02 (identical copy in the input disc)"). Add `--no-mirror` to write only the Actions'
 own tracks. If your glTF has edited Actions for two copies, each is imported as you made it
 (with a warning when they differ).
+
+## Put an edited body into the game
+
+`import_model.py` writes an edited mesh back as the character's body, on the same skeleton
+(the animations, hands, gloves and textures stay the game's). The quickest check is practice
+batting, where the batter is the hi-detail body:
+
+1. **Export** the character (one Action is enough):
+   `py tools/datamap/export_gltf.py --disc "C:\Games\MSSB.iso" --character mario --out mario.gltf`
+2. **Edit in Blender.** Import as above (60 fps scene, default options). The body is the object
+   `geo_0` (skinned to the armature); a character's rigid pieces are separate objects (Mario's
+   head is `geo_1`, drawn by bone 70). Select one, **Tab** into Edit Mode and change it: move or
+   scale vertices (e.g. select all of `geo_1`, **S 1.5**), add or delete faces, subdivide. Keep
+   every vertex weighted (new vertices take weights from their neighbours; check the Vertex
+   Groups panel, the groups are named `bone_<id>`), keep the materials `texture_NN` (paint UVs
+   onto the existing textures), and don't touch the armature in Edit Mode. You can also join
+   new objects: parent them to the armature with **Ctrl P > With Automatic Weights** (or
+   assign groups by hand); faces weighted 1.0 to bone 70 go to the head piece, the rest to the
+   skinned body. `subitem_*` objects (hands, gloves) are ignored.
+3. **Export from Blender** with the settings of the animation section above (glTF Separate,
+   +Y Up, Use Rest Position Armature, Deformation Bones Only unticked); animations may stay
+   ticked, they are ignored. Save as `mario_edited.gltf`.
+4. **Import into a new ISO:**
+   `py tools/datamap/import_model.py --disc "C:\Games\MSSB.iso" --gltf mario_edited.gltf --character mario --out "C:\Games\MSSB_model.iso"`
+   It lists the files it wrote with their sizes, the actor workspace used, and what it had to
+   leave out (the face shapes when the head's vertex count changed; the low-detail body when
+   it is too big for the fielder buffers: then fielders keep the old body).
+5. **Play it** in Dolphin: **Practice > Free Play > Free Batting**, pick the character: the
+   batter shows your mesh and swings with the game's animations.
+
+Keep the body near the retail size (Mario's hi body is about 120 KB; the importer warns above
+153 KB): a much heavier mesh works in practice modes but grows every body buffer in a match.
+To try the pipeline without modelling, `make_test_figure.py` (a Blender script; see its
+header) builds a blocky figure of one box per bone on the exported skeleton:
+`blender --background --factory-startup --python tools/datamap/make_test_figure.py -- mario.gltf figure.gltf`

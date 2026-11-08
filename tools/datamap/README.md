@@ -213,7 +213,7 @@ ARAM `master.54..`) into plain JSON-compatible data and encodes it again;
 `animations.parse_bank(data, keyframes=True)`. The encoders rebuild every table, offset, display
 list, vertex array, skin list and morph work buffer from the decoded data, and reproduce all
 1,195 retail character files byte for byte. This is the base for importing edited models
-(issue #23); nothing edits a model yet.
+(issue #23, `import_model.py` below).
 
 ```powershell
 py mssb_files.py extract $disc subfile.0 .\out
@@ -263,6 +263,49 @@ must keep their `bone_<id>` names, the rest pose must stay the game's (no Edit M
 bones that a tool only re-orients are converted back), and mesh edits are ignored. A bank file
 shared by several characters (colour variants) changes for all of them; the tool says so.
 Blender steps: [BLENDER_EXPORT.md](BLENDER_EXPORT.md#put-an-edited-animation-back-into-the-game).
+
+**Importing a model.** `import_model.py` takes a glTF written by `export_gltf.py` whose mesh you
+edited (moved, added or deleted vertices, new triangles, new weights, new UVs) and writes it
+into the disc as that character's body, on the same skeleton. Gameplay, animations, hands and
+gloves, textures and every table stay the character's:
+
+```powershell
+py tools/datamap/export_gltf.py --disc $disc --character mario --out mario.gltf
+# ... edit the mesh in Blender (BLENDER_EXPORT.md), export as mario_edited.gltf ...
+py tools/datamap/import_model.py --disc $disc --gltf mario_edited.gltf --character mario --out D:\Games\mssb_model.iso
+py tools/datamap/import_model.py --disc $disc --gltf mario_edited.gltf --character mario     # report only
+py tools/datamap/import_model.py ... --lo keep        # leave the fielders' low-detail body alone
+py tools/datamap/test_import_model.py
+```
+
+It writes the hi-detail body (disc `subfile.(c*19)` and its ARAM copy `master.N`, which batters
+and menus show) and, when it fits, the low-detail body fielders and runners use
+(`subfile.(c*19+1)`; `--lo auto`, the default). Each is built on that file's own layout, so the
+texture archive, texture ids and the ARAM texture overlay stay valid. Mesh objects named
+`geo_<n>` go to descriptor n of the body (Mario: `geo_0` the skinned body, `geo_1` the head,
+a rigid piece of bone 70); other objects are split per triangle (faces hung 1.0 on a bone that
+draws a rigid piece go to that piece, the rest to the skin). Hands and gloves (`subitem_*`) are
+separate files and are ignored. Materials must stay `texture_NN` (UVs map onto the body's
+existing textures; new textures: Clone Maker). The importer lays out the skin itself: one SK1
+list per bone, one SK2 list per bone pair (weights out of 256), accumulators for a third bone
+and for groups of one or two vertices, every list on its own 32-byte cache line, as retail.
+Display lists are plain triangle lists, so a body is about 10 % larger than retail.
+
+The face shapes (the body's morph block) survive only while the head keeps the export's
+vertex order (moving or scaling vertices keeps it, Blender keeps it too); any change of the
+head's vertex or face count drops them and the face no longer changes expression (several
+retail bodies have none). Refused with a message: a body bigger than the game's per-actor
+workspace (0x86A0 bytes; Mario uses 0x5260, and only bones and drawn pieces count, not
+vertices), skin lists over the runtime's locked-cache limits, a rigid piece left without
+faces, and a character whose body is shared with colour variants (Toads, Shy Guys, Piantas,
+Koopas, ...; that needs Clone Maker's slot takeover). A low-detail body over 0x12C40 bytes
+(the fixed fielder buffers) is not written: the retail one stays and the report says so. A body
+bigger than the largest retail one (153,396 bytes hi, 81,536 lo) works in practice batting and
+pitching, but every body buffer grows with it; the report warns. Checked in headless Dolphin
+(practice batting and pitching): an unchanged export renders like retail (a few edge pixels
+differ: triangle lists instead of strips, and weights re-rounded), a 1.5x head, a decimated
+body with a subdivided head, and a blocky test figure (`make_test_figure.py`) all boot, load
+and animate. The glTF and the disc hold your game's data: don't share them.
 
 **Checking a disc in Dolphin.** `tools/emutest/emutest.py` (needs Docker; on Windows, Docker
 Desktop) plays a scripted input movie in headless Dolphin (Debian's Dolphin 2503 pinned, OpenGL
@@ -328,6 +371,7 @@ py test_mssb_files.py                      # synthetic disc (no game data) + qui
 $env:MSSB_DISC = "D:\Games\Mario Superstar Baseball (US).iso"
 $env:MSSB_SLOW = "1"; py test_mssb_files.py RealDisc   # decompress every file, real replace round trip
 py test_model_roundtrip.py                 # every character model and bank re-encodes identically (1 min)
+py test_import_model.py                    # model import (set $env:BLENDER to also build the test figure)
 $env:MSSB_SLOW = "1"; py test_model_roundtrip.py      # ... and put back into a copy of the disc
 ```
 
