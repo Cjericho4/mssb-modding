@@ -30,13 +30,15 @@ On Mac or Linux use `python3` instead of `py`. Use any character name, e.g. `dk`
 
 ## Open it in Blender
 
-1. **File > Import > glTF 2.0**, pick `mario.gltf`.
+1. In a new scene set **Output Properties > Format > Frame Rate** to **60** (Custom, if 60 isn't
+   listed) *before* importing: one Blender frame is then one game frame. Then **File > Import >
+   glTF 2.0**, pick `mario.gltf`.
 2. Blender plays only the first animation (`t2_s00_id75_BatterIdle`). To pick another: select the
    skeleton, enter **Pose Mode**, set a Dope Sheet panel to **Action Editor**, click the browse
    icon left of the action name and choose one. Names start with `t2` (batting), `t3` (running),
    `t4` (fielding), `t5` (pitching) or `t15` (extras).
-3. The normal swing (`t2_s02_id77_BatterSwingBat`) is only 6 frames: set the timeline end to 6 or
-   step through it with the arrow keys.
+3. The normal swing (`t2_s02_id77_BatterSwingBat`) is only 12 frames: set the timeline end to 12
+   or step through it with the arrow keys.
 
 The exported file contains the game's models and textures: keep it to yourself, don't share it.
 More options: [the full exporter guide](https://github.com/Cjericho4/mssb-modding/blob/main/tools/datamap/README.md#exporting-a-character-mesh-skeleton-and-clip-to-gltf).
@@ -49,11 +51,12 @@ character select, which plays Bowser Jr.'s Action `t15_s00_id105`:
 
 1. **Export** just that Action:
    `py tools/datamap/export_gltf.py --disc "C:\Games\MSSB.iso" --character bowserjr --bank 15 --sequence 0 --out bowserjr.gltf`
-2. **Edit in Blender.** In a new scene set **Output Properties > Format > Frame Rate** to **30**
-   *before* importing (one frame is then one game animation unit), then **File > Import >
+2. **Edit in Blender.** In a new scene set **Output Properties > Format > Frame Rate** to **60**
+   *before* importing (one frame is then one game frame; at 30 or 24 fps Blender drops the
+   in-between frames and fast moves come back wrong), then **File > Import >
    glTF 2.0** with the default options. Select the skeleton, enter **Pose Mode**, click the
    bone `bone_23` (an upper arm; the Outliner lists the bones by name). On frame 0 rotate it
-   (e.g. **R X 45**, Enter) and press **I** to key it; do the same on frame 28 (the last frame)
+   (e.g. **R X 45**, Enter) and press **I** to key it; do the same on frame 56 (the last frame)
    so the loop closes. (Two keys, so the arm eases in and out of the pose; any edit works.)
    Don't move bones in Edit Mode or rename them.
 3. **Export from Blender:** **File > Export > glTF 2.0**, with:
@@ -78,8 +81,9 @@ character select, which plays Bowser Jr.'s Action `t15_s00_id105`:
 Any other Action works the same way (`t2_s02_id77_BatterSwingBat` is the normal swing, seen at
 bat in a match); with `--all-animations` exports, only the Actions you changed are rewritten.
 Making an Action longer or shorter (move its last keys) changes how long the game plays it.
-This Blender route has been checked with scripted edits of the glTF, not yet in Blender itself:
-if the importer refuses the file, the message says what to change.
+This route has been checked in Blender 5.0 with these settings: an unedited import and export
+comes back with no bank changed, and an edited swing plays in the game as posed. If the importer
+refuses the file, the message says what to change.
 
 The game keeps copies of many animations in several tracks: practice batting plays `t10` where
 a match plays `t2`, practice pitching plays `t18` instead of `t5`, and Bowser Jr.'s `t15_s00`

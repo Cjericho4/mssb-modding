@@ -600,12 +600,16 @@ def channel_curve(track, channel):
     return kind, times, values, tin, tout
 
 
-def add_animation(doc, buffer, bank, sequence_id, layout, handles, poses, name=None):
+def add_animation(doc, buffer, bank, sequence_id, layout, handles, poses, name=None,
+                  sampled=False):
     """One glTF animation per bank sequence, keyed at the bank's own key times (seconds = raw
     ANIM time / 30). Each channel keeps the game's interpolation where glTF can express it
     exactly (channel_curve); the others are sampled every DENSE_STEP raw units with LINEAR,
     which is exact at the times the game samples at the default speed (listed in the
-    animation's extras as dense_samplers)."""
+    animation's extras as dense_samplers). `sampled` samples every channel but STEP that way:
+    Blender's glTF import replaces CUBICSPLINE tangents with its own auto handles and
+    interpolates rotations per component, so only keys on every game step survive a Blender
+    round trip unchanged (at a 60 fps scene, one Blender frame per step)."""
     if not 0 <= sequence_id < bank["num_sequences"]:
         raise ValueError("sequence %d is outside bank" % sequence_id)
     sequence = bank["sequences"][sequence_id]
@@ -659,6 +663,8 @@ def add_animation(doc, buffer, bank, sequence_id, layout, handles, poses, name=N
 
         def emit(node, path, chan, convert, inverse_too=None):
             curve = channel_curve(track, chan)
+            if sampled and curve is not None and curve[0] != "STEP":
+                curve = None
             if curve is None:
                 times = dense_times(track)
                 samples = [eg_sample(track, t, chan) for t in times]
@@ -1235,6 +1241,9 @@ def main():
                         help="preview painted PNGs from Clone Maker's Export Textures folder")
     parser.add_argument("--no-attachments", action="store_true",
                         help="leave out the hands and glove the game attaches to the wrists")
+    parser.add_argument("--exact-curves", action="store_true",
+                        help="keep the game's own keys and curves where glTF can carry them "
+                             "(smaller; for tools, not Blender: Blender changes the curves)")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if args.textures and not args.textures.is_dir():
@@ -1285,9 +1294,12 @@ def main():
         print("Geometry: " + ", ".join("%s: %d vertices, %d triangles" % row
                                        for row in counts))
     for bank, sequence_id, name in clips:
-        add_animation(doc, buffer, bank, sequence_id, layout, handles, poses, name)
+        add_animation(doc, buffer, bank, sequence_id, layout, handles, poses, name,
+                      sampled=not args.exact_curves)
     if not args.skeleton_only:
-        print("Sampled %d animations at 30 fps" % len(doc.get("animations", [])))
+        print("Exported %d animations, %s" % (len(doc.get("animations", [])),
+              "the game's own curves" if args.exact_curves else
+              "keyed every game step (set Blender's frame rate to 60)"))
     buffer.finish(doc)
     args.out.write_text(json.dumps(doc, separators=(",", ":"), allow_nan=False) + "\n",
                         encoding="utf-8")

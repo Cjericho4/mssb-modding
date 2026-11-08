@@ -286,6 +286,13 @@ class CurveTests(unittest.TestCase):
                           for a in doc["animations"]], [0, 0])
         self.assertEqual([a["name"] for a in doc["animations"]],
                          ["t2_s00_id75_BatterIdle", "t2_s01_id76_BatterReadyBat"])
+        # sampled (the CLI default, for Blender): LINEAR keys on every game step, 0..1 raw = 3
+        doc, buffer = {"nodes": [{"name": "bone_5"}]}, gltf.Buffer()
+        gltf.add_animation(doc, buffer, bank, 0, layout, handles, [{}], "s", sampled=True)
+        buffer.finish(doc)
+        sampler = doc["animations"][0]["samplers"][0]
+        self.assertEqual(sampler["interpolation"], "LINEAR")
+        self.assertEqual(doc["accessors"][sampler["input"]]["count"], 3)
 
 
 if __name__ == "__main__":
