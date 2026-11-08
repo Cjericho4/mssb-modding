@@ -235,9 +235,15 @@ class DiscTests(unittest.TestCase):
         flat = [x for q in rows for x in eg.multiply(q, rx)]
         struct.pack_into("<%df" % len(flat), blob, start, *flat)
         files, report = ia.bank_files(self.cat, doc, bytes(blob), 19, log=lambda m: None)
-        self.assertEqual(sorted(files), ["master.451", "subfile.376"])
+        # tracks 7 and 16 hold identical copies of sequence 0 on retail: mirrored
+        self.assertEqual(sorted(files), ["master.451", "subfile.368", "subfile.376", "subfile.377"])
         self.assertEqual(files["master.451"], files["subfile.376"])
         self.assertEqual(list(report["actions"][0]["tracks"]), [23])
+        self.assertEqual(report["actions"][0]["mirrored"], ["t7_s00", "t16_s00"])
+        edited = ia.sequence_data(animations.parse_bank(files["subfile.376"], True)["sequences"][0])
+        for copy in ("subfile.368", "subfile.377"):
+            self.assertEqual(ia.sequence_data(
+                animations.parse_bank(files[copy], True)["sequences"][0]), edited)
         old = animations.parse_bank(self.bank_data, keyframes=True)
         new = animations.parse_bank(files["subfile.376"], keyframes=True)
         for s_old, s_new in zip(old["sequences"], new["sequences"]):
@@ -297,6 +303,125 @@ class DiscTests(unittest.TestCase):
         changed = report["actions"][0]["tracks"]
         # only the CUBICSPLINE translation bone (left un-reoriented above) may differ
         self.assertTrue(set(changed) <= {4}, changed)
+
+
+def export(cat, character, targets):
+    """(doc, blob) of a glTF holding the Actions of [(track, sequence)] as export_gltf writes them."""
+    body = cat.data(cat.find("subfile.%d" % (character * 19)))
+    doc, buf, layout, handles, poses = eg.skeleton(body, character, markers=False)
+    for track, seq in targets:
+        bank = animations.parse_bank(cat.data(cat.find("subfile.%d" % (character * 19 + track))),
+                                     keyframes=True)
+        eg.add_animation(doc, buf, bank, seq, layout, handles, poses, eg.animation_name(track, seq))
+    buf.finish(doc)
+    return doc, bytearray(base64.b64decode(doc["buffers"][0]["uri"].split(",", 1)[1]))
+
+
+def turn_bone(doc, blob, anim_index, bone, degrees):
+    """Rotate every rotation key of bone_<bone> in one Action by `degrees` about X."""
+    import struct
+    anim = doc["animations"][anim_index]
+    node = next(i for i, n in enumerate(doc["nodes"]) if n["name"] == "bone_%d" % bone)
+    sampler = next(anim["samplers"][c["sampler"]] for c in anim["channels"]
+                   if c["target"] == {"node": node, "path": "rotation"})
+    acc = doc["accessors"][sampler["output"]]
+    start = doc["bufferViews"][acc["bufferView"]].get("byteOffset", 0) + acc.get("byteOffset", 0)
+    rx = axis_angle([1, 0, 0], degrees)
+    flat = [x for q in ia.accessor(doc, blob, sampler["output"]) for x in eg.multiply(q, rx)]
+    struct.pack_into("<%df" % len(flat), blob, start, *flat)
+
+
+@unittest.skipUnless(HAVE_REAL, "no retail disc (set MSSB_DISC)")
+class MirrorTests(unittest.TestCase):
+    """Mario (0): tracks 2, 9 and 10 hold identical copies of batting sequences 0-5 on retail;
+    sequence 6 of track 10 differs (a placeholder pose)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import mssb_files
+        _, cls.cat = mssb_files.open_catalog(REAL)
+        cls.retail = {t: animations.parse_bank(cls.cat.data(cls.cat.find("subfile.%d" % t)), True)
+                      for t in (2, 9, 10)}
+
+    def decoded(self, files, track, seq):
+        data = files.get("subfile.%d" % track)
+        bank = animations.parse_bank(data, True) if data else self.retail[track]
+        return ia.sequence_data(bank["sequences"][seq])
+
+    def edit(self, targets, turns, **kw):
+        doc, blob = export(self.cat, 0, targets)
+        for index, degrees in turns:
+            turn_bone(doc, blob, index, 23, degrees)
+        return ia.bank_files(self.cat, doc, bytes(blob), 0, log=lambda m: None, **kw)
+
+    def assert_untouched_except(self, files, track, seqs):
+        """Every sequence of a bank but `seqs` decodes as on retail."""
+        new = animations.parse_bank(files["subfile.%d" % track], True)
+        for a, b in zip(self.retail[track]["sequences"], new["sequences"]):
+            if a["id"] not in seqs:
+                self.assertEqual(ia.sequence_data(a), ia.sequence_data(b), (track, a["id"]))
+
+    def test_track10_edit_lands_in_its_track2_copy(self):
+        files, report = self.edit([(10, 2)], [(0, 30)])
+        self.assertEqual(sorted(files), ["subfile.10", "subfile.2", "subfile.9"])
+        self.assertEqual(report["actions"][0]["mirrored"], ["t2_s02", "t9_s02"])
+        edited = self.decoded(files, 10, 2)
+        self.assertNotEqual(edited, ia.sequence_data(self.retail[10]["sequences"][2]))
+        self.assertEqual(self.decoded(files, 2, 2), edited)
+        self.assertEqual(self.decoded(files, 9, 2), edited)
+        for track in (2, 9, 10):
+            self.assert_untouched_except(files, track, {2})
+        self.assertIn("also written to t2_s02 (identical copy in the input disc)",
+                      ia.summary(report))
+
+    def test_no_mirror_leaves_the_copy(self):
+        files, report = self.edit([(10, 2)], [(0, 30)], mirror=False)
+        self.assertEqual(sorted(files), ["subfile.10"])
+        self.assertEqual(report["actions"][0]["mirrored"], [])
+        self.assertNotIn("also written", ia.summary(report))
+
+    def test_differing_copy_is_not_mirrored(self):
+        # sequence 6: track 9 holds the same animation as track 2, track 10 a placeholder
+        self.assertNotEqual(ia.sequence_data(self.retail[2]["sequences"][6]),
+                            ia.sequence_data(self.retail[10]["sequences"][6]))
+        files, report = self.edit([(2, 6)], [(0, 30)])
+        self.assertEqual(sorted(files), ["subfile.2", "subfile.9"])
+        self.assertEqual(report["actions"][0]["mirrored"], ["t9_s06"])
+        self.assertEqual(report["warnings"], [])
+
+    def test_both_copies_in_the_gltf_are_imported_as_given(self):
+        files, report = self.edit([(2, 2), (10, 2)], [(0, 30), (1, -20)])
+        two, ten = self.decoded(files, 2, 2), self.decoded(files, 10, 2)
+        self.assertNotEqual(two, ten)
+        for a in report["actions"]:
+            self.assertEqual(list(a["tracks"]), [23])
+            self.assertEqual(a["mirrored"], [])
+        # track 9's copy is claimed by both edits, which disagree: left as on retail
+        self.assertEqual(self.decoded(files, 9, 2), ia.sequence_data(self.retail[9]["sequences"][2]))
+        self.assertEqual(len(report["warnings"]), 2, report["warnings"])
+        self.assertTrue(any("edits them differently" in w for w in report["warnings"]))
+
+    def test_placeholder_pose_is_not_mirrored(self):
+        """Track 10's sequence 6 is the pose that also fills its sequences 7, 27 and 28 (and
+        sequence 6 of other banks): not one animation, so not copied."""
+        files, report = self.edit([(10, 6)], [(0, 30)])
+        self.assertEqual(sorted(files), ["subfile.10"])
+        self.assertIn("placeholder pose", report["actions"][0]["not_mirrored"])
+
+    def test_mirror_into_track15_writes_the_aram_copy_too(self):
+        files, report = self.edit([(7, 0)], [(0, 30)])
+        self.assertEqual(sorted(files), ["master.432", "subfile.15", "subfile.16", "subfile.7"])
+        self.assertEqual(files["master.432"], files["subfile.15"])
+
+    def test_unedited_copy_in_the_gltf_takes_the_edit(self):
+        """An --all-animations style glTF holds both copies; only one is edited."""
+        files, report = self.edit([(2, 2), (10, 2)], [(1, 30)])
+        edited = self.decoded(files, 10, 2)
+        self.assertEqual(self.decoded(files, 2, 2), edited)
+        self.assertEqual(self.decoded(files, 9, 2), edited)
+        two = next(a for a in report["actions"] if a["track"] == 2)
+        self.assertEqual(two["mirrored_from"], ["t10_s02"])
+        self.assertEqual(report["warnings"], [])
 
 
 if __name__ == "__main__":

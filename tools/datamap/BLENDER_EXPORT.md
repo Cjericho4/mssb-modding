@@ -80,3 +80,11 @@ bat in a match); with `--all-animations` exports, only the Actions you changed a
 Making an Action longer or shorter (move its last keys) changes how long the game plays it.
 This Blender route has been checked with scripted edits of the glTF, not yet in Blender itself:
 if the importer refuses the file, the message says what to change.
+
+The game keeps copies of many animations in several tracks: practice batting plays `t10` where
+a match plays `t2`, practice pitching plays `t18` instead of `t5`, and Bowser Jr.'s `t15_s00`
+is also `t7_s00` and `t16_s00`. When the copy in your game is identical to the one you edited,
+the importer writes your edit there too, so it shows in every mode, and lists it ("also written
+to t2_s02 (identical copy in the input disc)"). Add `--no-mirror` to write only the Actions'
+own tracks. If your glTF has edited Actions for two copies, each is imported as you made it
+(with a warning when they differ).

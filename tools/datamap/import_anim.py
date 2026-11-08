@@ -24,6 +24,13 @@ What is written:
   * The sequence lasts until the Action's last key. If that differs from the bank, every track of
     the sequence is re-encoded to the new length.
   * Track 15 exists twice (disc subfile c*19+15 and the ARAM copy master 432+c); both are written.
+  * The game keeps copies of the same animation in several tracks (practice batting plays
+    track 10 where a match plays track 2; practice pitching track 18 for 5). An edited sequence
+    is also written to every other track of the character whose input-disc data for that
+    sequence is identical to the edited one's, and the report lists those copies (--no-mirror
+    turns this off). Copies the glTF has Actions for are imported as given (a warning says when
+    two edited copies disagree); a pose that fills several sequences of one bank is a
+    placeholder and is not mirrored.
 
 Stdlib only (Python 3.8+). The input disc is never written. Output discs hold your own game
 data: don't share them.
@@ -31,6 +38,7 @@ data: don't share them.
 import argparse
 import base64
 import bisect
+import copy
 import json
 import math
 from pathlib import Path
@@ -620,8 +628,75 @@ def import_sequence(skel, sequence, curves, end, name, log):
 
 
 # --- the whole import ----------------------------------------------------------------------------
-def bank_files(cat, doc, blob, character, actions=None, log=print):
-    """Compute the new bank files: ({file id: bytes} of the files that change, report)."""
+def sequence_data(sequence):
+    """A sequence's decoded animation (tracks and keys, not where the bank stores them): equal
+    for two copies of the same animation, whichever bank or file holds them."""
+    return [(t["bone_id"], t["duration"], t["quantization"], t["anim_type"], t["interpolation"],
+             t["replace_hierarchy_control"],
+             [(k["time"], k["channels"], k["auxiliary"]) for k in t["keyframes"]])
+            for t in sequence["tracks"]]
+
+
+def mirror_copies(banks, original, reps, report, log):
+    """Write each changed sequence into every other bank whose input-disc copy of that sequence
+    was identical to it (the game keeps the same animation in several tracks, e.g. practice
+    batting reads track 10 where a match reads track 2). Sequences the glTF changes itself are
+    not overwritten. A pose that fills several sequences of its own bank is a placeholder, not
+    a copy: it is not mirrored. Returns the tracks it wrote to."""
+    now = {key: sequence_data(banks[key[0]][2]["sequences"][key[1]]) for key in reps}
+    changed = {key: data for key, data in now.items() if data != original[key]}
+    claims = {}  # twin (track, sequence) -> sources that would write it
+    written = set()
+    for (t, seq) in sorted(changed):
+        bank = banks[t][2]
+        twins = [(u, seq) for u in sorted(banks) if u != t and original.get((u, seq)) ==
+                 original[(t, seq)]]
+        if not twins:
+            continue
+        filler = [s for s in range(bank["num_sequences"])
+                  if s != seq and sequence_data(bank["sequences"][s]) == original[(t, seq)]
+                  and (t, s) not in changed]
+        if filler:
+            reps[(t, seq)]["not_mirrored"] = (
+                "not copied to %s: the input disc has this same data at sequences %s of track %d "
+                "too, so it is a placeholder pose, not one animation" % (
+                    ", ".join(seq_name(*k) for k in twins), ", ".join(map(str, filler)), t))
+            continue
+        for twin in twins:
+            if twin in changed:
+                if twin > (t, seq) and changed[twin] != changed[(t, seq)]:
+                    report["warnings"].append(
+                        "%s and %s are identical copies on the input disc but the glTF edits "
+                        "them differently: each was imported as given (the game plays one or "
+                        "the other depending on the mode)" % (seq_name(t, seq), seq_name(*twin)))
+                continue
+            claims.setdefault(twin, []).append((t, seq))
+    for twin, sources in sorted(claims.items()):
+        if any(changed[s] != changed[sources[0]] for s in sources):
+            report["warnings"].append(
+                "%s is an identical copy of %s on the input disc, which the glTF edits "
+                "differently: %s was left as it was" % (
+                    seq_name(*twin), " and ".join(seq_name(*s) for s in sources), seq_name(*twin)))
+            continue
+        tracks = banks[sources[0][0]][2]["sequences"][twin[1]]["tracks"]
+        banks[twin[0]][2]["sequences"][twin[1]]["tracks"] = copy.deepcopy(tracks)
+        written.add(twin[0])
+        for s in sources:
+            reps[s]["mirrored"].append(seq_name(*twin))
+        if twin in reps:  # an unedited Action of the glTF: the edit of its copy wins
+            reps[twin]["mirrored_from"] = [seq_name(*s) for s in sources]
+    for w in report["warnings"]:
+        log("warning: " + w)
+    return written
+
+
+def seq_name(track, sequence):
+    return "t%d_s%02d" % (track, sequence)
+
+
+def bank_files(cat, doc, blob, character, actions=None, log=print, mirror=True):
+    """Compute the new bank files: ({file id: bytes} of the files that change, report). With
+    `mirror`, an edited sequence is also written to its identical copies in other banks."""
     body = cat.data(cat.find("subfile.%d" % (character * 19)))
     skel = Skeleton(body, doc)
     if skel.reoriented:
@@ -657,28 +732,40 @@ def bank_files(cat, doc, blob, character, actions=None, log=print):
             ", ".join(skipped))
     if not chosen:
         raise ImportError_("no Action to import")
-    report = {"character": character, "actions": [], "files": {}}
-    new_files = {}
+    report = {"character": character, "actions": [], "files": {}, "warnings": []}
     for track_no in sorted({t for t, _ in chosen}):
         if not 2 <= track_no <= 18:
             raise ImportError_("track %d is not an animation bank (2..18)" % track_no)
+    banks = {}  # track -> (file id, input bytes, parsed bank)
+    for track_no in (range(2, 19) if mirror else sorted({t for t, _ in chosen})):
         file_id = "subfile.%d" % (character * 19 + track_no)
-        f = cat.find(file_id)
-        data = cat.data(f)
-        bank = animations.parse_bank(data, keyframes=True)
-        for (t, seq), anim in sorted(chosen.items()):
-            if t != track_no:
-                continue
-            if not 0 <= seq < bank["num_sequences"]:
-                raise ImportError_("Action %s: track %d has sequences 0..%d" % (
-                    anim.get("name"), t, bank["num_sequences"] - 1))
-            curves, end = read_action(doc, blob, anim, skel)
-            raw = anim.get("extras", {}).get("raw_duration")
-            if raw is not None and abs(raw - end) > 1e-3:
-                log("note: Action %s ends at %g raw units; its extras say %g (stale after a "
-                    "retime?): the last key wins" % (anim.get("name"), end, raw))
-            rep = import_sequence(skel, bank["sequences"][seq], curves, end, anim.get("name"), log)
-            report["actions"].append(rep)
+        data = cat.data(cat.find(file_id))
+        banks[track_no] = (file_id, data, animations.parse_bank(data, keyframes=True))
+    # the input disc's decoded data of every sequence an Action names, in every bank, before
+    # any edit (what decides which copies are identical)
+    original = {(t, s): sequence_data(bank["sequences"][s]) for t, (_, _, bank) in banks.items()
+                for s in {s for _, s in chosen} if s < bank["num_sequences"]}
+    reps = {}
+    for (t, seq), anim in sorted(chosen.items()):
+        bank = banks[t][2]
+        if not 0 <= seq < bank["num_sequences"]:
+            raise ImportError_("Action %s: track %d has sequences 0..%d" % (
+                anim.get("name"), t, bank["num_sequences"] - 1))
+        curves, end = read_action(doc, blob, anim, skel)
+        raw = anim.get("extras", {}).get("raw_duration")
+        if raw is not None and abs(raw - end) > 1e-3:
+            log("note: Action %s ends at %g raw units; its extras say %g (stale after a "
+                "retime?): the last key wins" % (anim.get("name"), end, raw))
+        rep = import_sequence(skel, bank["sequences"][seq], curves, end, anim.get("name"), log)
+        rep["track"], rep["mirrored"] = t, []
+        reps[(t, seq)] = rep
+        report["actions"].append(rep)
+    touched = {t for t, _ in chosen}
+    if mirror:
+        touched |= mirror_copies(banks, original, reps, report, log)
+    new_files = {}
+    for track_no in sorted(touched):  # banks only read to find copies are not rewritten
+        file_id, data, bank = banks[track_no]
         new = animations.write_bank(bank)
         if new == data:
             continue
@@ -703,16 +790,17 @@ def bank_files(cat, doc, blob, character, actions=None, log=print):
     return new_files, report
 
 
-def import_actions(disc, gltf, character, actions=None, out=None, log=print):
+def import_actions(disc, gltf, character, actions=None, out=None, log=print, mirror=True):
     """Import the glTF's Actions into `disc` and write the result to `out` (a new folder, or a
-    .iso). Without `out`, only report. Returns the report."""
+    .iso). Without `out`, only report. `mirror=False` writes only the tracks the Actions name,
+    not their identical copies. Returns the report."""
     disc, out = Path(disc), (Path(out) if out else None)
     doc, blob = load_gltf(gltf)
     if out is not None and out.exists():
         raise ImportError_("%s already exists: choose a new folder or ISO name" % out)
     _, cat = mssb_files.open_catalog(str(disc))
     try:
-        new_files, report = bank_files(cat, doc, blob, character, actions, log)
+        new_files, report = bank_files(cat, doc, blob, character, actions, log, mirror)
     finally:
         cat.disc.close()
     if out is None:
@@ -755,17 +843,27 @@ def summary(report):
         head = "%s (sequence %d): " % (a["action"], a["sequence"])
         if abs(a["duration"] - a["old_duration"]) > 1e-4:
             head += "length %g -> %g raw units, " % (a["old_duration"], a["duration"])
+        if a.get("mirrored_from"):
+            lines.append(head + "replaced by the edit of %s (identical copy in the input disc)"
+                         % " and ".join(a["mirrored_from"]))
+            continue
         if not changed:
             lines.append(head + "unchanged, kept")
             continue
         lines.append(head + "%d bone track(s) re-encoded" % len(changed))
         for bid, text in sorted(changed.items()):
             lines.append("    bone %d: %s" % (bid, text))
+        for other in a.get("mirrored", []):
+            lines.append("    also written to %s (identical copy in the input disc)" % other)
+        if a.get("not_mirrored"):
+            lines.append("    " + a["not_mirrored"])
     for file_id, f in report["files"].items():
         lines.append("%s: %d -> %d bytes%s" % (file_id, f["old_size"], f["size"],
                                                 ", " + f["placement"] if "placement" in f else ""))
     if not report["files"]:
         lines.append("no bank changed: the output is the input disc")
+    for w in report.get("warnings", []):
+        lines.append("warning: " + w)
     return "\n".join(lines)
 
 
@@ -777,11 +875,14 @@ def main():
     parser.add_argument("--actions", help="comma-separated Action names (default: every Action "
                                           "named t<track>_s<sequence>...)")
     parser.add_argument("--out", type=Path, help="new folder or .iso (omit to only report)")
+    parser.add_argument("--no-mirror", dest="mirror", action="store_false",
+                        help="write only the tracks the Actions name, not the identical copies "
+                             "of those sequences in other tracks (e.g. practice mode's)")
     args = parser.parse_args()
     try:
         report = import_actions(args.disc, args.gltf, args.character,
                                 args.actions.split(",") if args.actions else None, args.out,
-                                lambda m: print(m, file=sys.stderr))
+                                lambda m: print(m, file=sys.stderr), args.mirror)
     except (ImportError_, ValueError, OSError) as e:
         parser.exit(2, "error: %s\n" % e)
     print(summary(report))
