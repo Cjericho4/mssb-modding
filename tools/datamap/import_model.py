@@ -57,6 +57,7 @@ SK1_MAX = 680                    # A(offset + 12n) <= 0x2000 for any offset < 32
 SK2_MAX = 338                    # A(offset + 12n) <= 0x1000
 ACC_MAX = 341                    # A(12n) <= 0x1000, A(2n) <= 0x800
 WEIGHT_ONE = 256                 # skin byte weights are out of 256 (retail pairs sum to 256)
+NORMAL_WELD = 1 / 64             # normals closer than this per component are one vertex
 MIN_LIST = 3                     # retail: a bone (pair) group of 1-2 vertices goes to the
                                  # accumulators (the SK1/SK2 kernels need >= 2)
 MESH_NAME = re.compile(r"^geo_(\d+)(?:\.\d+)?$")
@@ -562,7 +563,9 @@ def build_skin(template, skin_template, tris, rank, default_texture):
         raise ModelError("unexpected skin descriptor layout in the template")
     nrm_shift = template["normals"]["quant"] & 15
     tex_channel, ushift = uv_array(template, [c["uv"] for _, cs in tris for c in cs])
-    vertices = {}  # key -> {"value", "weights"}
+    vertices = {}  # (position + normal raw values, ((rank, byte weight), ...)) -> first seen
+    welds = {}
+    weld = (1 << nrm_shift) * NORMAL_WELD
     uvs = {}
     keyed = []
     for texture, cs in tris:
@@ -573,9 +576,18 @@ def build_skin(template, skin_template, tris, rank, default_texture):
             for b, _ in c["influences"]:
                 if b not in rank:
                     raise ModelError("a vertex is weighted to bone %d, which the body lacks" % b)
-            value = tuple(quantize(c["pos"], shift, "skin position") +
-                          quantize(c["nrm"] or [0.0, 0.0, 1.0], nrm_shift, "skin normal"))
-            key = (value, weights)
+            pos = tuple(quantize(c["pos"], shift, "skin position"))
+            nrm = tuple(quantize(c["nrm"] or [0.0, 0.0, 1.0], nrm_shift, "skin normal"))
+            # weld corners of one vertex whose normals differ only by an exporter's rounding
+            # (Blender writes slightly different normals per corner)
+            key = None
+            for other in welds.setdefault((pos, weights), []):
+                if max(abs(a - b) for a, b in zip(other[0][3:], nrm)) <= weld:
+                    key = other
+                    break
+            if key is None:
+                key = (pos + nrm, weights)
+                welds[(pos, weights)].append(key)
             vertices.setdefault(key, len(vertices))
             u = tuple(quantize([c["uv"][0], c["uv"][1]], ushift, "UV"))
             uvs.setdefault(u, len(uvs))
@@ -934,7 +946,7 @@ def plan_import(cat, dol_bytes, doc, blob, character, lo_mode="auto", log=print)
     if master_bytes != hi_bytes:
         raise ModelError("%s differs from %s on the input disc: not supported" % (master_id, hi_id))
     neutral = neutral_mesh(doc, blob, hi_bytes)
-    report = {"character": character, "files": {}, "notes": [], "skipped": []}
+    report = {"character": character, "files": {}, "notes": [], "skipped": [], "warnings": []}
     hi_new, notes, used = build_body(hi_bytes, neutral, hi_id, exported=True)
     report["notes"] += ["hi: " + n for n in notes]
     report["workspace"] = {"hi": used}
@@ -959,6 +971,19 @@ def plan_import(cat, dol_bytes, doc, blob, character, lo_mode="auto", log=print)
     for fid, data in files.items():
         old = cat.data(cat.find(fid))
         report["files"][fid] = {"old_size": len(old), "size": len(data)}
+    # fn_80018024 / fn_80018270 size the body buffers from the largest track 0 / 1 file of all
+    # characters: a bigger body grows every buffer (heap the game may not have; a full match
+    # with such a body is untested)
+    for track, fid in ((0, hi_id), (1, lo_id)):
+        if fid not in files:
+            continue
+        biggest = max(cat.find("subfile.%d" % (c * 19 + track)).size for c in range(54))
+        if len(files[fid]) > biggest:
+            report["warnings"].append(
+                "%s is %d bytes, more than the largest retail track-%d body (%d): the game's "
+                "body buffers grow by %d bytes each; keep bodies under %d bytes to stay inside "
+                "the retail memory budget" % (fid, len(files[fid]), track, biggest,
+                                              len(files[fid]) - biggest, biggest))
     return files, report
 
 
@@ -1023,7 +1048,7 @@ def summary(report):
                                                 ", " + f["placement"] if "placement" in f else ""))
     for k, v in report.get("workspace", {}).items():
         lines.append("%s actor workspace: 0x%X of 0x%X bytes" % (k, v, ACTOR_MEM_BLOCK_SIZE))
-    lines += report["notes"] + report["skipped"]
+    lines += report["notes"] + report["skipped"] + ["warning: " + w for w in report["warnings"]]
     return "\n".join(lines)
 
 
