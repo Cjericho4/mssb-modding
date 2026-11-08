@@ -22,6 +22,7 @@ import math
 from pathlib import Path
 import shutil
 import struct
+import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
@@ -29,7 +30,6 @@ sys.path.insert(0, str(HERE.parent))  # tools/datamap (from tools/datamap/emutes
 sys.path.insert(0, str(HERE.parent / "datamap"))  # (installed as tools/emutest/fixtures_g.py)
 import animations  # noqa: E402
 import export_gltf as eg  # noqa: E402
-import import_anim  # noqa: E402
 import mssb_files  # noqa: E402
 
 STEP = 0.5  # raw ANIM units per game update at the default speed
@@ -191,7 +191,7 @@ def resample(doc, blob, name, step=STEP):
 def build_g(spec, reference, out):
     """Make fixture `spec` (recipe G0..G3, character, track, sequence, bone_id) from the
     reference disc into the folder `out`: out/disc (sys/ + files/) and out/source.gltf.
-    Returns (disc folder, source glTF, importer report)."""
+    Returns (disc folder, source glTF, importer summary text)."""
     out = Path(out)
     c, track, seq = spec["character"], spec["track"], spec["sequence"]
     doc, blob = export_source(reference, c, track, [seq])
@@ -211,8 +211,17 @@ def build_g(spec, reference, out):
     disc = out / "disc"
     if disc.exists():
         shutil.rmtree(disc)
-    report = import_anim.import_actions(reference, source, c, out=disc, log=lambda m: None)
-    (out / "import_report.json").write_text(json.dumps(report, indent=1))
+    # The importer runs as its own process so it is not part of the harness lock: an importer
+    # change is the code under test, not a change to the harness.
+    importer = next(d / "import_anim.py" for d in (HERE.parent, HERE.parent / "datamap")
+                    if (d / "import_anim.py").exists())
+    run = subprocess.run([sys.executable, str(importer), "--disc", str(reference), "--gltf",
+                          str(source), "--character", str(c), "--out", str(disc)],
+                         capture_output=True, text=True)
+    if run.returncode:
+        raise RuntimeError("import_anim failed: %s" % (run.stderr or run.stdout).strip())
+    report = run.stdout
+    (out / "import_report.txt").write_text(report)
     return disc, source, report
 
 
@@ -230,7 +239,7 @@ def main():
     disc, source, report = build_g({"recipe": a.recipe, "character": a.character,
                                     "track": a.track, "sequence": a.sequence,
                                     "bone_id": a.bone}, a.reference, a.out)
-    print(json.dumps({"disc": str(disc), "source": str(source), "import": report}, indent=1))
+    print("disc %s\nsource %s\n%s" % (disc, source, report))
 
 
 if __name__ == "__main__":
