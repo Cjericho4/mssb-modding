@@ -17,6 +17,8 @@ use std::path::Path;
 pub const ACTOR_MEM_BLOCK_SIZE: usize = 0x86a0;
 /// Fixed fielder body buffer (fn_80018270 selector 2).
 pub const LO_BODY_LIMIT: usize = 0x12c40;
+/// Largest hi body that leaves a 512 KiB arena reserve in an exhibition match (measured).
+pub const HI_BODY_HEAP_LIMIT: usize = 300_000;
 // Worst-case first-vertex offset < 32; aligned 12-byte vertices must fit locked cache.
 const SK1_MAX: usize = 680; // 0x2000 bytes
 const SK2_MAX: usize = 338; // 0x1000 bytes
@@ -1483,8 +1485,24 @@ pub fn plan_import(
                 .into_iter()
                 .max()
                 .unwrap();
-            if data.len() > biggest {
-                report.warnings.push(format!("{id} is {} bytes, more than the largest retail track-{track} body ({biggest}): the game's body buffers grow by {} bytes each; keep bodies under {biggest} bytes to stay inside the retail memory budget",data.len(),data.len()-biggest));
+            let (size, copies) = (data.len(), [5, 10][track]);
+            if size > biggest {
+                let advice = if track == 0 {
+                    format!(
+                        "keep it under {HI_BODY_HEAP_LIMIT} bytes (measured limit with a 512 KiB reserve){}",
+                        if size > HI_BODY_HEAP_LIMIT {
+                            ": over it, a match may run out of memory and crash"
+                        } else {
+                            ""
+                        }
+                    )
+                } else {
+                    "untested".to_string()
+                };
+                report.warnings.push(format!(
+                    "{id} is {size} bytes, more than the largest retail track-{track} body ({biggest}): every exhibition match needs {} more bytes of memory ({copies} body buffers); {advice}",
+                    copies * (size - biggest)
+                ));
             }
         }
     }
