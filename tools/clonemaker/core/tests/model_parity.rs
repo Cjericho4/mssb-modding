@@ -1,6 +1,12 @@
-//! Optional retail model oracle. All generated game data stays in a temporary directory.
+//! Optional retail model oracle. Generated game data stays under gitignored .scratch/.
 use mssb_clone_core::gpc;
 use std::{fs, path::Path, process::Command};
+
+fn scratch_dir() -> tempfile::TempDir {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.scratch");
+    fs::create_dir_all(&root).unwrap();
+    tempfile::tempdir_in(root).unwrap()
+}
 
 #[test]
 fn every_character_gpc_roundtrip() {
@@ -8,7 +14,7 @@ fn every_character_gpc_roundtrip() {
         eprintln!("skipped retail model parity: set MSSB_DISC");
         return;
     };
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = scratch_dir();
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let output = Command::new("python3")
         .current_dir(&repo)
@@ -69,7 +75,7 @@ fn mario_mesh_matches_python() {
         eprintln!("skipped Mario import parity: set MSSB_DISC");
         return;
     };
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = scratch_dir();
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let export = Command::new("python3")
         .current_dir(&repo)
@@ -107,12 +113,34 @@ root=Path(sys.argv[2])
 d,cat=mssb_files.open_catalog(sys.argv[1])
 doc,blob=ia.load_gltf(root/'mario.gltf')
 neutral=im.neutral_mesh(doc,blob,cat.data(cat.find('subfile.0')))
-for track in (0,1):
-    src=cat.data(cat.find('subfile.%d'%track))
-    (root/('template%d.gpc'%track)).write_bytes(src)
-    data,notes,used=im.build_body(src,neutral,'subfile.%d'%track,exported=track==0)
-    (root/('expected%d.gpc'%track)).write_bytes(data)
-    (root/('notes%d.txt'%track)).write_text('\n'.join(notes))
+# Check the strengthened Python retail invariants as well as Rust/Python byte parity.
+import unittest, gpc
+from test_import_model import semantic, resolved_draws, compare
+retail=cat.data(cat.find('subfile.0'))
+for case in ('unchanged', 'edited'):
+    if case == 'edited':
+        # New directions and nonretail byte ratios exercise truncation and largest remainder;
+        # reverse the triangles to force command reconstruction away from export ordering.
+        neutral['skin'].reverse()
+        for _,corners,*draw in neutral['skin']:
+            for c in corners:
+                c['pos'] = (c['pos'][0] * 1.01, c['pos'][1], c['pos'][2])
+                c['nrm'] = (2 / 7, 3 / 7, 6 / 7)
+                if len(c['influences']) == 2:
+                    c['influences'] = [(c['influences'][0][0], .3), (c['influences'][1][0], .7)]
+    for track in (0,1):
+        src=cat.data(cat.find('subfile.%d'%track))
+        (root/('template%d.gpc'%track)).write_bytes(src)
+        data,notes,used=im.build_body(src,neutral,'subfile.%d'%track,exported=track==0)
+        (root/('%s-expected%d.gpc'%(case,track))).write_bytes(data)
+        (root/('%s-notes%d.txt'%(case,track))).write_text('\n'.join(notes))
+        if case == 'unchanged' and track == 0:
+            compare(unittest.TestCase(), semantic(retail), semantic(data), normal_tol=0, weight_tol=0)
+            assert resolved_draws(retail) == resolved_draws(data)
+            assert len(data) <= len(retail)
+            old,new = gpc.decode(retail),gpc.decode(data)
+            assert old['morph'] == new['morph']
+            assert old['geo']['descriptors'][1] == new['geo']['descriptors'][1]
 cat.disc.close()
 "#,
         ])
@@ -127,34 +155,54 @@ cat.disc.close()
     );
     let (doc, blob) = mssb_clone_core::gltf::mesh::load(&tmp.path().join("mario.gltf")).unwrap();
     let hi = fs::read(tmp.path().join("template0.gpc")).unwrap();
-    let neutral = mssb_clone_core::import_model::neutral_mesh(&doc, &blob, &hi).unwrap();
-    for track in 0..2 {
-        let src = fs::read(tmp.path().join(format!("template{track}.gpc"))).unwrap();
-        let built = mssb_clone_core::import_model::build_body(
-            &src,
-            &neutral,
-            &format!("subfile.{track}"),
-            track == 0,
-        )
-        .unwrap();
-        let expected = fs::read(tmp.path().join(format!("expected{track}.gpc"))).unwrap();
-        assert_eq!(built.data.len(), expected.len(), "track {track} length");
-        assert!(
-            built.data == expected,
-            "track {track}: first difference {:?}",
-            built.data.iter().zip(&expected).position(|(a, b)| a != b)
-        );
-        assert_eq!(
-            built.notes.join("\n"),
-            fs::read_to_string(tmp.path().join(format!("notes{track}.txt"))).unwrap()
-        );
-        if track == 0 {
-            assert_eq!(built.workspace, 0x5260);
+    let mut neutral = mssb_clone_core::import_model::neutral_mesh(&doc, &blob, &hi).unwrap();
+    for case in ["unchanged", "edited"] {
+        if case == "edited" {
+            neutral.skin.reverse();
+            for tri in &mut neutral.skin {
+                for c in &mut tri.corners {
+                    c.pos[0] *= 1.01;
+                    c.nrm = Some([2.0 / 7.0, 3.0 / 7.0, 6.0 / 7.0]);
+                    if c.influences.len() == 2 {
+                        c.influences[0].1 = 0.3;
+                        c.influences[1].1 = 0.7;
+                    }
+                }
+            }
         }
-        eprintln!(
-            "Mario track {track}: {} bytes identical to Python",
-            built.data.len()
-        );
+        for track in 0..2 {
+            let src = fs::read(tmp.path().join(format!("template{track}.gpc"))).unwrap();
+            let built = mssb_clone_core::import_model::build_body(
+                &src,
+                &neutral,
+                &format!("subfile.{track}"),
+                track == 0,
+            )
+            .unwrap();
+            let expected =
+                fs::read(tmp.path().join(format!("{case}-expected{track}.gpc"))).unwrap();
+            assert_eq!(
+                built.data.len(),
+                expected.len(),
+                "{case} track {track} length"
+            );
+            assert!(
+                built.data == expected,
+                "{case} track {track}: first difference {:?}",
+                built.data.iter().zip(&expected).position(|(a, b)| a != b)
+            );
+            assert_eq!(
+                built.notes.join("\n"),
+                fs::read_to_string(tmp.path().join(format!("{case}-notes{track}.txt"))).unwrap()
+            );
+            if track == 0 {
+                assert_eq!(built.workspace, 0x5260);
+            }
+            eprintln!(
+                "Mario {case} track {track}: {} bytes identical to Python",
+                built.data.len()
+            );
+        }
     }
 }
 
@@ -208,7 +256,7 @@ fn mario_disc_and_cli_match_python() {
         eprintln!("skipped disc write parity: set MSSB_DISC");
         return;
     };
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = scratch_dir();
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let gltf = tmp.path().join("mario.gltf");
     let export = Command::new("python3")
@@ -234,7 +282,7 @@ fn mario_disc_and_cli_match_python() {
         "{}",
         String::from_utf8_lossy(&export.stderr)
     );
-    // The unchanged model grows the ARAM blob. A tiny edited model fits in place and updates lo.
+    // Exercise unchanged retail-shaped output and a tiny edit that also updates lo.
     for case in ["unchanged", "small"] {
         if case == "small" {
             let mut doc: serde_json::Value =
@@ -346,11 +394,7 @@ fn all_character_imports_match_python() {
     let Ok(disc) = std::env::var("MSSB_DISC") else {
         return;
     };
-    if std::env::var("MSSB_MODEL_ALL").as_deref() != Ok("1") {
-        eprintln!("skipped full import grid: set MSSB_MODEL_ALL=1");
-        return;
-    }
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = scratch_dir();
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let output=Command::new("python3").current_dir(&repo).args(["-c",r#"
 import sys,subprocess,json
@@ -419,6 +463,19 @@ cat.disc.close()
             plan.report.summary(),
             row["summary"].as_str().unwrap(),
             "character {c} summary"
+        );
+        assert_eq!(
+            plan.files
+                .iter()
+                .map(|(id, _)| id.as_str())
+                .collect::<Vec<_>>(),
+            row["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|id| id.as_str().unwrap())
+                .collect::<Vec<_>>(),
+            "character {c} file IDs"
         );
         for (id, data) in &plan.files {
             let expected = fs::read(tmp.path().join(format!("{c}-{id}.gpc"))).unwrap();

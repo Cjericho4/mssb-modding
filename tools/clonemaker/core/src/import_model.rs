@@ -31,6 +31,8 @@ pub struct Triangle {
     pub texture: Option<usize>,
     /// Corners of the primitive or triangle.
     pub corners: [Corner; 3],
+    /// Source mesh and primitive, keeping retail display lists separate.
+    pub draw: Option<(usize, usize)>,
 }
 /// Triangles routed against the hi layout, reusable with hi and lo templates.
 #[derive(Clone, Debug, Default)]
@@ -81,7 +83,7 @@ pub fn neutral_mesh(doc: &Value, blob: &[u8], hi_bytes: &[u8]) -> Result<Neutral
     }
     let rigid_bones: BTreeSet<_> = owners.values().copied().collect();
     let mut out = Neutral::default();
-    for m in meshes {
+    for (mesh_index, m) in meshes.into_iter().enumerate() {
         for p in &m.primitives {
             for c in &p.corners {
                 for &(b, _) in &c.influences {
@@ -106,7 +108,7 @@ pub fn neutral_mesh(doc: &Value, blob: &[u8], hi_bytes: &[u8]) -> Result<Neutral
                 out.exact.insert(d, m.primitives.clone());
             }
         }
-        for p in m.primitives {
+        for (prim_index, p) in m.primitives.into_iter().enumerate() {
             for tri in p.triangles {
                 let cs = tri.map(|i| p.corners[i].clone());
                 let bone = if let Some(d) = target {
@@ -141,6 +143,7 @@ pub fn neutral_mesh(doc: &Value, blob: &[u8], hi_bytes: &[u8]) -> Result<Neutral
                 let tri = Triangle {
                     texture: p.texture,
                     corners,
+                    draw: Some((mesh_index, prim_index)),
                 };
                 if let Some(b) = bone {
                     out.rigid.entry(b).or_default().push(tri);
@@ -193,6 +196,41 @@ fn quantize(values: &[f64], shift: u8, what: &str) -> Result<Vec<i32>> {
                 return Err(bad(format!(
                     "{what} value {} is out of the s16 range at 2^-{shift}",
                     four_significant(*x)
+                )));
+            }
+            Ok(q as i32)
+        })
+        .collect()
+}
+type KnownNormals = BTreeMap<Vec<i32>, Vec<i32>>;
+fn normal_key(unit: &[f64]) -> Vec<i32> {
+    unit.iter()
+        .map(|x| (x * 65536.0).round_ties_even() as i32)
+        .collect()
+}
+fn known_normals<'a>(raws: impl Iterator<Item = &'a [f64]>) -> KnownNormals {
+    let mut known = BTreeMap::new();
+    for n in raws {
+        let length = n.iter().map(|x| x * x).sum::<f64>().sqrt();
+        if length != 0.0 {
+            let unit: Vec<_> = n.iter().map(|x| x / length).collect();
+            known
+                .entry(normal_key(&unit))
+                .or_insert_with(|| n.iter().map(|x| *x as i32).collect());
+        }
+    }
+    known
+}
+fn quantize_normal(unit: &[f64], shift: u8, known: &KnownNormals) -> Result<Vec<i32>> {
+    if let Some(raw) = known.get(&normal_key(unit)) {
+        return Ok(raw.clone());
+    }
+    unit.iter()
+        .map(|x| {
+            let q = (x * (1u32 << shift) as f64 + 1e-3f64.copysign(*x)).trunc();
+            if !(-32768.0..=32767.0).contains(&q) {
+                return Err(bad(format!(
+                    "normal {unit:?} is out of the s16 range at 2^-{shift}"
                 )));
             }
             Ok(q as i32)
@@ -285,6 +323,12 @@ fn build_states(
         });
         pattern
     };
+    let mut preludes = BTreeMap::new();
+    for group in &groups {
+        preludes
+            .entry(first_texture(group))
+            .or_insert_with(|| list_prelude(group.last().unwrap()));
+    }
     let mut states = Vec::new();
     for (i, (texture, commands)) in draws.into_iter().enumerate() {
         let pattern = if i == 0 { first } else { &later };
@@ -301,9 +345,25 @@ fn build_states(
             }
             states.push(s);
         }
-        states.last_mut().unwrap().commands = Some(commands);
+        let texture = first_texture(&states[states.len() - pattern.len()..]);
+        let mut combined = preludes
+            .get(&texture)
+            .cloned()
+            .unwrap_or_else(|| list_prelude(pattern.last().unwrap()));
+        combined.extend(commands);
+        states.last_mut().unwrap().commands = Some(combined);
     }
     Ok(states)
+}
+fn list_prelude(state: &State) -> Vec<Command> {
+    state
+        .commands
+        .iter()
+        .flatten()
+        .take_while(|c| !matches!(c, Command::Primitive { .. }))
+        .filter(|c| !matches!(c, Command::Nop(_)))
+        .cloned()
+        .collect()
 }
 fn other_index(field: usize, t: &Descriptor) -> Result<usize> {
     if matches!(field, 3 | 4) {
@@ -323,19 +383,33 @@ fn other_index(field: usize, t: &Descriptor) -> Result<usize> {
     Ok(0)
 }
 type Indexed = [usize; 16];
-type IndexedTri = (Option<usize>, [Indexed; 3]);
-/// The isolated GX_TRIANGLES builder. Replace only this function when strip generation is ported.
+type SourceDraw = Option<(usize, usize)>;
+type IndexedTri = (Option<usize>, [Indexed; 3], SourceDraw);
+#[path = "model_primitives.rs"]
+mod primitives;
 fn display_commands(tris: &[[Indexed; 3]], vcd: u32) -> Vec<Command> {
     let present: Vec<_> = (0..16).filter(|k| (vcd >> (2 * k)) & 3 != 0).collect();
-    let vertices: Vec<Vec<usize>> = tris
+    // Intern only the present fields: equal GX records must join even if unused fields differ.
+    let mut ids = BTreeMap::new();
+    let mut records = Vec::new();
+    let tris: Vec<_> = tris
         .iter()
-        .flat_map(|t| t.iter().map(|c| present.iter().map(|&k| c[k]).collect()))
+        .map(|t| {
+            t.map(|c| {
+                let record: Vec<_> = present.iter().map(|&k| c[k]).collect();
+                *ids.entry(record.clone()).or_insert_with(|| {
+                    let id = records.len();
+                    records.push(record);
+                    id
+                })
+            })
+        })
         .collect();
-    vertices
-        .chunks(65535)
-        .map(|v| Command::Primitive {
-            op: 0x90,
-            vertices: v.to_vec(),
+    primitives::gx_primitives(&tris)
+        .into_iter()
+        .map(|(op, vertices)| Command::Primitive {
+            op,
+            vertices: vertices.into_iter().map(|i| records[i].clone()).collect(),
         })
         .collect()
 }
@@ -344,18 +418,22 @@ fn draws(
     default: Option<usize>,
     vcd: u32,
 ) -> Vec<(Option<usize>, Vec<Command>)> {
-    let mut groups: Vec<(Option<usize>, Vec<[Indexed; 3]>)> = Vec::new();
-    for (texture, cs) in keyed {
+    type Group = (Option<usize>, SourceDraw, Vec<[Indexed; 3]>);
+    let mut groups: Vec<Group> = Vec::new();
+    for (texture, cs, draw) in keyed {
         let texture = texture.or(default);
-        if let Some((_, tris)) = groups.iter_mut().find(|(t, _)| *t == texture) {
+        if let Some((_, _, tris)) = groups
+            .iter_mut()
+            .find(|(t, d, _)| *t == texture && *d == draw)
+        {
             tris.push(cs);
         } else {
-            groups.push((texture, vec![cs]));
+            groups.push((texture, draw, vec![cs]));
         }
     }
     groups
         .into_iter()
-        .map(|(t, cs)| (t, display_commands(&cs, vcd)))
+        .map(|(t, _, cs)| (t, display_commands(&cs, vcd)))
         .collect()
 }
 #[derive(Default)]
@@ -423,6 +501,10 @@ pub fn build_rigid(
     )?;
     let ushift = if has_uv { uv_shift(t, tris)? } else { 0 };
     let nshift = n.map_or(0, |n| n.array.quant & 15);
+    let known = known_normals(
+        n.into_iter()
+            .flat_map(|n| n.array.values.iter().map(Vec::as_slice)),
+    );
     let (mut positions, mut normals, mut uvs) = (Pool::default(), Pool::default(), Pool::default());
     let base = blank_indices(vcd, t, &[1, 2, 5])?;
     let mut keyed = Vec::new();
@@ -431,17 +513,17 @@ pub fn build_rigid(
         for (i, c) in tri.corners.iter().enumerate() {
             cs[i][1] = positions.index(quantize(&c.pos, pshift, "position")?);
             if has_nrm {
-                cs[i][2] = normals.index(quantize(
+                cs[i][2] = normals.index(quantize_normal(
                     &c.nrm.unwrap_or([0.0, 0.0, 1.0]),
                     nshift,
-                    "normal",
+                    &known,
                 )?);
             }
             if has_uv {
                 cs[i][5] = uvs.index(quantize(&c.uv, ushift, "UV")?);
             }
         }
-        keyed.push((tri.texture, cs));
+        keyed.push((tri.texture, cs, tri.draw));
     }
     vcd = widen(vcd, 1, positions.values.len())?;
     d.positions = Some(Array {
@@ -469,8 +551,26 @@ pub fn build_rigid(
     );
     Ok(d)
 }
-/// Largest-remainder quantization of normalized influences to weights out of 256.
+/// Keep exact retail byte weights (totals 256, 255 or 257), otherwise use largest remainder.
 pub fn weight_bytes(influences: &[(usize, f64)]) -> Result<Vec<(usize, usize)>> {
+    for total in [256, 255, 257] {
+        let raw: Vec<_> = influences.iter().map(|(_, w)| w * total as f64).collect();
+        if raw
+            .iter()
+            .all(|x| (x - x.round_ties_even()).abs() < 1e-3 && x.round_ties_even() >= 1.0)
+            && raw
+                .iter()
+                .map(|x| x.round_ties_even() as usize)
+                .sum::<usize>()
+                == total
+        {
+            return Ok(influences
+                .iter()
+                .zip(raw)
+                .map(|((b, _), x)| (*b, x.round_ties_even() as usize))
+                .collect());
+        }
+    }
     let infl: Vec<_> = influences
         .iter()
         .filter(|(_, w)| w * 256.0 >= 0.5)
@@ -545,11 +645,12 @@ pub fn build_skin(
     let mut vcd = template_vcd(t)?;
     let has_uv = (vcd >> 10) & 3 != 0;
     let ushift = if has_uv { uv_shift(t, tris)? } else { 0 };
+    let known = known_normals(p.values.iter().map(|v| &v[3..]));
     let weld = (1u32 << nshift) as f64 / 64.0;
     let mut vertices: Vec<Vertex> = Vec::new();
     let mut welds: BTreeMap<WeldKey, Vec<usize>> = BTreeMap::new();
     let mut uvs = Pool::default();
-    type SkinTri = (Option<usize>, [(usize, usize); 3]);
+    type SkinTri = (Option<usize>, [(usize, usize); 3], SourceDraw);
     let mut keyed: Vec<SkinTri> = Vec::new();
     for tri in tris {
         let mut out = [(0, 0); 3];
@@ -567,7 +668,7 @@ pub fn build_skin(
                 .collect();
             weights.sort();
             let pos = quantize(&c.pos, shift, "skin position")?;
-            let nrm = quantize(&c.nrm.unwrap_or([0.0, 0.0, 1.0]), nshift, "skin normal")?;
+            let nrm = quantize_normal(&c.nrm.unwrap_or([0.0, 0.0, 1.0]), nshift, &known)?;
             // Exporters round per-corner normals differently; keep the first normal within 1/64.
             let candidates = welds.entry((pos.clone(), weights.clone())).or_default();
             let found = candidates
@@ -596,7 +697,7 @@ pub fn build_skin(
             });
             out[i] = (key, uv);
         }
-        keyed.push((tri.texture, out));
+        keyed.push((tri.texture, out, tri.draw));
     }
     // Classify in first-seen order; three or more weights use SK2's two largest plus accumulators.
     let mut one: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
@@ -745,7 +846,7 @@ pub fn build_skin(
     let base = blank_indices(vcd, t, &[1, 2, 5])?;
     let keyed = keyed
         .into_iter()
-        .map(|(tex, cs)| {
+        .map(|(tex, cs, draw)| {
             let cs = cs.map(|(key, uv)| {
                 let mut c = base;
                 c[1] = slot[key];
@@ -753,7 +854,7 @@ pub fn build_skin(
                 c[5] = uv;
                 c
             });
-            (tex, cs)
+            (tex, cs, draw)
         })
         .collect();
     d.states = build_states(&t.states, draws(keyed, default, vcd), vcd)?;
@@ -889,11 +990,12 @@ fn exact_descriptor(t: &Descriptor, m: &Mapped) -> Result<Descriptor> {
         && n.array.comps != 6
     {
         let shift = n.array.quant & 15;
+        let known = known_normals(n.array.values.iter().map(Vec::as_slice));
         for (&i, nrm) in &m[1] {
             let length = nrm.iter().map(|x| x * x).sum::<f64>().sqrt();
             let length = if length == 0.0 { 1.0 } else { length };
             let nrm: Vec<_> = nrm.iter().map(|x| x / length).collect();
-            n.array.values[i] = quantize(&nrm, shift, "normal")?
+            n.array.values[i] = quantize_normal(&nrm, shift, &known)?
                 .into_iter()
                 .map(|x| x as f64)
                 .collect();
@@ -1810,7 +1912,7 @@ mod tests {
     fn weights_and_ties() {
         for infl in [
             vec![(1, 0.5), (2, 0.5)],
-            vec![(1, 1.0 / 3.0), (2, 1.0 / 3.0), (3, 1.0 / 3.0)],
+            vec![(1, 0.2), (2, 0.3), (3, 0.5)],
             vec![(1, 0.999), (2, 0.001)],
             vec![(4, 1.0)],
         ] {
@@ -1829,7 +1931,105 @@ mod tests {
         );
         assert_eq!(
             weight_bytes(&[(1, 1.0 / 3.0), (2, 1.0 / 3.0), (3, 1.0 / 3.0)]).unwrap(),
-            vec![(1, 86), (2, 85), (3, 85)]
+            vec![(1, 85), (2, 85), (3, 85)]
+        );
+    }
+    #[test]
+    fn retail_weight_totals_survive() {
+        assert_eq!(
+            weight_bytes(&[(1, 128.0 / 257.0), (2, 129.0 / 257.0)]).unwrap(),
+            vec![(1, 128), (2, 129)]
+        );
+        assert_eq!(
+            weight_bytes(&[(1, 1.0 / 3.0), (2, 1.0 / 3.0), (3, 1.0 / 3.0)]).unwrap(),
+            vec![(1, 85), (2, 85), (3, 85)]
+        );
+        assert_eq!(
+            weight_bytes(&[(1, 0.3), (2, 0.7)]).unwrap(),
+            vec![(1, 77), (2, 179)]
+        );
+    }
+    #[test]
+    fn template_normals_and_truncation() {
+        let raws = [
+            vec![300.0, -400.0, 0.0],
+            vec![600.0, -800.0, 0.0],
+            vec![0.0; 3],
+        ];
+        let known = known_normals(raws.iter().map(Vec::as_slice));
+        assert_eq!(
+            quantize_normal(&[0.6, -0.8, 0.0], 11, &known).unwrap(),
+            vec![300, -400, 0]
+        );
+        assert_eq!(
+            quantize_normal(&[0.6, -0.8, 0.0], 11, &KnownNormals::new()).unwrap(),
+            vec![1228, -1638, 0]
+        );
+        assert_eq!(
+            quantize_normal(&[0.5 - 1e-9, -0.5 + 1e-9, 0.0], 11, &known).unwrap(),
+            vec![1024, -1024, 0]
+        );
+        assert!(quantize_normal(&[16.0, 0.0, 0.0], 11, &known).is_err());
+        assert_eq!(
+            normal_key(&[0.5 / 65536.0, 1.5 / 65536.0, -1.5 / 65536.0]),
+            vec![0, 2, -2]
+        );
+    }
+    #[test]
+    fn source_draws_stay_separate() {
+        let tri = [[0; 16]; 3];
+        let keyed = vec![
+            (None, tri, Some((0, 0))),
+            (Some(2), tri, Some((0, 1))),
+            (Some(2), tri, Some((0, 0))),
+            (Some(3), tri, Some((0, 0))),
+        ];
+        let groups = draws(keyed, Some(2), 0xc3c);
+        assert_eq!(groups.len(), 3);
+        let Command::Primitive { vertices, .. } = &groups[0].1[0] else {
+            panic!()
+        };
+        assert_eq!(vertices.len(), 6);
+    }
+    #[test]
+    fn texture_preludes_survive_and_fall_back() {
+        let mut t = template();
+        t.states[1].commands = Some(vec![
+            Command::Nop(1),
+            Command::Bp(10),
+            Command::Cp(3, 20),
+            Command::Primitive {
+                op: 0x90,
+                vertices: vec![],
+            },
+            Command::Bp(999),
+        ]);
+        t.states.extend([
+            State {
+                setting: 0x15110002,
+                ..t.states[0].clone()
+            },
+            State {
+                id: 3,
+                setting: 1,
+                commands: Some(vec![Command::Bp(30)]),
+                ..t.states[1].clone()
+            },
+        ]);
+        let states = build_states(
+            &t.states,
+            vec![(Some(2), vec![]), (Some(1), vec![]), (Some(9), vec![])],
+            0xc3c,
+        )
+        .unwrap();
+        let commands: Vec<_> = states.iter().filter_map(|s| s.commands.clone()).collect();
+        assert_eq!(
+            commands,
+            vec![
+                vec![Command::Bp(30)],
+                vec![Command::Bp(10), Command::Cp(3, 20)],
+                vec![Command::Bp(30)]
+            ]
         );
     }
     #[test]
@@ -1861,6 +2061,7 @@ mod tests {
             .windows(3)
             .map(|cs| Triangle {
                 texture: None,
+                draw: None,
                 corners: cs.to_vec().try_into().unwrap(),
             })
             .collect();
@@ -1932,6 +2133,7 @@ mod tests {
             .chunks(3)
             .map(|c| Triangle {
                 texture: None,
+                draw: None,
                 corners: c.to_vec().try_into().unwrap(),
             })
             .collect();
@@ -1963,6 +2165,7 @@ mod tests {
         cs[1].nrm = Some([0.001, 1.0, 0.0]);
         let tris = vec![Triangle {
             texture: None,
+            draw: None,
             corners: cs,
         }];
         let (d, s) =
