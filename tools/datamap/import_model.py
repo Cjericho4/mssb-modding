@@ -53,6 +53,7 @@ import mssb_files  # noqa: E402
 ADDR_PAIRS = 0x800F73B8          # s8[54][2] {body master entry, overlay entry or -1}
 ACTOR_MEM_BLOCK_SIZE = 0x86A0    # per-actor workspace (fn_80023B04)
 LO_BODY_LIMIT = 0x12C40          # fn_80018270 selector 2: fixed fielder body buffers
+HI_BODY_HEAP_LIMIT = 300000      # exhibition: largest hi body that leaves a 512 KiB arena reserve
 SK1_MAX = 680                    # A(offset + 12n) <= 0x2000 for any offset < 32
 SK2_MAX = 338                    # A(offset + 12n) <= 0x1000
 ACC_MAX = 341                    # A(12n) <= 0x1000, A(2n) <= 0x800
@@ -1010,18 +1011,24 @@ def plan_import(cat, dol_bytes, doc, blob, character, lo_mode="auto", log=print)
         old = cat.data(cat.find(fid))
         report["files"][fid] = {"old_size": len(old), "size": len(data)}
     # fn_80018024 / fn_80018270 size the body buffers from the largest track 0 / 1 file of all
-    # characters: a bigger body grows every buffer (heap the game may not have; a full match
-    # with such a body is untested)
+    # characters: a bigger body grows every buffer. An exhibition match holds 5 hi + 10 lo
+    # buffers, taken from an arena the game never checks; measured in headless Dolphin
+    # (emutest exhibition_heap): 1.30-1.84 MB left at its lowest, by stadium (README)
     for track, fid in ((0, hi_id), (1, lo_id)):
         if fid not in files:
             continue
         biggest = max(cat.find("subfile.%d" % (c * 19 + track)).size for c in range(54))
-        if len(files[fid]) > biggest:
+        size, copies = len(files[fid]), (5, 10)[track]
+        if size > biggest:
+            advice = "untested"
+            if track == 0:
+                advice = "keep it under %d bytes (measured limit with a 512 KiB reserve)%s" % (
+                    HI_BODY_HEAP_LIMIT, ": over it, a match may run out of memory and crash"
+                    if size > HI_BODY_HEAP_LIMIT else "")
             report["warnings"].append(
-                "%s is %d bytes, more than the largest retail track-%d body (%d): the game's "
-                "body buffers grow by %d bytes each; keep bodies under %d bytes to stay inside "
-                "the retail memory budget" % (fid, len(files[fid]), track, biggest,
-                                              len(files[fid]) - biggest, biggest))
+                "%s is %d bytes, more than the largest retail track-%d body (%d): every "
+                "exhibition match needs %d more bytes of memory (%d body buffers); %s" % (
+                    fid, size, track, biggest, copies * (size - biggest), copies, advice))
     return files, report
 
 
