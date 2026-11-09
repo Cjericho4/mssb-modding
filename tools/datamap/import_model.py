@@ -362,18 +362,21 @@ def quantize_normal(unit, shift, known):
     """Raw normal for a unit normal: the template's own value when one points the same way,
     else quantize's truncation."""
     raw = known.get(normal_key(unit))
-    return raw if raw is not None else tuple(quantize(unit, shift, "normal"))
+    if raw is not None:
+        return raw
+    # the retail converter truncated unit normals toward zero (94% of retail normals come back
+    # from their normalized floats this way, 34% by rounding); the margin absorbs float error
+    # on values that were whole
+    out = tuple(int(x * (1 << shift) + math.copysign(NORMAL_MARGIN, x)) for x in unit)
+    if not all(-32768 <= q <= 32767 for q in out):
+        raise ModelError("normal %s is out of the s16 range at 2^-%d" % (list(unit), shift))
+    return out
 
 
 def quantize(values, shift, what):
     out = []
     for x in values:
         q = int(round(x * (1 << shift)))
-        if what.endswith("normal"):
-            # the retail converter truncated unit normals toward zero (94% of retail normals
-            # come back from their normalized floats this way, 34% by rounding); the margin
-            # absorbs float error on values that were whole
-            q = int(x * (1 << shift) + math.copysign(NORMAL_MARGIN, x))
         if not -32768 <= q <= 32767:
             raise ModelError("%s value %.4g is out of the s16 range at 2^-%d" % (what, x, shift))
         out.append(q)

@@ -292,7 +292,8 @@ and for groups of one or two vertices, every list on its own 32-byte cache line,
 Display lists take retail's shape (loose triangles, quads, then triangle strips and fans,
 each list opening with the template's register writes for its texture): triangles are joined
 in the order they come, so an unedited export gets retail's display lists back (up to vertex
-numbering) and is no larger than retail; what that leaves loose is stripped greedily. Skin
+numbering; Mario's body comes out 160 bytes smaller than retail, some bodies a few hundred
+bytes larger from the importer's own skin layout); what that leaves loose is stripped greedily. Skin
 weights and normals of an unedited export come back as retail's bytes (weights that are whole
 bytes out of 256, 255 or 257, the totals retail uses; a normal pointing exactly along one of
 the template body's normals takes that raw value, others are truncated as the converter did).
