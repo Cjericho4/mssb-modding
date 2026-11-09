@@ -6,6 +6,8 @@
 //!
 //! The body is the high-detail model of disc track 0 (`lbl_800F1D78[c*19]`), the banks are
 //! tracks 2..=18 of the same table. Textures reuse the Clone Maker decoder (`texture.rs`).
+pub mod mesh;
+
 use crate::api::png_bytes;
 use crate::binary::Dol;
 use crate::constants::ADDR_SUBITEM_FILES;

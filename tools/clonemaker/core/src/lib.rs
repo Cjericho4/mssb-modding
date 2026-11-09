@@ -12,6 +12,8 @@ pub mod constants;
 pub mod custom_textures;
 pub mod disc;
 pub mod gltf;
+pub mod gpc;
+pub mod import_model;
 pub mod lzss;
 pub mod menu;
 pub mod sound;

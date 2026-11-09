@@ -288,3 +288,57 @@ patch reads `lbl_800E8558[charID].uniqueIdx` and keeps the Birdo case, so it agr
 0..53, but has **no bounds check or panic**: a charID outside 0..53 reads past the table. All callers
 found pass roster charIDs (mssb-dtk `.agent/character_modding_report.md` §8, Codex reading 2026-10-27).
 
+
+## Importing a model
+
+`import-model` ports `tools/datamap/import_model.py` into the native core. Export with
+`export-gltf`, edit the mesh on the exported armature, and import it on that character:
+
+```sh
+./target/release/mssb-clone import-model --disc /path/to/GYQE01 \
+  --gltf /path/to/mario.gltf --character mario --out /path/to/new.iso
+# Omit --out for a report without copying or writing the disc.
+```
+
+`--lo auto` rebuilds the fielder/runner body when it fits the fixed 0x12C40-byte buffer;
+`--lo keep` preserves retail lo, and `--lo same` (alias `new`) requires the new mesh to fit.
+The hi body is written to both the character's disc subfile and its ARAM master entry.
+An enlarged ARAM body grows the blob and patches its allocation using Clone Maker's archive
+placement machinery. Output must be new and separate from the input. ISO inputs stay read-only;
+ISO outputs preserve the input image's filler bytes and move grown FST files when necessary.
+
+Objects `geo_N` (including Blender suffixes) route to that hi descriptor; unnamed pieces route
+by triangle weights. `subitem_*` and bone markers are ignored. Materials `texture_NN` refer to
+the retained body texture archive. Rigid pieces use their bones' rest placement; the body uses
+runtime bone order and retail SK1/SK2/accumulator classes, byte weights out of 256, separate cache
+lines and locked-cache list limits. The GX triangle-list builder is isolated in
+`import_model::display_commands` for the future strip port. Morphs follow exact-order position
+and UV edits; topology changes drop the affected morph block. The importer checks quantization,
+index widths, per-actor workspace (0x86A0) and lo capacity, warns on bodies exceeding retail
+maximum sizes, and refuses shared body/colour variants and ambiguous shared bone IDs, as Python
+does. Hands, gloves, animations, gameplay and textures remain the character's.
+
+Library entry points are `gpc::{decode, encode}` (plain editable model structs),
+`gltf::mesh::{load, accessor, read_meshes}`, and
+`import_model::{neutral_mesh, build_body, plan_import, write_disc, import_model}`.
+`plan_import` returns file bytes and a `Report`; `Report::summary()` matches the Python report.
+No Python is required at runtime and no new crate dependencies are used.
+
+Synthetic tests need no game data. The optional differential suite uses a read-only user disc
+and temporary directories, invoking the Python reference as its oracle:
+
+```sh
+MSSB_DISC=/path/to/GYQE01 cargo test --release --offline --test model_parity -- --nocapture
+# Also compare every supported unchanged export and all shared-body/bone refusals:
+MSSB_DISC=/path/to/GYQE01 MSSB_MODEL_ALL=1 \
+  cargo test --release --offline --test model_parity all_character -- --nocapture
+# Also compare every output ISO byte for Mario (more temporary disk I/O):
+MSSB_DISC=/path/to/GYQE01 MSSB_MODEL_ISO=1 \
+  cargo test --release --offline --test model_parity mario_disc -- --nocapture
+```
+
+The default retail suite covers every distinct body and sub-item (469 models, all 54
+characters), Mario's hi/lo builders, and complete output folder/report parity for unchanged
+Mario (append + ARAM growth) and a small edited Mario (in-place hi/ARAM/lo writes). Without
+`MSSB_DISC`, the retail checks return without accessing game data. Generated models, glTFs and
+discs are never checked in.
