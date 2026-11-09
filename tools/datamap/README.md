@@ -309,7 +309,14 @@ Koopas, ...; that needs Clone Maker's slot takeover), and a mesh weighted to a b
 bones share (Luigi, Toadette and Toadsworth use id 65535 more than once). A low-detail body over 0x12C40 bytes
 (the fixed fielder buffers) is not written: the retail one stays and the report says so. A body
 bigger than the largest retail one (153,396 bytes hi, 81,536 lo) works in practice batting and
-pitching, but every body buffer grows with it; the report warns. Checked in headless Dolphin
+pitching, but every body buffer grows with it, and an exhibition match holds five hi-body buffers
+(sized by the largest hi body of all 54 characters, whoever plays) in memory the game never
+checks: measured in headless Dolphin, retail leaves 1.30 MB (Peach Garden) to 1.84 MB (DK
+Jungle) free at the lowest point of a match, and each byte of the largest hi body over 153,408
+costs 5 (a 286,976-byte Mario: 667,840 bytes less, as predicted). **Keep the largest hi body
+under 300,000 bytes** (unpacked; the import report prints the size): that keeps a 512 KiB reserve
+for what was not measured (Bowser Castle, later innings, other modes). The report warns above
+153,396 and says when a body is over 300,000. Checked in headless Dolphin
 (practice batting and pitching): an unchanged export of Mario renders exactly like retail (0
 differing frames in the stance and swing windows), a 1.5x head, a decimated
 body with a subdivided head, and a blocky test figure (`make_test_figure.py`) all boot, load
