@@ -37,6 +37,21 @@ pub enum Command {
     Help,
     /// Display the `export-gltf` help text.
     GltfHelp,
+    /// Display the `import-model` help text.
+    ModelHelp,
+    /// Import a character mesh on its original skeleton.
+    ImportModel {
+        /// Original folder or ISO.
+        disc: PathBuf,
+        /// Edited glTF file.
+        gltf: PathBuf,
+        /// Character name or id.
+        character: String,
+        /// New folder or ISO; omit for a report only.
+        out: Option<PathBuf>,
+        /// Low-detail body policy.
+        lo: crate::import_model::LoMode,
+    },
     /// Print the donor slot table or source region list.
     List {
         /// Disc folder or ISO.
@@ -156,8 +171,74 @@ fn parse_gltf(argv: &[String]) -> Result<Command> {
         out: out.unwrap(),
     })
 }
+/// Usage of the `import-model` command.
+pub const MODEL_USAGE: &str = include_str!("import_model_help.txt");
+const MODEL_PREFIX: &str = "import-model: ";
+fn parse_model(argv: &[String]) -> Result<Command> {
+    let usage = |s: String| Error::new(format!("{MODEL_PREFIX}{s}"));
+    let (mut disc, mut gltf, mut character, mut out) = (None, None, None, None);
+    let mut lo = crate::import_model::LoMode::Auto;
+    let mut i = 0;
+    while i < argv.len() {
+        let (key, explicit) = argv[i]
+            .split_once('=')
+            .map_or((argv[i].as_str(), None), |(k, v)| (k, Some(v.to_owned())));
+        match key {
+            "-h" | "--help" => return Ok(Command::ModelHelp),
+            "--disc" | "--game" | "--gltf" | "--character" | "--out" | "--lo" => {
+                let value = if let Some(v) = explicit {
+                    v
+                } else {
+                    i += 1;
+                    argv.get(i)
+                        .filter(|s| !s.starts_with("--"))
+                        .cloned()
+                        .ok_or_else(|| usage(format!("argument {key}: expected one argument")))?
+                };
+                let path = || crate::normalize_path(Path::new(&value));
+                match key {
+                    "--gltf" => gltf = Some(path()),
+                    "--character" => character = Some(value),
+                    "--out" => out = Some(path()),
+                    "--lo" => {
+                        lo = crate::import_model::LoMode::parse(&value)
+                            .map_err(|e| usage(e.message))?
+                    }
+                    _ => disc = Some(path()),
+                }
+            }
+            _ => return Err(usage(format!("unrecognized arguments: {}", argv[i]))),
+        }
+        i += 1;
+    }
+    let missing: Vec<_> = [
+        ("--disc", disc.is_none()),
+        ("--gltf", gltf.is_none()),
+        ("--character", character.is_none()),
+    ]
+    .iter()
+    .filter(|(_, m)| *m)
+    .map(|(k, _)| *k)
+    .collect();
+    if !missing.is_empty() {
+        return Err(usage(format!(
+            "the following arguments are required: {}",
+            missing.join(", ")
+        )));
+    }
+    Ok(Command::ImportModel {
+        disc: disc.unwrap(),
+        gltf: gltf.unwrap(),
+        character: character.unwrap(),
+        out,
+        lo,
+    })
+}
 /// Parse CLI arguments using the Python reference's defaults, choices and required flags.
 pub fn parse(argv: &[String]) -> Result<Command> {
+    if argv.first().is_some_and(|a| a == "import-model") {
+        return parse_model(&argv[1..]);
+    }
     if argv.first().is_some_and(|a| a == "export-gltf") {
         return parse_gltf(&argv[1..]);
     }
@@ -417,6 +498,22 @@ pub fn execute(command: Command, log: &mut dyn FnMut(&str)) -> Result<()> {
     match command {
         Command::Help => log(include_str!("help.txt")),
         Command::GltfHelp => log(GLTF_USAGE),
+        Command::ModelHelp => log(MODEL_USAGE),
+        Command::ImportModel {
+            disc,
+            gltf,
+            character,
+            out,
+            lo,
+        } => {
+            let c = parse_char(&character)?;
+            let report =
+                crate::import_model::import_model(&disc, &gltf, c, out.as_deref(), lo, log)?;
+            log(&report.summary());
+            if let Some(out) = out {
+                log(&format!("wrote {}", out.display()));
+            }
+        }
         Command::ExportGltf {
             disc,
             character,
@@ -523,6 +620,9 @@ fn read_only_disc(disc: &Path) -> Result<Disc> {
 }
 /// Render an argparse-style usage error for the CLI's stderr.
 pub fn usage_error(error: &Error) -> String {
+    if let Some(message) = error.message.strip_prefix(MODEL_PREFIX) {
+        return format!("{MODEL_USAGE}\nmssb-clone import-model: error: {message}");
+    }
     if let Some(message) = error.message.strip_prefix(GLTF_PREFIX) {
         return format!("{GLTF_USAGE}\nmssb-clone export-gltf: error: {message}");
     }
@@ -535,6 +635,48 @@ pub fn usage_error(error: &Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn import_model_flags() {
+        let argv = |s: &str| s.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+        assert!(matches!(
+            parse(&argv("import-model --help")).unwrap(),
+            Command::ModelHelp
+        ));
+        assert!(matches!(
+            parse(&argv(
+                "import-model --disc d --gltf m.gltf --character mario"
+            ))
+            .unwrap(),
+            Command::ImportModel {
+                out: None,
+                lo: crate::import_model::LoMode::Auto,
+                ..
+            }
+        ));
+        assert!(matches!(
+            parse(&argv(
+                "import-model --disc=d --gltf=m.gltf --character=0 --lo=new --out=o.iso"
+            ))
+            .unwrap(),
+            Command::ImportModel {
+                out: Some(_),
+                lo: crate::import_model::LoMode::Same,
+                ..
+            }
+        ));
+        for args in [
+            "import-model",
+            "import-model --disc d --gltf m.gltf",
+            "import-model --disc d --gltf m.gltf --character mario --lo bad",
+            "import-model --disc",
+            "import-model --unknown",
+        ] {
+            assert!(
+                usage_error(&parse(&argv(args)).err().unwrap())
+                    .contains("mssb-clone import-model: error:")
+            );
+        }
+    }
     #[test]
     fn argparse_defaults_and_choices() {
         assert!(matches!(parse(&["--help".into()]).unwrap(), Command::Help));

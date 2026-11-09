@@ -223,13 +223,13 @@ fn prepare_output(out: &Path, force: bool) -> Result<()> {
     }
     Ok(())
 }
-struct Appendix {
-    start: usize,
-    cursor: usize,
-    chunks: Vec<(usize, Vec<u8>)>,
+pub(crate) struct Appendix {
+    pub(crate) start: usize,
+    pub(crate) cursor: usize,
+    pub(crate) chunks: Vec<(usize, Vec<u8>)>,
 }
 impl Appendix {
-    fn place(&mut self, b: Vec<u8>, al: usize) -> usize {
+    pub(crate) fn place(&mut self, b: Vec<u8>, al: usize) -> usize {
         self.cursor = align(self.cursor, al);
         let off = self.cursor;
         self.cursor += b.len();
@@ -237,7 +237,7 @@ impl Appendix {
         off
     }
 }
-fn compress_checked(data: &[u8], optimal: bool, label: &str) -> Result<Vec<u8>> {
+pub(crate) fn compress_checked(data: &[u8], optimal: bool, label: &str) -> Result<Vec<u8>> {
     let comp = if optimal {
         lzss::compress_optimal(data, 11, 4, 256)?
     } else {
@@ -249,6 +249,26 @@ fn compress_checked(data: &[u8], optimal: bool, label: &str) -> Result<Vec<u8>> 
         )));
     }
     Ok(comp)
+}
+/// Place a grown ARAM container using the same archive appendix as character cloning.
+pub(crate) fn place_blob(
+    dol: &mut Dol,
+    appendix: &mut Appendix,
+    old: Descriptor,
+    blob: Vec<u8>,
+) -> Result<usize> {
+    let size = blob.len();
+    let off = appendix.place(blob, 0x800);
+    dol.set_desc(
+        ADDR_MASTER,
+        515,
+        Descriptor([old.0[0], size as u32, off as u32, size as u32]),
+    )?;
+    Ok(off)
+}
+/// Copy an extracted disc with the cloning path's file traversal.
+pub(crate) fn copy_disc(src: &Path, dst: &Path) -> Result<()> {
+    copy_tree(src, dst, &mut 0, tree_size(src)?, &mut None)
 }
 fn load_menu(disc: &Disc, dol: &Dol, addr: u32) -> Result<(Vec<u8>, Descriptor)> {
     let d = dol.desc(addr, 0)?;
@@ -800,12 +820,7 @@ pub fn clone(
     if use_overlay {
         blob.resize(align(blob.len(), 0x20), 0);
         let size = blob.len();
-        let off = appendix.place(blob, 0x800);
-        dol.set_desc(
-            ADDR_MASTER,
-            515,
-            Descriptor([blob_desc.0[0], size as u32, off as u32, size as u32]),
-        )?;
+        let off = place_blob(&mut dol, &mut appendix, blob_desc, blob)?;
         let old_alloc = dol.blob_alloc_size()?;
         if old_alloc != blob_desc.0[3] {
             return Err(Error::new(format!(

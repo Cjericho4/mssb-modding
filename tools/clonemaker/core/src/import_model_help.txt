@@ -1,0 +1,17 @@
+usage: mssb-clone import-model --disc DISC --gltf FILE.gltf --character NAME
+                               [--out FOLDER|FILE.iso] [--lo auto|same|keep]
+
+Import a character body from an edited glTF on the exported game's skeleton.
+Textures, animations, gameplay, hands and gloves stay the character's.
+
+  --disc DISC         original extracted disc or ISO (also --game)
+  --gltf FILE.gltf    edited Separate or Embedded glTF from export-gltf
+  --character NAME   character name or id, e.g. mario or 0
+  --out PATH         new disc folder or ISO; omit to only report
+  --lo auto          rebuild lo when it fits the fixed fielder buffer (default)
+  --lo same          require the new mesh for lo too (also --lo new)
+  --lo keep          keep the retail lo body
+
+geo_N objects route to that descriptor; other triangles route by bone weights.
+Materials texture_NN use the body's existing texture archive. Face morphs survive
+only when their piece keeps the export's vertex and triangle order.

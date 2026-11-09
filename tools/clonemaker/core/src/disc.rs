@@ -255,22 +255,36 @@ pub fn write_iso(
     disc: &Disc,
     path: &Path,
     log: &mut dyn FnMut(&str),
+    progress: Option<&mut Progress<'_>>,
+) -> Result<()> {
+    write_iso_inner(disc, path, &disc.system("fst.bin")?, log, progress, None)
+}
+fn write_iso_inner(
+    disc: &Disc,
+    path: &Path,
+    fst: &[u8],
+    log: &mut dyn FnMut(&str),
     mut progress: Option<&mut Progress<'_>>,
+    base: Option<&Path>,
 ) -> Result<()> {
     let boot = disc.system("boot.bin")?;
-    let fst = disc.system("fst.bin")?;
-    let mut f = File::create(path)?;
+    let mut f = if let Some(base) = base {
+        fs::copy(base, path)?;
+        fs::OpenOptions::new().write(true).open(path)?
+    } else {
+        File::create(path)?
+    };
     for (off, bytes) in [
         (0, boot.clone()),
         (0x440, disc.system("bi2.bin")?),
         (0x2440, disc.system("apploader.img")?),
         (u32_at(&boot, 0x420)? as u64, disc.system("main.dol")?),
-        (u32_at(&boot, 0x424)? as u64, fst.clone()),
+        (u32_at(&boot, 0x424)? as u64, fst.to_vec()),
     ] {
         f.seek(SeekFrom::Start(off))?;
         f.write_all(&bytes)?;
     }
-    let entries = fst_paths(&fst)?;
+    let entries = fst_paths(fst)?;
     let total = entries.iter().map(|(e, _)| e.size as u64).sum();
     let mut done = 0;
     let mut end = 0;
@@ -300,8 +314,55 @@ pub fn write_iso(
         end = end.max(e.offset as u64 + size);
     }
     end = align(end as usize, 0x8000) as u64;
-    f.set_len(end)?;
+    if base.is_none() {
+        f.set_len(end)?;
+    }
     log(&format!("wrote {} ({end} bytes)", path.display()));
+    Ok(())
+}
+/// Write an import result, moving grown FST files and preserving ISO filler bytes.
+/// The original FST determines which files grew, as in `mssb_files.write_iso`.
+pub fn write_replacement_iso(
+    disc: &Disc,
+    path: &Path,
+    original_fst: &[u8],
+    base: Option<&Path>,
+    log: &mut dyn FnMut(&str),
+) -> Result<()> {
+    let mut fst = disc.system("fst.bin")?;
+    let old = fst_paths(original_fst)?;
+    let entries = fst_paths(&fst)?;
+    let last = entries
+        .iter()
+        .max_by_key(|(e, _)| e.offset)
+        .ok_or_else(|| Error::new("empty FST".into()))?
+        .1
+        .clone();
+    let mut tail = align(
+        entries
+            .iter()
+            .map(|(e, _)| e.offset as usize + e.size as usize)
+            .max()
+            .unwrap(),
+        0x8000,
+    );
+    for (e, name) in &entries {
+        let size = disc.file_size(name)? as usize;
+        let old_size = old
+            .iter()
+            .find(|(_, n)| n == name)
+            .map_or(e.size as usize, |(e, _)| e.size as usize);
+        if size > old_size && *name != last {
+            crate::binary::put_u32(&mut fst, e.index * 12 + 4, tail as u32)?;
+            log(&format!("  {name} grew: moved to ISO offset 0x{tail:X}"));
+            tail = align(tail + size, 0x8000);
+        }
+    }
+    write_iso_inner(disc, path, &fst, &mut |_| {}, None, base)?;
+    if base.is_none() {
+        let file = fs::OpenOptions::new().write(true).open(path)?;
+        file.set_len(file.metadata()?.len().max(0x57058000))?;
+    }
     Ok(())
 }
 /// Check retail sizes, descriptor tables and the original findCharacterID instructions.
@@ -404,6 +465,81 @@ const FINDCHAR_RETAIL: &[u8] = &[
 mod tests {
     use super::*;
     use crate::binary::put_u32;
+    #[test]
+    fn replacement_iso_moves_growth_and_preserves_filler() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("disc");
+        fs::create_dir_all(root.join("sys")).unwrap();
+        fs::create_dir(root.join("files")).unwrap();
+        let mut boot = vec![0; 0x440];
+        boot[..6].copy_from_slice(b"GYQE01");
+        for (p, v) in [
+            (0x1c, 0xc2339f3d),
+            (0x420, 0x3000),
+            (0x424, 0x4000),
+            (0x428, 41),
+        ] {
+            put_u32(&mut boot, p, v).unwrap();
+        }
+        let mut dol = vec![0; 0x104];
+        put_u32(&mut dol, 0, 0x100).unwrap();
+        put_u32(&mut dol, 0x90, 4).unwrap();
+        let mut fst = vec![0; 36];
+        for (p, v) in [
+            (0, 0x1000000),
+            (8, 3),
+            (12, 1),
+            (16, 0x8000),
+            (20, 3),
+            (24, 3),
+            (28, 0x10000),
+            (32, 4),
+        ] {
+            put_u32(&mut fst, p, v).unwrap();
+        }
+        fst.extend(b"\0x\0y\0");
+        for (name, bytes) in [
+            ("boot.bin", boot),
+            ("main.dol", dol),
+            ("fst.bin", fst.clone()),
+            ("bi2.bin", vec![0; 0x2000]),
+            ("apploader.img", vec![0; 0x20]),
+        ] {
+            fs::write(root.join("sys").join(name), bytes).unwrap();
+        }
+        fs::write(root.join("files/x"), b"old").unwrap();
+        fs::write(root.join("files/y"), b"tail").unwrap();
+        let disc = Disc {
+            root: root.clone(),
+            iso_files: None,
+            system: vec![],
+        };
+        let base = temp.path().join("base.iso");
+        write_iso(&disc, &base, &mut |_| {}, None).unwrap();
+        let mut f = fs::OpenOptions::new().write(true).open(&base).unwrap();
+        f.seek(SeekFrom::Start(0x6000)).unwrap();
+        f.write_all(&[0xab; 32]).unwrap();
+        drop(f);
+        let grown = vec![0x42; 0x9000];
+        fs::write(root.join("files/x"), &grown).unwrap();
+        let mut changed = fst.clone();
+        put_u32(&mut changed, 20, grown.len() as u32).unwrap();
+        fs::write(root.join("sys/fst.bin"), changed).unwrap();
+        let out = temp.path().join("out.iso");
+        write_replacement_iso(&disc, &out, &fst, Some(&base), &mut |_| {}).unwrap();
+        let image = Disc::iso(&out).unwrap();
+        assert_eq!(image.read("x", 0, grown.len()).unwrap(), grown);
+        assert_eq!(image.read("y", 0, 4).unwrap(), b"tail");
+        let result = image.system("fst.bin").unwrap();
+        assert_eq!(u32_at(&result, 16).unwrap(), 0x18000);
+        assert_eq!(u32_at(&result, 28).unwrap(), 0x10000);
+        let mut f = File::open(out).unwrap();
+        f.seek(SeekFrom::Start(0x6000)).unwrap();
+        let mut filler = [0; 32];
+        f.read_exact(&mut filler).unwrap();
+        assert_eq!(filler, [0xab; 32]);
+        assert_eq!(fs::read(root.join("files/y")).unwrap(), b"tail");
+    }
     #[test]
     fn iso_progress_cancel_and_roundtrip() {
         let temp = tempfile::tempdir().unwrap();
