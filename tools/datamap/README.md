@@ -289,7 +289,13 @@ separate files and are ignored. Materials must stay `texture_NN` (UVs map onto t
 existing textures; new textures: Clone Maker). The importer lays out the skin itself: one SK1
 list per bone, one SK2 list per bone pair (weights out of 256), accumulators for a third bone
 and for groups of one or two vertices, every list on its own 32-byte cache line, as retail.
-Display lists are plain triangle lists, so a body is about 10 % larger than retail.
+Display lists take retail's shape (loose triangles, quads, then triangle strips and fans,
+each list opening with the template's register writes for its texture): triangles are joined
+in the order they come, so an unedited export gets retail's display lists back (up to vertex
+numbering) and is no larger than retail; what that leaves loose is stripped greedily. Skin
+weights and normals of an unedited export come back as retail's bytes (weights that are whole
+bytes out of 256, 255 or 257, the totals retail uses; a normal pointing exactly along one of
+the template body's normals takes that raw value, others are truncated as the converter did).
 
 The face shapes (the body's morph block) survive only while the head keeps the export's
 vertex order (moving or scaling vertices keeps it; Blender 5.0 kept it for Mario's head); any change of the
@@ -303,8 +309,8 @@ bones share (Luigi, Toadette and Toadsworth use id 65535 more than once). A low-
 (the fixed fielder buffers) is not written: the retail one stays and the report says so. A body
 bigger than the largest retail one (153,396 bytes hi, 81,536 lo) works in practice batting and
 pitching, but every body buffer grows with it; the report warns. Checked in headless Dolphin
-(practice batting and pitching): an unchanged export renders like retail (a few edge pixels
-differ: triangle lists instead of strips, and weights re-rounded), a 1.5x head, a decimated
+(practice batting and pitching): an unchanged export of Mario renders exactly like retail (0
+differing frames in the stance and swing windows), a 1.5x head, a decimated
 body with a subdivided head, and a blocky test figure (`make_test_figure.py`) all boot, load
 and animate. The glTF and the disc hold your game's data: don't share them.
 
