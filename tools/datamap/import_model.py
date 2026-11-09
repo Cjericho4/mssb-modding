@@ -22,8 +22,15 @@ What is written:
   * skin vertices are laid out by the importer: one SK1 list per bone, one SK2 list per bone
     pair (byte weights out of 256), accumulator lists for three or more bones; every list starts
     on its own 32-byte cache line and fits the runtime's locked-cache scratch.
-  * display lists are GX_TRIANGLES, one display state group per texture (material
-    `texture_NN` = texture NN of the body's archive; UVs map onto the existing textures).
+  * display lists in retail's shape: loose triangles (GX_TRIANGLES), quads, then triangle
+    strips and fans, one display state group per texture and glTF primitive (material
+    `texture_NN` = texture NN of the body's archive; UVs map onto the existing textures), each
+    opening with the template's register writes for that texture (cull mode, blending, z
+    mode). The triangles are joined in the order they come, so an unedited export gets
+    retail's display lists back (up to vertex numbering); what that leaves loose is stripped
+    greedily. Weights that are whole bytes out of a retail total keep those bytes, and a
+    normal pointing exactly along a template normal takes its raw value (others are
+    truncated, as the retail converter did): an unedited export gets retail's values back.
   * the body's morph block (face shapes) is kept only when the piece it deforms keeps the exact
     vertex order of the export (an unedited or position-only edit made outside Blender); the
     shapes then move with their vertices. Otherwise it is dropped (the face no longer changes
@@ -57,6 +64,10 @@ SK1_MAX = 680                    # A(offset + 12n) <= 0x2000 for any offset < 32
 SK2_MAX = 338                    # A(offset + 12n) <= 0x1000
 ACC_MAX = 341                    # A(12n) <= 0x1000, A(2n) <= 0x800
 WEIGHT_ONE = 256                 # skin byte weights are out of 256 (retail pairs sum to 256)
+RETAIL_WEIGHT_TOTALS = (256, 255, 257)   # per-vertex byte sums in retail skins
+WEIGHT_EXACT = 1e-3              # a weight * total this close to a whole byte is that byte
+NORMAL_KEY = 1 << 16             # direction grid matching a normal to a template normal
+NORMAL_MARGIN = 1e-3             # raw steps added before truncating a normal
 NORMAL_WELD = 1 / 64             # normals closer than this per component are one vertex
 MIN_LIST = 3                     # retail: a bone (pair) group of 1-2 vertices goes to the
                                  # accumulators (the SK1/SK2 kernels need >= 2)
@@ -258,7 +269,8 @@ def rigid_places(body, skeleton_bones):
 
 def route_meshes(meshes, hi_model, places):
     """Neutral mesh: {"skin": [tri], "rigid": {bone_id: [tri]}, "exact": {descriptor: prims}}.
-    A tri is (texture, [corner] * 3) in GX (clockwise) order; skin corners in actor space
+    A tri is (texture, [corner] * 3, draw) in GX (clockwise) order, draw naming the glTF
+    primitive it came from; skin corners in actor space
     (pos, nrm, uv, influences by bone_id), rigid corners in the bone's space."""
     layout = hi_model["layout"]
     skin_id = layout["skin_file_id"]
@@ -278,7 +290,7 @@ def route_meshes(meshes, hi_model, places):
         nrm = c["nrm"] and eg.transform_normal(inv, c["nrm"])
         return {"pos": eg.transform_point(inv, c["pos"]), "nrm": nrm, "uv": c["uv"]}
 
-    for mesh in meshes:
+    for mesh_index, mesh in enumerate(meshes):
         m = MESH_NAME.match(mesh["name"])
         target = int(m.group(1)) if m else None
         if target is not None and target != skin_id and target not in owner:
@@ -286,8 +298,9 @@ def route_meshes(meshes, hi_model, places):
                              (mesh["name"], target))
         if target is not None and target != skin_id:
             out["exact"][target] = mesh["primitives"]
-        for prim in mesh["primitives"]:
+        for prim_index, prim in enumerate(mesh["primitives"]):
             corners = prim["corners"]
+            draw = (mesh_index, prim_index)
             for tri in prim["triangles"]:
                 cs = [corners[i] for i in tri]
                 bone_id = None
@@ -301,11 +314,11 @@ def route_meshes(meshes, hi_model, places):
                         bone_id = next(iter(ones))
                 if bone_id is None:
                     a, b, c = (skin_corner(x) for x in cs)
-                    out["skin"].append((prim["texture"], [a, c, b]))
+                    out["skin"].append((prim["texture"], [a, c, b], draw))
                 else:
                     a, b, c = (rigid_corner(x, bone_id) for x in cs)
                     order = [a, b, c] if places[bone_id][1] else [a, c, b]
-                    out["rigid"].setdefault(bone_id, []).append((prim["texture"], order))
+                    out["rigid"].setdefault(bone_id, []).append((prim["texture"], order, draw))
     return out
 
 
@@ -329,10 +342,38 @@ def runtime_rank(layout):
     return {bones[i]["bone_id"]: rank for rank, i in enumerate(order)}
 
 
+def normal_key(unit):
+    return tuple(int(round(x * NORMAL_KEY)) for x in unit)
+
+
+def known_normals(raws):
+    """{direction: raw normal} of a template's normals. export_gltf writes each normal
+    normalized, which loses the raw value's length (retail normals are 0.998-1.0 long); a corner
+    normal pointing exactly along a template normal gets that raw value back."""
+    out = {}
+    for n in raws:
+        length = math.sqrt(sum(x * x for x in n))
+        if length:
+            out.setdefault(normal_key([x / length for x in n]), tuple(n))
+    return out
+
+
+def quantize_normal(unit, shift, known):
+    """Raw normal for a unit normal: the template's own value when one points the same way,
+    else quantize's truncation."""
+    raw = known.get(normal_key(unit))
+    return raw if raw is not None else tuple(quantize(unit, shift, "normal"))
+
+
 def quantize(values, shift, what):
     out = []
     for x in values:
         q = int(round(x * (1 << shift)))
+        if what.endswith("normal"):
+            # the retail converter truncated unit normals toward zero (94% of retail normals
+            # come back from their normalized floats this way, 34% by rounding); the margin
+            # absorbs float error on values that were whole
+            q = int(x * (1 << shift) + math.copysign(NORMAL_MARGIN, x))
         if not -32768 <= q <= 32767:
             raise ModelError("%s value %.4g is out of the s16 range at 2^-%d" % (what, x, shift))
         out.append(q)
@@ -378,6 +419,9 @@ def build_states(template_states, draws):
     else:
         later = [dict(s) for s in first if s["id"] == 1] + \
             [{"id": 3, "pad8": 0, "pad16": 0, "setting": 1, "commands": []}]
+    preludes = {}      # texture -> the BP writes (cull mode, blend, z mode) its retail list opens with
+    for group in groups:
+        preludes.setdefault(first_texture(group), list_prelude(group[-1]))
     states = []
     for k, (texture, commands) in enumerate(draws):
         pattern = first if k == 0 else later
@@ -386,8 +430,20 @@ def build_states(template_states, draws):
             if is_texture_state(s) and texture is not None:
                 s["setting"] = (s["setting"] & ~0x1FFF) | texture
             states.append(s)
-        states[-1]["commands"] = commands
+        prelude = preludes.get(first_texture(states[-len(pattern):]), list_prelude(pattern[-1]))
+        states[-1]["commands"] = [dict(c) for c in prelude] + commands
     return states
+
+
+def list_prelude(state):
+    """The register writes (BP/CP commands) before a template display list's first primitive."""
+    out = []
+    for command in state.get("commands", []):
+        if "op" in command:
+            break
+        if "nop" not in command:
+            out.append(command)
+    return out
 
 
 def first_texture(states):
@@ -411,26 +467,196 @@ def set_vcd_width(vcd, field, count):
 
 
 def display_commands(tris, vcd, index_of):
-    """GX_TRIANGLES commands for tris (already in GX order); index_of(corner, field) gives the
-    corner's index for a vertex-descriptor field (1 POS, 2 NRM, 5.. TEX0..)."""
+    """GX commands for tris (already in GX order); index_of(corner, field) gives the corner's
+    index for a vertex-descriptor field (1 POS, 2 NRM, 5.. TEX0..). Corners with the same
+    indices are one GX vertex record; the records are joined by gx_primitives."""
     present = [k for k, f in enumerate(vcd_fields(vcd)) if f]
-    vertices = [[index_of(c, k) for k in present] for tri in tris for c in tri]
-    commands = []
-    step = 65535 - 65535 % 3
-    for i in range(0, len(vertices), step):
-        commands.append({"op": 0x90, "vertices": vertices[i:i + step]})
-    return commands
+    records = [tuple(tuple(index_of(c, k) for k in present) for c in tri) for tri in tris]
+    return [{"op": op, "vertices": [list(r) for r in vertices]}
+            for op, vertices in gx_primitives(records)]
+
+
+GX_QUADS, GX_TRIANGLES, GX_TRIANGLESTRIP, GX_TRIANGLEFAN = 0x80, 0x90, 0x98, 0xA0
+GX_MAX_VERTICES = 65535          # a primitive's vertex count is a u16
+FAN_MAX = 6                      # retail fans have 5 or 6 vertices (3 or 4 triangles)
+IN_ORDER_MAX = 128               # longest strip in_order_commands looks for (retail: 42)
+PHASES = (GX_TRIANGLES, GX_QUADS, GX_TRIANGLESTRIP, GX_TRIANGLEFAN)   # retail command order
+
+
+def turn_from(tri, a, b):
+    """The third corner of tri if tri is (a, b, x) up to rotation (same winding), else None."""
+    for k in range(3):
+        if tri[k] == a and tri[(k + 1) % 3] == b:
+            return tri[(k + 2) % 3]
+    return None
+
+
+def next_edge(verts, fan):
+    """The edge (in winding order) the next triangle of a GX strip or fan shares. Strip
+    triangle n (third vertex v[n]) is (v[n-2], v[n-1], v[n]) for even n and (v[n-1], v[n-2],
+    v[n]) for odd n; fan triangle n is (v[0], v[n-1], v[n])."""
+    if fan:
+        return verts[0], verts[-1]
+    if len(verts) % 2:
+        return verts[-1], verts[-2]
+    return verts[-2], verts[-1]
+
+
+def run_at(tris, i, fan):
+    """The vertices of the longest GX strip (at most IN_ORDER_MAX vertices) or fan (FAN_MAX)
+    whose triangles are tris[i], tris[i + 1], ... in that order, starting with tris[i]'s
+    corners as given; a triangle matches in any rotation of its corners."""
+    cap = FAN_MAX if fan else IN_ORDER_MAX
+    verts = list(tris[i])
+    j = i + 1
+    while j < len(tris) and len(verts) < cap:
+        edge = next_edge(verts, fan)
+        x = turn_from(tris[j], edge[0], edge[1])
+        if x is None or x in edge:
+            break
+        verts.append(x)
+        j += 1
+    return verts
+
+
+def quad_at(tris, i):
+    """GX quad (a, b, c, d), drawn as (a, b, c), (a, c, d), of tris[i] and tris[i + 1] when they
+    share an edge with the same winding (tris[i]'s corners as given first), else None."""
+    if i + 1 >= len(tris):
+        return None
+    t = tris[i]
+    for a, b, c in (t, (t[1], t[2], t[0]), (t[2], t[0], t[1])):
+        d = turn_from(tris[i + 1], a, c)
+        if d is not None and d not in (a, c):
+            return [a, b, c, d]
+    return None
+
+
+def in_order_commands(tris):
+    """[(op, vertices)] splitting tris, in their order, into commands whose ops follow the
+    retail order (PHASES: loose triangles, quads, strips of 3+ triangles, fans of 3-4), with
+    the fewest vertices, then the fewest strips and fans, longer runs first on a tie. On a
+    retail draw flattened by export_gltf.gx_triangles this gives back retail's commands (1600
+    of the 1631 retail body draws exactly, the rest split differently at run boundaries, never
+    larger)."""
+    n = len(tris)
+    # best[i][p]: ((vertices, runs), (phase, triangle count, vertices)) for tris[i:] using only
+    # commands of phase >= p
+    best = [[((0, 0), None)] * 4 for _ in range(n + 1)]
+    for i in range(n - 1, -1, -1):
+        options = [(0, 1, list(tris[i]))]
+        if len(set(tris[i])) == 3:
+            strip, fan = run_at(tris, i, False), run_at(tris, i, True)
+            quad = quad_at(tris, i)
+            if quad:
+                options.append((1, 2, quad))
+            options += [(2, length - 2, strip[:length]) for length in range(len(strip), 4, -1)]
+            options += [(3, length - 2, fan[:length]) for length in range(len(fan), 4, -1)]
+        for p in range(3, -1, -1):
+            choice = None
+            for phase, count, verts in options:
+                if phase < p:
+                    continue
+                rest = best[i + count][phase][0]
+                cost = (len(verts) + rest[0], (phase >= 2) + rest[1])
+                if choice is None or cost < choice[0]:
+                    choice = (cost, (phase, count, verts))
+            best[i][p] = choice if choice is not None else ((float("inf"), 0), None)
+    out, i, p = [], 0, 0
+    while i < n:
+        phase, count, verts = best[i][p][1]
+        out.append((PHASES[phase], verts))
+        i, p = i + count, phase
+    return out
+
+
+def greedy_commands(tris):
+    """[(op, vertices)] from a greedy stripifier: from the first triangle not yet drawn (in
+    order), the longest strip or fan (FAN_MAX) of three or more triangles through undrawn
+    triangles that share an edge with the same winding, trying the triangle's three rotations;
+    a triangle no such run takes stays loose."""
+    used = [False] * len(tris)
+    by_edge = {}                     # directed edge -> triangles holding it, in order
+    for k, t in enumerate(tris):
+        if len(set(t)) == 3:
+            for e in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
+                by_edge.setdefault(e, []).append(k)
+
+    def grow(start, fan):
+        verts, taken = list(start), {}
+        cap = FAN_MAX if fan else GX_MAX_VERTICES
+        while len(verts) < cap:
+            edge = next_edge(verts, fan)
+            k = next((k for k in by_edge.get(edge, ()) if not used[k] and k not in taken), None)
+            if k is None:
+                break
+            verts.append(turn_from(tris[k], edge[0], edge[1]))
+            taken[k] = True
+        return verts, taken
+
+    out = []
+    for i, t in enumerate(tris):
+        if used[i]:
+            continue
+        used[i] = True
+        best = ([], [], False)
+        if len(set(t)) == 3:
+            for start in (t, (t[1], t[2], t[0]), (t[2], t[0], t[1])):
+                for fan in (False, True):
+                    verts, taken = grow(start, fan)
+                    if len(verts) > len(best[0]):
+                        best = (verts, taken, fan)
+        verts, taken, fan = best
+        if len(verts) >= 5:
+            for k in taken:
+                used[k] = True
+            out.append((GX_TRIANGLEFAN if fan else GX_TRIANGLESTRIP, verts))
+        else:
+            out.append((GX_TRIANGLES, list(t)))
+    return out
+
+
+def chunks(items, step):
+    return [items[k:k + step] for k in range(0, len(items), step)]
+
+
+def gx_primitives(tris):
+    """[(op, vertices)] drawing tris [(r0, r1, r2)] (GX clockwise order; r = a vertex record,
+    any comparable hashable value) in the retail converter's shape: one GX_TRIANGLES command
+    with the loose triangles, one GX_QUADS command with the quads, then the strips and fans.
+    in_order_commands splits the triangles as they come (an unedited export, whose triangle
+    order is retail's commands flattened by export_gltf.gx_triangles, gets retail's commands
+    back); greedy_commands then strips what it left loose (on retail draws it finds nothing:
+    retail's loose triangles share no strip). Every triangle keeps its winding (a strip or fan
+    may start it on another corner); no degenerate triangles are added."""
+    ordered = in_order_commands(tris)
+    loose = [tuple(v[k:k + 3]) for op, v in ordered if op == GX_TRIANGLES
+             for k in range(0, len(v), 3)]
+    return merged(greedy_commands(loose) + [c for c in ordered if c[0] != GX_TRIANGLES])
+
+
+def merged(commands):
+    """commands with every loose triangle in one GX_TRIANGLES command and every quad in one
+    GX_QUADS command (split at GX_MAX_VERTICES), first, then the strips and fans in order."""
+    loose = [r for op, v in commands if op == GX_TRIANGLES for r in v]
+    quads = [r for op, v in commands if op == GX_QUADS for r in v]
+    out = [(GX_TRIANGLES, part) for part in chunks(loose, GX_MAX_VERTICES - GX_MAX_VERTICES % 3)]
+    out += [(GX_QUADS, part) for part in chunks(quads, GX_MAX_VERTICES - GX_MAX_VERTICES % 4)]
+    return out + [(op, v) for op, v in commands if op not in (GX_TRIANGLES, GX_QUADS)]
 
 
 def group_by_texture(tris, default):
+    """[(texture, [corners])]: one draw per texture and source draw (the glTF primitive a
+    triangle came from: the exporter writes one per retail display list), in first-seen order."""
     order, by = [], {}
-    for texture, corners in tris:
+    for texture, corners, *draw in tris:
         texture = default if texture is None else texture
-        if texture not in by:
-            by[texture] = []
-            order.append(texture)
-        by[texture].append(corners)
-    return [(t, by[t]) for t in order]
+        key = (texture, tuple(draw))
+        if key not in by:
+            by[key] = []
+            order.append(key)
+        by[key].append(corners)
+    return [(key[0], by[key]) for key in order]
 
 
 def other_index(field, template):
@@ -475,10 +701,11 @@ def build_rigid(template, tris, default_texture):
     if fields[2] and (not nrm or "values" not in nrm):
         raise ModelError("the template draws normals it has no array for")
     has_uv = bool(fields[5])
-    pshift = fitting_shift([c["pos"] for _, cs in tris for c in cs], pos_q & 15)
+    pshift = fitting_shift([c["pos"] for _, cs, *_ in tris for c in cs], pos_q & 15)
     if has_uv:
-        tex_channel, ushift = uv_array(template, [c["uv"] for _, cs in tris for c in cs])
+        tex_channel, ushift = uv_array(template, [c["uv"] for _, cs, *_ in tris for c in cs])
     nshift = nrm["quant"] & 15 if nrm else 0
+    known = known_normals(nrm["values"]) if nrm else {}
     positions, normals, uvs = {}, {}, {}
 
     def index(table, key):
@@ -487,17 +714,17 @@ def build_rigid(template, tris, default_texture):
         return table[key]
 
     keyed = []
-    for texture, cs in tris:
+    for texture, cs, *draw in tris:
         out = []
         for c in cs:
             corner = {1: index(positions, tuple(quantize(c["pos"], pshift, "position")))}
             if nrm:
-                corner[2] = index(normals, tuple(quantize(c["nrm"] or [0.0, 0.0, 1.0], nshift,
-                                                          "normal")))
+                corner[2] = index(normals, quantize_normal(c["nrm"] or [0.0, 0.0, 1.0], nshift,
+                                                           known))
             if has_uv:
                 corner[5] = index(uvs, tuple(quantize([c["uv"][0], c["uv"][1]], ushift, "UV")))
             out.append(corner)
-        keyed.append((texture, out))
+        keyed.append((texture, out, *draw))
     by_value = lambda table: [list(k) for k, _ in sorted(table.items(), key=lambda kv: kv[1])]
     desc["positions"] = dict(template["positions"], quant=(pos_q & 0xF0) | pshift,
                              values=by_value(positions))
@@ -533,7 +760,15 @@ def with_vcd(states, vcd):
 
 
 def weight_bytes(influences):
-    """[(rank, byte weight)] summing to 256, influences below half a step dropped."""
+    """[(bone, byte weight)] summing to 256, influences below half a step dropped. Weights that
+    are already whole bytes out of a retail total (256, or 255 / 257: retail rounding left
+    some vertices there and export_gltf divides by the total) keep those bytes, so an
+    unedited export gets retail's weights back."""
+    for total in RETAIL_WEIGHT_TOTALS:
+        raw = [w * total for _, w in influences]
+        if all(abs(x - round(x)) < WEIGHT_EXACT and round(x) >= 1 for x in raw) and \
+                sum(round(x) for x in raw) == total:
+            return [(b, int(round(x))) for (b, _), x in zip(influences, raw)]
     infl = [(b, w) for b, w in influences if w * WEIGHT_ONE >= 0.5]
     total = sum(w for _, w in infl)
     infl = [(b, w / total) for b, w in infl]
@@ -570,15 +805,16 @@ def build_skin(template, skin_template, tris, rank, default_texture):
     if template["positions"]["comps"] != 6 or template["positions"]["quant"] & 15 != shift:
         raise ModelError("unexpected skin descriptor layout in the template")
     nrm_shift = template["normals"]["quant"] & 15
+    known = known_normals([v[3:] for v in template["positions"]["values"]])
     has_uv = bool(vcd_fields(template_vcd(template))[5])
     if has_uv:
-        tex_channel, ushift = uv_array(template, [c["uv"] for _, cs in tris for c in cs])
+        tex_channel, ushift = uv_array(template, [c["uv"] for _, cs, *_ in tris for c in cs])
     vertices = {}  # (position + normal raw values, ((rank, byte weight), ...)) -> first seen
     welds = {}
     weld = (1 << nrm_shift) * NORMAL_WELD
     uvs = {}
     keyed = []
-    for texture, cs in tris:
+    for texture, cs, *draw in tris:
         out = []
         for c in cs:
             weights = tuple(sorted((rank[b], w) for b, w in weight_bytes(
@@ -587,7 +823,7 @@ def build_skin(template, skin_template, tris, rank, default_texture):
                 if b not in rank:
                     raise ModelError("a vertex is weighted to bone %d, which the body lacks" % b)
             pos = tuple(quantize(c["pos"], shift, "skin position"))
-            nrm = tuple(quantize(c["nrm"] or [0.0, 0.0, 1.0], nrm_shift, "skin normal"))
+            nrm = quantize_normal(c["nrm"] or [0.0, 0.0, 1.0], nrm_shift, known)
             # weld corners of one vertex whose normals differ only by an exporter's rounding
             # (Blender writes slightly different normals per corner)
             key = None
@@ -602,7 +838,7 @@ def build_skin(template, skin_template, tris, rank, default_texture):
             u = tuple(quantize([c["uv"][0], c["uv"][1]], ushift, "UV")) if has_uv else ()
             uvs.setdefault(u, len(uvs))
             out.append((key, uvs[u]))
-        keyed.append((texture, out))
+        keyed.append((texture, out, *draw))
     # classes
     sk1, sk2, acc_only = {}, {}, []
     for key in vertices:
@@ -767,9 +1003,10 @@ def build_exact_rigid(template, mapped):
     if template["normals"] and "values" in template["normals"]:
         nshift = template["normals"]["quant"] & 15
         normals = [list(v) for v in template["normals"]["values"]]
+        known = known_normals(normals)
         for i, n in mapped["normals"].items():
             length = math.sqrt(sum(x * x for x in n)) or 1.0
-            normals[i] = quantize([x / length for x in n], nshift, "normal")
+            normals[i] = list(quantize_normal([x / length for x in n], nshift, known))
         desc["normals"] = dict(template["normals"], values=normals)
     if template["texcoords"]:
         channel = template["texcoords"][0]

@@ -26,11 +26,18 @@ HAVE_REAL = Path(REAL).exists()
 
 class SkinRuleTests(unittest.TestCase):
     def test_weights_sum_to_256(self):
-        for infl in ([(1, 0.5), (2, 0.5)], [(1, 1 / 3), (2, 1 / 3), (3, 1 / 3)],
+        for infl in ([(1, 0.5), (2, 0.5)], [(1, 0.2), (2, 0.3), (3, 0.5)],
                      [(1, 0.999), (2, 0.001)], [(4, 1.0)]):
             pairs = im.weight_bytes(infl)
             self.assertEqual(sum(w for _, w in pairs), 256, infl)
         self.assertEqual(im.weight_bytes([(1, 0.999), (2, 0.001)]), [(1, 256)])
+
+    def test_retail_weight_totals_survive(self):
+        # export_gltf writes byte / total; retail totals of 255 and 257 come back as they were
+        self.assertEqual(im.weight_bytes([(1, 128 / 257), (2, 129 / 257)]), [(1, 128), (2, 129)])
+        self.assertEqual(im.weight_bytes([(1, 1 / 3), (2, 1 / 3), (3, 1 / 3)]),
+                         [(1, 85), (2, 85), (3, 85)])
+        self.assertEqual(im.weight_bytes([(1, 0.3), (2, 0.7)]), [(1, 77), (2, 179)])
 
     def test_split_even(self):
         self.assertEqual([len(c) for c in im.split_even(list(range(681)), 680, 3)], [341, 340])
@@ -67,6 +74,59 @@ class SkinRuleTests(unittest.TestCase):
         lonely = [a for a in skin["acc"] if a["bone"] == 2]
         self.assertEqual([w for a in lonely for w in a["weights"]].count(255), 2)  # 255 + 1
         gpc.skin_cache_ranges(skin, gpc.pack_values(desc["positions"]["values"], 0x3B))
+
+
+def canonical(tri):
+    """A triangle's corners rotated to start at the smallest (winding kept)."""
+    k = tri.index(min(tri))
+    return tuple(tri[k:] + tri[:k])
+
+
+def flatten(commands):
+    """GX-order triangles of [(op, vertices)] (export_gltf.gx_triangles swaps to glTF order)."""
+    return [(t[0], t[2], t[1]) for op, vs in commands for t in eg.gx_triangles(op, list(vs))]
+
+
+class PrimitiveTests(unittest.TestCase):
+    def test_retail_shape_comes_back(self):
+        commands = [(0x90, [1, 2, 3, 4, 5, 6]), (0x80, [7, 8, 9, 10, 11, 12, 13, 14]),
+                    (0x98, [20, 21, 22, 23, 24, 25, 26]), (0x98, [30, 31, 32, 33, 34]),
+                    (0xA0, [40, 41, 42, 43, 44, 45]), (0xA0, [50, 51, 52, 53, 54])]
+        self.assertEqual(im.gx_primitives(flatten(commands)), commands)
+
+    def test_grid_is_stripped_with_its_winding(self):
+        n = 6
+        v = lambda x, y: y * (n + 1) + x
+        tris = []
+        for y in range(n):
+            for x in range(n):
+                tris += [(v(x, y), v(x + 1, y), v(x, y + 1)),
+                         (v(x + 1, y), v(x + 1, y + 1), v(x, y + 1))]
+        tris = tris[::3] + tris[1::3] + tris[2::3]            # scrambled order
+        commands = im.gx_primitives(tris)
+        self.assertEqual(sorted(canonical(list(t)) for t in flatten(commands)),
+                         sorted(canonical(list(t)) for t in tris))
+        self.assertLess(sum(len(vs) for _, vs in commands), 3 * len(tris) * 2 // 3)
+        ops = [op for op, _ in commands]
+        self.assertLessEqual(ops.count(0x90), 1)
+        self.assertLessEqual(ops.count(0x80), 1)
+        self.assertTrue(all(len(vs) <= im.FAN_MAX for op, vs in commands if op == 0xA0))
+
+    def test_degenerate_triangles_stay_loose(self):
+        tris = [(1, 1, 2), (1, 2, 3), (3, 2, 4), (3, 4, 5)]
+        commands = im.gx_primitives(tris)
+        self.assertEqual(commands[0], (0x90, [1, 1, 2]))
+        self.assertEqual(sorted(canonical(list(t)) for t in flatten(commands)),
+                         sorted(canonical(list(t)) for t in tris))
+
+    def test_long_strip_splits_at_the_u16_count(self):
+        tris = [(k, k + 1, k + 2) if k % 2 == 0 else (k + 1, k, k + 2) for k in range(70000)]
+        tris = tris[::2] + tris[1::2]       # no two in a row share an edge: the greedy pass
+        commands = im.gx_primitives(tris)
+        self.assertEqual([op for op, _ in commands].count(0x98), 2)
+        self.assertTrue(all(len(vs) <= im.GX_MAX_VERTICES for _, vs in commands))
+        self.assertEqual(sorted(canonical(list(t)) for t in flatten(commands)),
+                         sorted(canonical(list(t)) for t in tris))
 
 
 def run_export(out, character="mario"):
@@ -128,6 +188,33 @@ def semantic(data):
                     k = cs.index(min(cs))
                     tris[(tex, tuple(cs[k:] + cs[:k]))] += 1
         out[role] = tris
+    return out
+
+
+def resolved_draws(data):
+    """[[(setting, [register write or (op, [(raw position, raw TEX0)])])] per descriptor]: each
+    display list with its vertex indices resolved to values (normals left out)."""
+    out = []
+    for desc in gpc.decode(data)["geo"]["descriptors"]:
+        P = desc["positions"]["values"]
+        U = desc["texcoords"][0]["values"] if desc["texcoords"] else []
+        vcd, draws = None, []
+        for st in desc["states"]:
+            if st["id"] == 2:
+                vcd = st["setting"]
+            if "commands" not in st:
+                continue
+            present = [k for k, f in enumerate(im.vcd_fields(vcd)) if f]
+            cmds = []
+            for cmd in st["commands"]:
+                if "op" not in cmd:
+                    cmds.append(cmd)
+                    continue
+                recs = [dict(zip(present, v)) for v in cmd["vertices"]]
+                cmds.append((cmd["op"], [(tuple(P[r[1]][:3]), tuple(U[r[5]]) if 5 in r else ())
+                                         for r in recs]))
+            draws.append((st["setting"], cmds))
+        out.append(draws)
     return out
 
 
@@ -199,13 +286,27 @@ class DiscTests(unittest.TestCase):
     def test_unchanged_export_matches_retail(self):
         files, report = self.plan()
         self.assertEqual(files["subfile.0"], files["master.0"])
-        compare(self, semantic(self.retail), semantic(files["subfile.0"]))
+        compare(self, semantic(self.retail), semantic(files["subfile.0"]), normal_tol=0,
+                weight_tol=0)
+        # same display lists (register writes, primitives, corner order) up to vertex numbering
+        self.assertEqual(resolved_draws(self.retail), resolved_draws(files["subfile.0"]))
+        self.assertLessEqual(len(files["subfile.0"]), len(self.retail))
         new = gpc.decode(files["subfile.0"])
         self.assertIsNotNone(new["morph"])                 # head order kept: face shapes stay
         self.assertEqual(new["morph"], gpc.decode(self.retail)["morph"])
+        self.assertEqual(new["geo"]["descriptors"][1], gpc.decode(self.retail)["geo"]["descriptors"][1])
         self.assertEqual(new["textures"], gpc.decode(self.retail)["textures"])
         self.assertEqual(report["workspace"]["hi"], 0x5260)
         self.assertNotIn("subfile.1", files)  # Mario's whole mesh is too big for the lo slot
+
+    def test_retail_draws_come_back_from_their_triangles(self):
+        m = gpc.decode(self.retail)
+        for desc in m["geo"]["descriptors"]:
+            for st in desc["states"]:
+                prims = [(c["op"], [tuple(v) for v in c["vertices"]])
+                         for c in st.get("commands", []) if "op" in c]
+                if prims:
+                    self.assertEqual(im.gx_primitives(flatten(prims)), prims)
 
     def test_retail_workspace(self):
         self.assertEqual(im.workspace_bytes(gpc.decode(self.retail)), 0x5260)
