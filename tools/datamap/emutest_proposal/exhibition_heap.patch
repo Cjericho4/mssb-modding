@@ -1,0 +1,610 @@
+diff --git a/tools/emutest/addr.py b/tools/emutest/addr.py
+index 57f6cc5..9f66683 100644
+--- a/tools/emutest/addr.py
++++ b/tools/emutest/addr.py
+@@ -30,6 +30,20 @@ SYMBOLS = {
+     "OSPanic": (0x8006F860, 0x12C),
+     "__OSUnhandledException": (0x8006FBA4, 0x2E8),
+     "PADRead": (0x8007E188, 0x300),
++    # the game's two-ended bump arena (model pools come from it; no exhaustion check)
++    "lbl_803C7898": (0x803C7898, 0xC),         # arena {gap, low cursor, high cursor}
++    "_OSAllocFromHeap": (0x800ACFD0, 0x4C),    # low-end alloc (align r3, size r4); blr at +0x48
++    "fn_800ACF34": (0x800ACF34, 0x44),         # high-end alloc (align r3, size r4); blr at +0x40
++    "fn_800ACF78": (0x800ACF78, 0x38),         # resize the last low block (r3 block, r4 size)
++    "fn_800ACFB0": (0x800ACFB0, 0x20),         # free the last low block (low = its start)
++    "fn_800AD054": (0x800AD054, 0x1C),         # set the arena (r3 low, r4 high)
++    "fn_80018024": (0x80018024, 0x24C),        # four-body model pool (4B / mode 6: 4(B+A))
++    "fn_80018270": (0x80018270, 0x650),        # exhibition model pool (5H+10L)
++    "fn_8001A3FC": (0x8001A3FC, 0x2B4),        # model setup from the active roster
++    "fn_8001D2D4": (0x8001D2D4, 0x8A0),        # per-frame actor update (gameplay)
++    "__OSArenaLo": (0x803CB910, 0x4),
++    "__OSArenaHi": (0x803CBD90, 0x4),
++    "lbl_80366158": (0x80366158, 0x30),        # saved scene arena bounds (+0 low, +4 high)
+ }
+ 
+ # Struct offsets the oracles read (EMUTEST_DESIGN.md §3.2; mssb-dtk include/Unknown/gap_8001196C.h,
+diff --git a/tools/emutest/dolphin_session.py b/tools/emutest/dolphin_session.py
+index ea27750..89fd3c6 100644
+--- a/tools/emutest/dolphin_session.py
++++ b/tools/emutest/dolphin_session.py
+@@ -11,8 +11,10 @@ Plan keys (addresses are integers):
+   wall_timeout  seconds before the run is abandoned
+   watch         [{name, addr, offsets, shift, mask, signed}]  MemoryWatcher: every change is an
+                 event stamped with the retrace it was seen on (the counter is watched first)
+-  breaks        [{name, addr, regs, reads, limit}]  breakpoints: each hit is an event with the
+-                registers (64 PC, 67 LR) and reads; removed after `limit` hits
++  breaks        [{name, addr, regs, reads, limit, disarm}]  breakpoints: each hit is an event with
++                the registers (64 PC, 67 LR) and reads; removed after `limit` hits (0: never),
++                or from the retrace on which the watch `disarm: {watch, eq}` took that value
++                (frequent breaks that matter only until then; a `disarm` event is logged)
+   crash         [{name, addr}]  breakpoints that end the run (the CRASH class)
+   captures      [{id, anchor: {all: {watch: value}, after: break} | {break} |
+                  {follow: capture | break: name, regs: {n: v} | all: ..., after: break;
+@@ -125,6 +127,7 @@ class Session:
+         self.timings = {}
+         self.pending_capture = None
+         self.seen_breaks = set()
++        self.breaks = []
+         self.arming = set()  # captures polling for their `until` (no re-entry from handle_stop)
+ 
+     # --- MemoryWatcher ----------------------------------------------------------------
+@@ -166,10 +169,25 @@ class Session:
+                     value -= w["mask"] + 1
+                 if self.values.get(w["name"]) != value:
+                     self.values[w["name"]] = value
++                    for b in self.breaks:
++                        if b.get("disarm", {}).get("watch") == w["name"] and \
++                                b["disarm"]["eq"] == value and "disarm_at" not in b:
++                            self.disarm(b)
+                     self.events.append({"retrace": self.retrace, "epoch": self.epoch,
+                                         "kind": "watch", "name": w["name"], "value": value})
+                     self.check_anchors()
+ 
++    def disarm(self, b):
++        """Stop logging break b from the retrace the watch was stamped with (deterministic; the
++        watch reaches us a few frames late, so hits logged since then are dropped again); the
++        breakpoint itself is removed at its next stop."""
++        at = b["disarm_at"] = self.retrace
++        self.events = [e for e in self.events if not (
++            e["kind"] == "break" and e["name"] == b["name"] and e["epoch"] == self.epoch and
++            e["retrace"] >= at)]
++        self.events.append({"retrace": at, "epoch": self.epoch, "kind": "disarm",
++                            "name": b["name"]})
++
+     def check_anchors(self):
+         for cap in self.plan.get("captures", []):
+             a = cap["anchor"]
+@@ -387,12 +405,29 @@ class Session:
+                               "regs": regs}
+                 return False
+         for b in self.breaks:
++            if pc == b["addr"] and "disarm_at" in b:
++                g.clear_break(b["addr"])
++                self.breaks.remove(b)
++                return True
+             if pc == b["addr"]:
+-                ev = {"retrace": self.current_retrace(), "epoch": self.epoch, "kind": "break",
+-                      "name": b["name"]}
++                # retrace, registers and reads in one pipelined round trip (frequent breaks,
++                # e.g. every arena allocation, cost one stub turn each instead of one per value)
++                reads = b.get("reads", [])
++                sizes = [struct.calcsize(TYPES[r["type"]]) if "type" in r else r["size"]
++                         for r in reads]
++                if max(sizes, default=0) > gdblib.CHUNK:
++                    values, data = [g.reg(n) for n in b.get("regs", [])], [
++                        struct.pack(">I", self.current_retrace())] + g.read_batch(
++                        [(r["addr"], n) for r, n in zip(reads, sizes)])
++                else:
++                    values, data = g.regs_and_reads(b.get("regs", []), [(RETRACE_COUNT, 4)] + [
++                        (r["addr"], n) for r, n in zip(reads, sizes)])
++                ev = {"retrace": struct.unpack(">I", data[0])[0], "epoch": self.epoch,
++                      "kind": "break", "name": b["name"]}
+                 if b.get("regs"):
+-                    ev["regs"] = {str(n): g.reg(n) for n in b["regs"]}
+-                ev.update(do_reads(g, b.get("reads", [])))
++                    ev["regs"] = {str(n): v for n, v in zip(b["regs"], values)}
++                for r, d in zip(reads, data[1:]):
++                    ev[r["name"]] = struct.unpack(TYPES[r["type"]], d)[0] if "type" in r else d.hex()
+                 self.events.append(ev)
+                 self.seen_breaks.add(b["name"])
+                 b["hits"] = b.get("hits", 0) + 1
+diff --git a/tools/emutest/emutest.py b/tools/emutest/emutest.py
+index d7228fd..ecee412 100644
+--- a/tools/emutest/emutest.py
++++ b/tools/emutest/emutest.py
+@@ -307,8 +307,12 @@ def session_fingerprint(run):
+     """Hash of what a session observed: breakpoint and watch events (game proper), capture
+     frames (PNG bytes), bone tables. Two runs of the same inputs must give the same one."""
+     s = run["session"]
++    # by (retrace, kind), each kind in its own order: breaks are logged at stops and watches when
++    # the MemoryWatcher socket is drained, so their interleaving within a frame is wall-clock
+     events = [{k: e[k] for k in ("retrace", "kind", "name", "value", "regs") if k in e}
+-              for e in sc.final_epoch(s["events"]) if e["kind"] in ("break", "watch")]
++              for e in sorted(sc.final_epoch(s["events"]), key=lambda e: (
++                  e.get("epoch", 0), e["retrace"], e["kind"]))
++              if e["kind"] in ("break", "watch")]
+     frames = {c: oracles.frames.frame_hashes(run, c) for c in s["capture_frames"]}
+     blob = json.dumps({"events": events, "frames": frames, "bones": s["bones"]}, sort_keys=True)
+     return hashlib.sha256(blob.encode()).hexdigest()
+diff --git a/tools/emutest/expected.json b/tools/emutest/expected.json
+index a06c92f..17eccec 100644
+--- a/tools/emutest/expected.json
++++ b/tools/emutest/expected.json
+@@ -265,6 +265,32 @@
+      }
+     }
+    }
++  },
++  "exhibition_heap": {
++   "target": {
++    "overall": "PASS",
++    "checks": {},
++    "comment": "heap PASS = the minimum arena gap stays >= thresholds.json heap.min_gap_bytes; its metrics (min_gap_all, pool_exh_request, golden delta) are the measurement"
++   },
++   "canaries": {
++    "N5_desync": {
++     "comment": "the polls of one frame left out of the movie before the first press: every later press lands one frame early; the first input checkpoint (Select Team Captains opened by the Exhibition press) reports it",
++     "disc": "reference",
++     "movie": {
++      "drop_frames": {
++       "frame": 500,
++       "frames": 1
++      }
++     },
++     "expect": {
++      "check": "checkpoint.captain_select",
++      "class": "DESYNC"
++     },
++     "pass": [
++      "boot"
++     ]
++    }
++   }
+   }
+  }
+ }
+diff --git a/tools/emutest/gdb.py b/tools/emutest/gdb.py
+index 4e4bf7f..174480d 100644
+--- a/tools/emutest/gdb.py
++++ b/tools/emutest/gdb.py
+@@ -157,6 +157,31 @@ class Gdb:
+             k += count
+         return out
+ 
++    def regs_and_reads(self, regs, ranges):
++        """Registers (p) and memory ranges (m, each <= CHUNK) in one pipelined round trip, for a
++        CPU already stopped and settled; returns ([int per reg], [bytes per range])."""
++        for n in regs:
++            self.send("p%x" % n)
++        for addr, size in ranges:
++            self.send("m%x,%x" % (addr, size))
++        out = []
++        for k in range(len(regs) + len(ranges)):
++            while True:
++                reply = self.recv(30)
++                if reply is None:
++                    raise GdbError("no reply in a register/memory batch")
++                if reply[:1] not in ("T", "S") and reply != "":
++                    break
++            if reply.startswith("E"):
++                raise GdbError("batch item %d -> %s" % (k, reply[:20]))
++            out.append(reply)
++        values = [int(r[:8], 16) for r in out[:len(regs)]]
++        data = [bytes.fromhex(r) for r in out[len(regs):]]
++        for (addr, size), d in zip(ranges, data):
++            if len(d) != size:
++                raise GdbError("m%x,%x -> %d bytes" % (addr, size, len(d)))
++        return values, data
++
+     def read(self, addr, size):
+         return self.read_batch([(addr, size)])[0]
+ 
+diff --git a/tools/emutest/oracles/__init__.py b/tools/emutest/oracles/__init__.py
+index f9dcda2..cf8d74a 100644
+--- a/tools/emutest/oracles/__init__.py
++++ b/tools/emutest/oracles/__init__.py
+@@ -8,10 +8,11 @@ A verdict: {check, status PASS|FAIL|SKIP, class (failure class or None), detail,
+ first_bad_frame, evidence, metrics}. Feature suites declare oracles in scenario JSON; a new module is
+ needed only for a new kind of observation.
+ """
+-from . import boot, checkpoints, events, frames, bones, memory
++from . import boot, checkpoints, events, frames, bones, memory, heap
+ 
+ KINDS = {"boot": boot.check, "checkpoints": checkpoints.check, "events": events.check,
+-         "frames": frames.check, "bones": bones.check, "memory": memory.check}
++         "frames": frames.check, "bones": bones.check, "memory": memory.check,
++         "heap": heap.check}
+ 
+ 
+ def verdict(check, ok, cls=None, detail="", first_bad_frame=None, evidence=(), skip=False,
+diff --git a/tools/emutest/oracles/heap.py b/tools/emutest/oracles/heap.py
+new file mode 100644
+index 0000000..f864206
+--- /dev/null
++++ b/tools/emutest/oracles/heap.py
+@@ -0,0 +1,115 @@
++"""heap: free space left in the game's own two-ended bump arena (lbl_803C7898 = {gap, low cursor,
++high cursor}; _OSAllocFromHeap / fn_800ACF34 never check exhaustion, so running out corrupts
++memory instead of failing). The scenario breaks at the return of every arena writer (low and
++high allocation, resize/free of the last low block, set-arena) and reads the three words there,
++so the minimum gap over those events is the exact minimum over the run (direct writes by other
++code are covered by the end-of-frame `heap_gap` watch, reported next to it). PASS when the
++minimum gap is at least thresholds.json heap.min_gap_bytes; the model pools (`pools`) and the
++largest allocations are reported, and the full allocation table goes to <session>/heap.json.
++
++spec: {kind: heap, breaks: [writer break names], pools: [pool break names], watch: "heap_gap"}
++"""
++import json
++
++LO, HI = "heap_alloc_lo", "heap_alloc_hi"
++
++
++def _hex(v):
++    return "0x%X" % v if v is not None else None
++
++
++def summary(session, spec, retrace_to_route=None):
++    writers = set(spec.get("breaks", []))
++    pools = set(spec.get("pools", []))
++    rows, pool_rows = [], []
++    bad_words = 0
++    pending = []  # pool calls waiting for the low alloc they lead to
++    for e in session["events"]:
++        if e["kind"] != "break" or "gap" not in e:
++            continue
++        r = e.get("regs", {})
++        if e["name"] in pools:
++            pending.append({"pool": e["name"], "retrace": e["retrace"], "request": r.get("4"),
++                            "caller": _hex(r.get("67")), "gap_before": e["gap"],
++                            "low_before": _hex(e["low"]), "high_before": _hex(e["high"]),
++                            **{k: _hex(e[k]) for k in ("os_lo", "os_hi", "scene_lo", "scene_hi")
++                               if k in e}})
++            continue
++        if e["name"] not in writers:
++            continue
++        if e["high"] - e["low"] != e["gap"]:
++            bad_words += 1
++        size = None
++        if e["name"] == LO:
++            size = r["7"] - r["3"]   # the block's aligned size (r7 = its end = the new low)
++        elif e["name"] == HI:
++            size = r["6"] - r["7"]   # old high - new high (block + 8-byte prefix + alignment)
++        row = {"retrace": e["retrace"], "epoch": e.get("epoch", 0), "writer": e["name"],
++               "caller": _hex(r.get("67")), "block": _hex(r.get("3")), "size": size,
++               "gap": e["gap"], "low": _hex(e["low"]), "high": _hex(e["high"])}
++        rows.append(row)
++        if pending and e["name"] == LO:
++            p = pending.pop(0)
++            p.update(gap_after=e["gap"], block=row["block"], size=size)
++            pool_rows.append(p)
++    pool_rows += pending
++    low = min(rows, key=lambda x: x["gap"]) if rows else None
++    top = max((e.get("epoch", 0) for e in session["events"]), default=0)
++    watch = [e for e in session["events"] if e["kind"] == "watch" and
++             e["name"] == spec.get("watch", "heap_gap") and e.get("epoch", 0) == top]
++    wlow = min(watch, key=lambda e: e["value"]) if watch else None
++    disarm = next((e["retrace"] for e in session["events"] if e["kind"] == "disarm"), None)
++    return {"min_gap": low["gap"] if low else None, "min_at": low,
++            "min_watch_gap": wlow["value"] if wlow else None,
++            "min_watch_retrace": wlow["retrace"] if wlow else None,
++            "breaks_disarmed_at": disarm, "writes": len(rows),
++            "inconsistent_words": bad_words, "pools": pool_rows,
++            "largest": sorted((x for x in rows if x["size"]), key=lambda x: -x["size"])[:12],
++            "table": rows}
++
++
++def lowest(s):
++    """The run's minimum: the lowest breakpoint read, or a lower end-of-frame watch value
++    (after the breaks were disarmed)."""
++    m = dict(s["min_at"])
++    if s["min_watch_gap"] is not None and s["min_watch_gap"] < m["gap"]:
++        m.update(gap=s["min_watch_gap"], retrace=s["min_watch_retrace"], writer="watch",
++                 caller="?")
++    return m
++
++
++def check(spec, run, golden, ctx):
++    from . import verdict
++    s = summary(run["session"], spec)
++    try:
++        (run["dir"] / "heap.json").write_text(json.dumps(s, indent=1))
++    except (OSError, TypeError, KeyError):
++        pass
++    need = ctx["thresholds"].get("heap", {}).get("min_gap_bytes", 0)
++    metrics = {"min_gap": s["min_gap"], "min_watch_gap": s["min_watch_gap"],
++               "writes": s["writes"]}
++    for p in s["pools"]:
++        metrics["%s_request" % p["pool"]] = p["request"]
++        if "gap_after" in p:
++            metrics["%s_gap_after" % p["pool"]] = p["gap_after"]
++    g = summary(golden["session"], spec) if golden else None
++    g = lowest(g)["gap"] if g and g["min_gap"] is not None else None
++    if s["min_gap"] is None:
++        return [verdict("heap", False, "HEAP_NOT_MEASURED", "no arena write was seen",
++                        metrics=metrics)]
++    if spec.get("pools") and not any("gap_after" in p for p in s["pools"]):
++        return [verdict("heap", False, "HEAP_NOT_MEASURED", "no model pool was allocated (%s)" %
++                        ", ".join(spec["pools"]), metrics=metrics)]
++    m = lowest(s)
++    metrics["min_gap_all"] = m["gap"]
++    if g is not None:
++        metrics.update(golden_min_gap=g, min_gap_delta=m["gap"] - g)
++    pools = "; ".join("%s r4=0x%X gap %d -> %s" % (p["pool"], p["request"], p["gap_before"],
++                                                    p.get("gap_after")) for p in s["pools"])
++    detail = ("minimum gap %d bytes (0x%X) at retrace %d after %s from %s%s; %s; need >= %d" % (
++        m["gap"], m["gap"], m["retrace"], m["writer"], m["caller"],
++        "" if g is None else " (golden %d, delta %+d)" % (g, m["gap"] - g), pools, need))
++    if s["inconsistent_words"]:
++        detail += "; %d reads where gap != high - low" % s["inconsistent_words"]
++    return [verdict("heap", m["gap"] >= need, "HEAP_LOW", detail, m["retrace"],
++                    metrics=metrics)]
+diff --git a/tools/emutest/scenario.py b/tools/emutest/scenario.py
+index 36d31ee..6fb4c92 100644
+--- a/tools/emutest/scenario.py
++++ b/tools/emutest/scenario.py
+@@ -140,7 +140,12 @@ def compile_plan(scenario, routes, params=None, drop_polls=(), end=None, extra=N
+     for n in scenario.get("breaks", []):
+         b = routes["breaks"][n]
+         breaks.append({"name": n, "addr": addr.resolve(b["addr"]), "regs": b.get("regs", []),
+-                       "limit": b.get("limit", 1)})
++                       "limit": b.get("limit", 1),
++                       **({"reads": [dict(r, addr=addr.resolve(r["addr"])) for r in b["reads"]]}
++                          if b.get("reads") else {})})
++        dis = scenario.get("disarm")  # {watch, eq, breaks}: frequent breaks needed only until then
++        if dis and n in dis["breaks"]:
++            breaks[-1]["disarm"] = {"watch": dis["watch"], "eq": dis["eq"]}
+     captures = []
+     for cap in scenario.get("captures", []):
+         c = {"id": cap["id"], "frames": cap["frames"]}
+@@ -174,6 +179,8 @@ def compile_plan(scenario, routes, params=None, drop_polls=(), end=None, extra=N
+             "watch": watches, "breaks": breaks,
+             "crash": [{"name": n, "addr": addr.resolve(n)} for n in routes.get("crash", [])],
+             "captures": captures}
++    if scenario.get("no_dump"):  # memory-only scenes: no PNG frame dumps (faster)
++        plan["no_dump"] = True
+     if any(c.get("frames", 0) and "bones" in c for c in captures):
+         last = max(cps, key=lambda c: c["window"][1])["window"][1] if cps else 0
+         plan["end_retrace"] = max(plan["end_retrace"], last + max(c["frames"] for c in captures))
+diff --git a/tools/emutest/scenarios/exhibition_heap.json b/tools/emutest/scenarios/exhibition_heap.json
+new file mode 100644
+index 0000000..3e839d9
+--- /dev/null
++++ b/tools/emutest/scenarios/exhibition_heap.json
+@@ -0,0 +1,50 @@
++{
++ "id": "exhibition_heap",
++ "comment": "Memory scene: a 1P exhibition match on a fresh card (Mario vs Luigi captains, random teammates, Mario Stadium, P1 fields and pitches with A every 120 frames) from the main menu through the first hit into play and a home run, logging the game's two-ended bump arena (lbl_803C7898 = {gap, low, high}; the model pools come from it and nothing checks exhaustion). Every arena writer's return is a breakpoint that reads the three words until the first pitch (menus, NOW LOADING, the exhibition model pool fn_80018270 = 5H+10L, match setup: the minimum is there); after it the allocation churn of gameplay (hundreds of small alloc/free pairs per play) is followed by the end-of-frame watches only (in the pilot, the watch minimum equalled the breakpoint minimum in every phase). The heap oracle reports the minimum gap, the pool request and the largest blocks (full table in <session>/heap.json) and FAILs HEAP_LOW below thresholds.json heap.min_gap_bytes. No frames are dumped.",
++ "routes": [
++  "main_menu",
++  "exhibition_setup",
++  "exhibition_match"
++ ],
++ "params": {},
++ "movie_to_end": true,
++ "no_dump": true,
++ "watches": [
++  "sceneSel",
++  "sceneState",
++  "gameMode",
++  "loadState",
++  "slot0_char",
++  "slot0_anim",
++  "heap_gap",
++  "heap_low",
++  "heap_high"
++ ],
++ "breaks": [
++  "heap_alloc_lo",
++  "heap_alloc_hi",
++  "heap_resize",
++  "heap_free",
++  "heap_set",
++  "pool4",
++  "pool4b",
++  "pool_exh",
++  "slot_fills_all"
++ ],
++ "disarm": {
++  "watch": "slot0_anim",
++  "eq": 66,
++  "breaks": ["heap_alloc_lo", "heap_alloc_hi", "heap_resize", "heap_free"]
++ },
++ "captures": [],
++ "end_after": 0,
++ "oracles": [
++  {"kind": "boot"},
++  {"kind": "checkpoints"},
++  {"kind": "events", "breaks": ["slot_fills_all"]},
++  {"kind": "heap",
++   "breaks": ["heap_alloc_lo", "heap_alloc_hi", "heap_resize", "heap_free", "heap_set"],
++   "pools": ["pool4", "pool4b", "pool_exh"],
++   "watch": "heap_gap"}
++ ]
++}
+diff --git a/tools/emutest/scenarios/routes.json b/tools/emutest/scenarios/routes.json
+index 48a3b5a..8223749 100644
+--- a/tools/emutest/scenarios/routes.json
++++ b/tools/emutest/scenarios/routes.json
+@@ -10,7 +10,10 @@
+   "slot0_anim": {"addr": "g_hugeAnimStruct+0x2C50", "offsets": [98], "type": "s16"},
+   "slot1_char": {"addr": "g_hugeAnimStruct+0x2C54", "offsets": [594], "type": "s8"},
+   "slot9_char": {"addr": "g_hugeAnimStruct+0x2C74", "offsets": [594], "type": "s8"},
+-  "slot9_anim": {"addr": "g_hugeAnimStruct+0x2C74", "offsets": [98], "type": "s16"}
++  "slot9_anim": {"addr": "g_hugeAnimStruct+0x2C74", "offsets": [98], "type": "s16"},
++  "heap_gap": {"addr": "lbl_803C7898", "type": "u32"},
++  "heap_low": {"addr": "lbl_803C7898+4", "type": "u32"},
++  "heap_high": {"addr": "lbl_803C7898+8", "type": "u32"}
+  },
+  "breaks": {
+   "preview": {"addr": "fn_80016710", "regs": [3, 4, 67], "limit": 1, "comment": "r3 charID, r4 slot, r67 LR"},
+@@ -18,7 +21,17 @@
+   "model_built": {"addr": "fn_80017814", "regs": [4, 5], "limit": 1},
+   "track15": {"addr": "fn_80021BBC", "regs": [3], "limit": 1, "comment": "track-15 bank from ARAM master[432+charID]"},
+   "subitems": {"addr": "fn_80012B90", "regs": [], "limit": 1},
+-  "slot_fills": {"addr": "fn_8001758C", "regs": [4, 5, 6, 7, 9, 10], "limit": 40, "comment": "every slot fill of a practice path (each call is seen twice): the 9 practice-field fielders, the select-screen preview (slot 9, team 0) and the batter (slot 9, team 1); r4 slot, r5 charID, r6 team, r7 player, r9 slotKind, r10 variant"}
++  "slot_fills": {"addr": "fn_8001758C", "regs": [4, 5, 6, 7, 9, 10], "limit": 40, "comment": "every slot fill of a practice path (each call is seen twice): the 9 practice-field fielders, the select-screen preview (slot 9, team 0) and the batter (slot 9, team 1); r4 slot, r5 charID, r6 team, r7 player, r9 slotKind, r10 variant"},
++  "heap_alloc_lo": {"addr": "_OSAllocFromHeap+0x48", "regs": [3, 7, 8, 67], "reads": [{"name": "gap", "addr": "lbl_803C7898", "type": "u32"}, {"name": "low", "addr": "lbl_803C7898+4", "type": "u32"}, {"name": "high", "addr": "lbl_803C7898+8", "type": "u32"}], "limit": 0, "comment": "blr of the game arena's low-end alloc (every hit): r3 block, r7 its end = the new low cursor, r8 the old low, r67 caller; reads = the arena after it"},
++  "heap_alloc_hi": {"addr": "fn_800ACF34+0x40", "regs": [3, 6, 7, 67], "reads": [{"name": "gap", "addr": "lbl_803C7898", "type": "u32"}, {"name": "low", "addr": "lbl_803C7898+4", "type": "u32"}, {"name": "high", "addr": "lbl_803C7898+8", "type": "u32"}], "limit": 0, "comment": "blr of the high-end alloc: r6 the old high cursor, r7 the new high (block - 8), r67 caller"},
++  "heap_resize": {"addr": "fn_800ACF78+0x34", "regs": [3, 67], "reads": [{"name": "gap", "addr": "lbl_803C7898", "type": "u32"}, {"name": "low", "addr": "lbl_803C7898+4", "type": "u32"}, {"name": "high", "addr": "lbl_803C7898+8", "type": "u32"}], "limit": 0, "comment": "blr of resize-the-last-low-block (r3 block)"},
++  "heap_free": {"addr": "fn_800ACFB0+0x1C", "regs": [3, 67], "reads": [{"name": "gap", "addr": "lbl_803C7898", "type": "u32"}, {"name": "low", "addr": "lbl_803C7898+4", "type": "u32"}, {"name": "high", "addr": "lbl_803C7898+8", "type": "u32"}], "limit": 0, "comment": "blr of free-the-last-low-block (low = the block's start)"},
++  "heap_set": {"addr": "fn_800AD054+0x18", "regs": [3, 4, 67], "reads": [{"name": "gap", "addr": "lbl_803C7898", "type": "u32"}, {"name": "low", "addr": "lbl_803C7898+4", "type": "u32"}, {"name": "high", "addr": "lbl_803C7898+8", "type": "u32"}], "limit": 0, "comment": "blr of set-arena (r3 low, r4 high): scene bounds restored"},
++  "pool4": {"addr": "fn_80018024+0x12C", "regs": [4, 67], "reads": [{"name": "gap", "addr": "lbl_803C7898", "type": "u32"}, {"name": "low", "addr": "lbl_803C7898+4", "type": "u32"}, {"name": "high", "addr": "lbl_803C7898+8", "type": "u32"}, {"name": "os_lo", "addr": "__OSArenaLo", "type": "u32"}, {"name": "os_hi", "addr": "__OSArenaHi", "type": "u32"}, {"name": "scene_lo", "addr": "lbl_80366158", "type": "u32"}, {"name": "scene_hi", "addr": "lbl_80366158+4", "type": "u32"}], "limit": 0, "comment": "bl _OSAllocFromHeap of the four-body model pool, mode 6 (Toy Field): r4 = 4(B+A)"},
++  "pool4b": {"addr": "fn_80018024+0x148", "regs": [4, 67], "reads": [{"name": "gap", "addr": "lbl_803C7898", "type": "u32"}, {"name": "low", "addr": "lbl_803C7898+4", "type": "u32"}, {"name": "high", "addr": "lbl_803C7898+8", "type": "u32"}, {"name": "os_lo", "addr": "__OSArenaLo", "type": "u32"}, {"name": "os_hi", "addr": "__OSArenaHi", "type": "u32"}, {"name": "scene_lo", "addr": "lbl_80366158", "type": "u32"}, {"name": "scene_hi", "addr": "lbl_80366158+4", "type": "u32"}], "limit": 0, "comment": "bl _OSAllocFromHeap of the four-body model pool: r4 = 4B"},
++  "pool_exh": {"addr": "fn_80018270+0x4D0", "regs": [4, 67], "reads": [{"name": "gap", "addr": "lbl_803C7898", "type": "u32"}, {"name": "low", "addr": "lbl_803C7898+4", "type": "u32"}, {"name": "high", "addr": "lbl_803C7898+8", "type": "u32"}, {"name": "os_lo", "addr": "__OSArenaLo", "type": "u32"}, {"name": "os_hi", "addr": "__OSArenaHi", "type": "u32"}, {"name": "scene_lo", "addr": "lbl_80366158", "type": "u32"}, {"name": "scene_hi", "addr": "lbl_80366158+4", "type": "u32"}], "limit": 0, "comment": "bl _OSAllocFromHeap of the exhibition model pool: r4 = 5H+10L (H, L = the largest hi/lo body on the rosters)"},
++  "slot_fills_all": {"addr": "fn_8001758C", "regs": [4, 5, 6, 7, 9, 10], "limit": 0, "comment": "every slot fill (no limit): r4 slot, r5 charID, r6 team, r7 player, r9 slotKind, r10 variant"},
++  "actor_update": {"addr": "fn_8001D2D4", "regs": [3], "reads": [{"name": "gap", "addr": "lbl_803C7898", "type": "u32"}, {"name": "low", "addr": "lbl_803C7898+4", "type": "u32"}, {"name": "high", "addr": "lbl_803C7898+8", "type": "u32"}], "limit": 1, "comment": "per-frame actor update: its first call = gameplay running"}
+  },
+  "crash": ["OSPanic", "__OSUnhandledException"],
+  "routes": {
+@@ -151,6 +164,87 @@
+     {"id": "pitcher_idle", "kind": "load", "all": {"slot0_char": "$character", "slot0_anim": 63}, "after": "pitcher_loaded", "window": [340, 560], "on_miss": "HANG"},
+     {"id": "pitch", "kind": "input", "all": {"slot0_anim": 66}, "after": "pitcher_idle", "window": [600, 640]}
+    ]
++  },
++  "exhibition_setup": {
++   "comment": "main menu (cursor on Exhibition): A at 30 opens Select Team Captains with the cursor on Mario; A (120) = P1's captain Mario, A (240) = the COM captain Luigi (the cursor moves on by itself); Select Teammates opens with the cursor on Random: A (480) fills P1's team at random (menus RNG, fixed by the movie), A (600) = OK, A (720) Random for the COM team, A (840) OK, the CPU Level box opens on Weak: A (960); Batting Order: A (1080) OK for P1, A (1200) for COM; Select Ball Park opens on Mario Stadium: A (1320); Game Settings (First Bat, Star Skills on, 3 innings, Mercy on) opens on START GAME: A (1440) leaves the menus (sceneSel 4). Fresh memory card: only the default stadium and characters",
++   "after": "main_menu",
++   "length": 1500,
++   "steps": [
++    {"frame": 30, "hold": 2, "buttons": ["A"]},
++    {"frame": 120, "hold": 2, "buttons": ["A"]},
++    {"frame": 240, "hold": 2, "buttons": ["A"]},
++    {"frame": 480, "hold": 2, "buttons": ["A"]},
++    {"frame": 600, "hold": 2, "buttons": ["A"]},
++    {"frame": 720, "hold": 2, "buttons": ["A"]},
++    {"frame": 840, "hold": 2, "buttons": ["A"]},
++    {"frame": 960, "hold": 2, "buttons": ["A"]},
++    {"frame": 1080, "hold": 2, "buttons": ["A"]},
++    {"frame": 1200, "hold": 2, "buttons": ["A"]},
++    {"frame": 1320, "hold": 2, "buttons": ["A"]},
++    {"frame": 1440, "hold": 2, "buttons": ["A"]}
++   ],
++   "checkpoints": [
++    {"id": "captain_select", "kind": "input", "all": {"sceneSel": 9}, "window": [35, 80]},
++    {"id": "teammates", "kind": "load", "all": {"sceneSel": 10}, "after": "captain_select", "window": [300, 470]},
++    {"id": "batting_order", "kind": "load", "all": {"sceneSel": 11}, "after": "teammates", "window": [970, 1070]},
++    {"id": "ball_park", "kind": "load", "all": {"sceneSel": 12}, "after": "batting_order", "window": [1190, 1300]},
++    {"id": "game_settings", "kind": "load", "all": {"sceneSel": 13}, "after": "ball_park", "window": [1320, 1420]},
++    {"id": "match_chosen", "kind": "input", "all": {"sceneSel": 4}, "after": "game_settings", "window": [1440, 1470]}
++   ]
++  },
++  "exhibition_match": {
++   "comment": "Mario Stadium, Mario Heroes (P1, fielding first: Mario pitches from slot 0) vs Luigi Gentlemen (COM, batting): NOW LOADING allocates the exhibition model pool (fn_80018270, 5H+10L) and the match's buffers and fills slots 0..8 with P1's nine fielders (team 0, variant 0 = low-detail bodies; slot 8 at ~103), then the first batter (slot 9, team 1, variant 1 = hi body), intro, PLAY BALL; P1 presses A every 120 frames (from 60), which throws a pitch whenever the pitcher is ready (first pitch: slot 0 animation 66 at ~675) and skips nothing the scene needs. The COM batters strike out, then Peach hits into play (~2365: the pitcher turns to field, animation 7) and becomes a runner (slot 9 refilled with slotKind 10, her low-detail body, ~2734), Luigi hits a two-run homer (~3800) with its celebration, and the scene ends after the 2-0 score card (~4700)",
++   "after": "exhibition_setup",
++   "length": 4800,
++   "steps": [
++    {"frame": 60, "hold": 2, "buttons": ["A"]},
++    {"frame": 180, "hold": 2, "buttons": ["A"]},
++    {"frame": 300, "hold": 2, "buttons": ["A"]},
++    {"frame": 420, "hold": 2, "buttons": ["A"]},
++    {"frame": 540, "hold": 2, "buttons": ["A"]},
++    {"frame": 660, "hold": 2, "buttons": ["A"]},
++    {"frame": 780, "hold": 2, "buttons": ["A"]},
++    {"frame": 900, "hold": 2, "buttons": ["A"]},
++    {"frame": 1020, "hold": 2, "buttons": ["A"]},
++    {"frame": 1140, "hold": 2, "buttons": ["A"]},
++    {"frame": 1260, "hold": 2, "buttons": ["A"]},
++    {"frame": 1380, "hold": 2, "buttons": ["A"]},
++    {"frame": 1500, "hold": 2, "buttons": ["A"]},
++    {"frame": 1620, "hold": 2, "buttons": ["A"]},
++    {"frame": 1740, "hold": 2, "buttons": ["A"]},
++    {"frame": 1860, "hold": 2, "buttons": ["A"]},
++    {"frame": 1980, "hold": 2, "buttons": ["A"]},
++    {"frame": 2100, "hold": 2, "buttons": ["A"]},
++    {"frame": 2220, "hold": 2, "buttons": ["A"]},
++    {"frame": 2340, "hold": 2, "buttons": ["A"]},
++    {"frame": 2460, "hold": 2, "buttons": ["A"]},
++    {"frame": 2580, "hold": 2, "buttons": ["A"]},
++    {"frame": 2700, "hold": 2, "buttons": ["A"]},
++    {"frame": 2820, "hold": 2, "buttons": ["A"]},
++    {"frame": 2940, "hold": 2, "buttons": ["A"]},
++    {"frame": 3060, "hold": 2, "buttons": ["A"]},
++    {"frame": 3180, "hold": 2, "buttons": ["A"]},
++    {"frame": 3300, "hold": 2, "buttons": ["A"]},
++    {"frame": 3420, "hold": 2, "buttons": ["A"]},
++    {"frame": 3540, "hold": 2, "buttons": ["A"]},
++    {"frame": 3660, "hold": 2, "buttons": ["A"]},
++    {"frame": 3780, "hold": 2, "buttons": ["A"]},
++    {"frame": 3900, "hold": 2, "buttons": ["A"]},
++    {"frame": 4020, "hold": 2, "buttons": ["A"]},
++    {"frame": 4140, "hold": 2, "buttons": ["A"]},
++    {"frame": 4260, "hold": 2, "buttons": ["A"]},
++    {"frame": 4380, "hold": 2, "buttons": ["A"]},
++    {"frame": 4500, "hold": 2, "buttons": ["A"]},
++    {"frame": 4620, "hold": 2, "buttons": ["A"]},
++    {"frame": 4740, "hold": 2, "buttons": ["A"]}
++   ],
++   "checkpoints": [
++    {"id": "model_pool", "kind": "load", "break": "pool_exh", "window": [20, 300], "on_miss": "WRONG_POOL"},
++    {"id": "fielders_loaded", "kind": "load", "break": "slot_fills_all", "regs": {"4": 8, "6": 0, "10": 0}, "after": "model_pool", "window": [20, 300], "on_miss": "WRONG_CHARACTER"},
++    {"id": "first_pitch", "kind": "load", "all": {"slot0_anim": 66}, "window": [600, 800], "on_miss": "HANG"},
++    {"id": "ball_in_play", "kind": "load", "all": {"slot0_anim": 7}, "after": "first_pitch", "window": [2300, 2500]},
++    {"id": "runner_loaded", "kind": "load", "break": "slot_fills_all", "regs": {"4": 9, "9": 10, "10": 0}, "after": "ball_in_play", "window": [2300, 2900], "on_miss": "WRONG_CHARACTER"}
++   ]
+   }
+  }
+ }
+diff --git a/tools/emutest/test_emutest.py b/tools/emutest/test_emutest.py
+index efd7a9e..3673294 100644
+--- a/tools/emutest/test_emutest.py
++++ b/tools/emutest/test_emutest.py
+@@ -57,6 +57,44 @@ class PracticeTest(unittest.TestCase):
+         self.assertEqual(a["until"]["eq"], 66)
+ 
+ 
++class HeapTest(unittest.TestCase):
++    """The exhibition heap scene (proposal tools/datamap/emutest_proposal/exhibition_heap.patch)."""
++
++    def test_plan(self):
++        scen = sc.load_scenario("exhibition_heap")
++        plan, movie, cps = sc.compile_plan(scen, sc.load_routes())
++        self.assertTrue(plan["no_dump"])
++        by = {b["name"]: b for b in plan["breaks"]}
++        self.assertEqual(by["heap_alloc_lo"]["addr"], 0x800AD018)   # blr of _OSAllocFromHeap
++        self.assertEqual(by["pool_exh"]["addr"], 0x80018740)        # bl of the 5H+10L pool
++        self.assertEqual(by["heap_alloc_lo"]["limit"], 0)
++        self.assertEqual(by["heap_alloc_lo"]["disarm"], {"watch": "slot0_anim", "eq": 66})
++        self.assertNotIn("disarm", by["heap_set"])
++        self.assertEqual(by["heap_alloc_lo"]["reads"][0]["addr"], 0x803C7898)
++        self.assertEqual(plan["end_retrace"], 8000)
++
++    def test_summary(self):
++        from oracles import heap
++
++        def ev(name, retrace, gap, low, regs):
++            return {"kind": "break", "name": name, "retrace": retrace, "epoch": 1, "regs": regs,
++                    "gap": gap, "low": low, "high": low + gap}
++        events = [
++            ev("pool_exh", 10, 5000, 0x1000, {"4": 0x400, "67": 1}),
++            ev("heap_alloc_lo", 10, 3000, 0x1800, {"3": 0x1020, "7": 0x1420, "8": 0x1000, "67": 2}),
++            ev("heap_alloc_hi", 11, 2000, 0x1800, {"3": 0x2200, "6": 0x2600, "7": 0x2200, "67": 3}),
++            ev("heap_free", 12, 2600, 0x1200, {"3": 0x1220, "67": 4}),
++            {"kind": "watch", "name": "heap_gap", "retrace": 20, "epoch": 1, "value": 1500},
++            {"kind": "watch", "name": "heap_gap", "retrace": 2, "epoch": 0, "value": 0}]
++        spec = {"breaks": ["heap_alloc_lo", "heap_alloc_hi", "heap_free"], "pools": ["pool_exh"]}
++        s = heap.summary({"events": events}, spec)
++        self.assertEqual((s["min_gap"], s["min_at"]["writer"]), (2000, "heap_alloc_hi"))
++        self.assertEqual(s["pools"][0]["gap_after"], 3000)
++        self.assertEqual(s["largest"][0]["size"], 0x400)
++        self.assertEqual(s["min_watch_gap"], 1500)        # epoch 0 (before VIInit) is ignored
++        self.assertEqual(heap.lowest(s)["gap"], 1500)
++
++
+ class DtmTest(unittest.TestCase):
+     def test_header_and_records(self):
+         steps = [{"at": 10, "hold": 4, "buttons": ["A"]},
+diff --git a/tools/emutest/thresholds.json b/tools/emutest/thresholds.json
+index 80558a7..ce9d230 100644
+--- a/tools/emutest/thresholds.json
++++ b/tools/emutest/thresholds.json
+@@ -25,6 +25,10 @@
+   "timing_eps": 0.0001,
+   "max_sequence_changes": 1
+  },
++ "heap": {
++  "min_gap_bytes": 720000,
++  "reason": "exhibition_heap (Mario Stadium): the game's bump arena (lbl_803C7898) has no exhaustion check. Retail leaves 1,455,000 bytes at the scene's lowest point (the match load); Peach Garden leaves 159,136 less (the worst stadium measured; Bowser Castle is locked on a fresh card). 720,000 here keeps a 512 KiB reserve at Peach Garden, which a largest hi body of 300,000 bytes (import_model.py HI_BODY_HEAP_LIMIT) meets: every byte of the largest hi body over 153,408 costs 5"
++ },
+  "timeouts": {
+   "wall_seconds": 1200
+  },
