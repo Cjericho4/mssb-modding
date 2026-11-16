@@ -242,8 +242,18 @@ def gltf_controls(doc, action, layout, seconds):
             return _sample(times, values, t, path, kind)
         return nodes[node_index].get(path, default)
 
+    def holds_rest(node_index, path, values):
+        # Blender's "Always Sample Animations" keys every bone, even ones the game leaves at
+        # rest; a channel that only repeats the node's own value animates nothing
+        rest = nodes[node_index].get(path, {"translation": [0.0, 0.0, 0.0], "rotation":
+                                            IDENTITY_Q, "scale": [1.0, 1.0, 1.0]}[path])
+        return all(min(max(abs(a - b) for a, b in zip(v, rest)),
+                       max(abs(a + b) for a, b in zip(v, rest)) if path == "rotation" else 9.0)
+                   < 1e-5 for v in values)
+
     out = {}
-    animated = {node for node, _ in channels}
+    animated = {node for (node, path), (_, values, kind, _) in channels.items()
+                if kind == "CUBICSPLINE" or not holds_rest(node, path, values)}
     for index, bone in enumerate(layout["bones"]):
         bid = bone["bone_id"]
         main = by_name.get("bone_%d" % bid)

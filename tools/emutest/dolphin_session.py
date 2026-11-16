@@ -11,12 +11,20 @@ Plan keys (addresses are integers):
   wall_timeout  seconds before the run is abandoned
   watch         [{name, addr, offsets, shift, mask, signed}]  MemoryWatcher: every change is an
                 event stamped with the retrace it was seen on (the counter is watched first)
-  breaks        [{name, addr, regs, reads, limit}]  breakpoints: each hit is an event with the
-                registers (64 PC, 67 LR) and reads; removed after `limit` hits
+  breaks        [{name, addr, regs, reads, limit, disarm}]  breakpoints: each hit is an event with
+                the registers (64 PC, 67 LR) and reads; removed after `limit` hits (0: never),
+                or from the retrace on which the watch `disarm: {watch, eq}` took that value
+                (frequent breaks that matter only until then; a `disarm` event is logged)
   crash         [{name, addr}]  breakpoints that end the run (the CRASH class)
-  captures      [{id, anchor: {all: {watch: value}, after: break} | {break}, frames,
+  captures      [{id, anchor: {all: {watch: value}, after: break} | {break} |
+                 {follow: capture | break: name, regs: {n: v} | all: ..., after: break;
+                 until: {slot_ptr, offset, type, eq}, max_frames}, frames,
                  bones: {slot_ptr}, reads}]  from the anchor: keep `frames` dumped frames and,
-                with bones, read that slot's actor at every retrace callback
+                with bones, read that slot's actor at every retrace callback. A follow
+                capture starts after another one ends (or a matching breakpoint hit, or the
+                watch condition), at the
+                first retrace callback where
+                the slot field equals `eq` (read with the CPU held: exact)
   snapshots     [{name, addr, size}]  memory saved to snapshots/<name>.bin at the end
   keep_last     also keep the last N dumped frames (frames/last/)
 A read is {name, addr, size} (hex) or {name, addr, type: u8|s8|u16|s16|u32|s32|f32}.
@@ -119,6 +127,8 @@ class Session:
         self.timings = {}
         self.pending_capture = None
         self.seen_breaks = set()
+        self.breaks = []
+        self.arming = set()  # captures polling for their `until` (no re-entry from handle_stop)
 
     # --- MemoryWatcher ----------------------------------------------------------------
     def open_watcher(self, lines):
@@ -159,14 +169,30 @@ class Session:
                     value -= w["mask"] + 1
                 if self.values.get(w["name"]) != value:
                     self.values[w["name"]] = value
+                    for b in self.breaks:
+                        if b.get("disarm", {}).get("watch") == w["name"] and \
+                                b["disarm"]["eq"] == value and "disarm_at" not in b:
+                            self.disarm(b)
                     self.events.append({"retrace": self.retrace, "epoch": self.epoch,
                                         "kind": "watch", "name": w["name"], "value": value})
                     self.check_anchors()
 
+    def disarm(self, b):
+        """Stop logging break b from the retrace the watch was stamped with (deterministic; the
+        watch reaches us a few frames late, so hits logged since then are dropped again); the
+        breakpoint itself is removed at its next stop."""
+        at = b["disarm_at"] = self.retrace
+        self.events = [e for e in self.events if not (
+            e["kind"] == "break" and e["name"] == b["name"] and e["epoch"] == self.epoch and
+            e["retrace"] >= at)]
+        self.events.append({"retrace": at, "epoch": self.epoch, "kind": "disarm",
+                            "name": b["name"]})
+
     def check_anchors(self):
         for cap in self.plan.get("captures", []):
             a = cap["anchor"]
-            if cap["id"] in self.captures or "all" not in a or self.pending_capture:
+            if cap["id"] in self.captures or "all" not in a or self.pending_capture or \
+                    cap["id"] in self.arming:
                 continue
             if a.get("after") and a["after"] not in self.seen_breaks:
                 continue
@@ -213,6 +239,69 @@ class Session:
         self.step_window(cap)
         rec["end_retrace"] = self.current_retrace()
         rec["end_frame"] = self.frame_count()
+        self.follow_captures(cap["id"])
+
+    def follow_captures(self, done):
+        """Start the captures anchored {follow: <done>, until: ...} now that `done` ended."""
+        for cap in self.plan.get("captures", []):
+            if cap["anchor"].get("follow") == done and cap["id"] not in self.captures \
+                    and cap["id"] not in self.arming:
+                self.follow_capture(cap)
+
+    def follow_capture(self, cap):
+        """From the end of another capture (anchor `follow`), a breakpoint hit (anchor
+        `break` + `regs` filter) or a watch condition (anchor `all`; the MemoryWatcher's late view
+        only arms the capture), stop at every retrace callback and read
+        `until` (a slot field: {slot_ptr, offset, type, eq}); the first callback where it holds
+        is the capture's first frame (read there, then frames-1 more). Exact: evaluated at
+        callbacks while the CPU is held, never from the MemoryWatcher's late view. A miss
+        within max_frames leaves the capture absent (its oracles fail MISSING_CAPTURE /
+        INCONCLUSIVE)."""
+        a, g = cap["anchor"], self.g
+        u = a["until"]
+        size = struct.calcsize(TYPES[u.get("type", "s16")])
+        found = False
+        self.arming.add(cap["id"])
+        g.set_break(RETRACE_CALLBACK)
+        try:
+            for _ in range(a.get("max_frames", 600)):
+                g.cont()
+                reply = g.wait_stop(30)
+                self.pump_watcher()
+                if reply is None:
+                    g.interrupt()
+                    raise gdblib.GdbError("retrace callback not hit (follow %s)" % cap["id"])
+                if "40:%08x" % RETRACE_CALLBACK not in reply:
+                    if not self.handle_stop(reply):
+                        raise gdblib.GdbError("crash before the capture window")
+                    continue
+                slot = g.u32(u["slot_ptr"])
+                if not slot:
+                    continue
+                value = struct.unpack(TYPES[u.get("type", "s16")],
+                                      g.read(slot + u["offset"], size))[0]
+                if value == u["eq"]:
+                    found = True
+                    break
+        finally:
+            g.clear_break(RETRACE_CALLBACK)
+            self.arming.discard(cap["id"])
+        retrace = self.current_retrace()
+        if not found:
+            self.events.append({"retrace": retrace, "epoch": self.epoch, "kind": "capture_miss",
+                                "name": cap["id"]})
+            return
+        first = self.frame_count() - 1  # the frame this callback's pose belongs to
+        rec = {"anchor_retrace": retrace - 1, "first_frame": first, "frames": cap["frames"],
+               "anchor": {"follow": a.get("follow"), "break": a.get("break"), "until_retrace": retrace},
+               "reads": do_reads(self.g, cap.get("reads", []))}
+        self.captures[cap["id"]] = rec
+        self.events.append({"retrace": retrace, "epoch": self.epoch, "kind": "capture",
+                            "name": cap["id"], "frame": first})
+        self.step_window(cap, first_current=True)
+        rec["end_retrace"] = self.current_retrace()
+        rec["end_frame"] = self.frame_count()
+        self.follow_captures(cap["id"])
 
     def bone_layout(self, slot):
         """A slot's actor: bone ids (boneArray order), matrix array, pipes, remap data."""
@@ -238,7 +327,7 @@ class Session:
                 "pipes": pipes, "pipe_lo": min(live) if live else 0,
                 "pipe_hi": max(live) + 0x1C if live else 0}
 
-    def step_window(self, cap):
+    def step_window(self, cap, first_current=False):
         """Stop at each of the next `frames` retrace callbacks (main loop asleep, pose
         complete); with `bones`, read the slot's animation IDs, actorWorld control, blend
         weight, every bone's forward matrix and pipe (time, previousTime, track) there, in one
@@ -250,18 +339,19 @@ class Session:
         t0 = time.time()
         layout = None
         try:
-            for _ in range(cap["frames"]):
-                g.cont()
-                reply = g.wait_stop(30)
-                self.pump_watcher()
-                if reply is None:
-                    g.interrupt()
-                    raise gdblib.GdbError("retrace callback not hit (retrace %d)" %
-                                          self.current_retrace())
-                if "40:%08x" % RETRACE_CALLBACK not in reply:  # another breakpoint first
-                    if not self.handle_stop(reply):
-                        raise gdblib.GdbError("crash during capture")
-                    continue
+            for k in range(cap["frames"]):
+                if not (first_current and k == 0):  # follow captures read the current stop
+                    g.cont()
+                    reply = g.wait_stop(30)
+                    self.pump_watcher()
+                    if reply is None:
+                        g.interrupt()
+                        raise gdblib.GdbError("retrace callback not hit (retrace %d)" %
+                                              self.current_retrace())
+                    if "40:%08x" % RETRACE_CALLBACK not in reply:  # another breakpoint first
+                        if not self.handle_stop(reply):
+                            raise gdblib.GdbError("crash during capture")
+                        continue
                 if spec is None:
                     continue
                 if layout is None:
@@ -315,12 +405,29 @@ class Session:
                               "regs": regs}
                 return False
         for b in self.breaks:
+            if pc == b["addr"] and "disarm_at" in b:
+                g.clear_break(b["addr"])
+                self.breaks.remove(b)
+                return True
             if pc == b["addr"]:
-                ev = {"retrace": self.current_retrace(), "epoch": self.epoch, "kind": "break",
-                      "name": b["name"]}
+                # retrace, registers and reads in one pipelined round trip (frequent breaks,
+                # e.g. every arena allocation, cost one stub turn each instead of one per value)
+                reads = b.get("reads", [])
+                sizes = [struct.calcsize(TYPES[r["type"]]) if "type" in r else r["size"]
+                         for r in reads]
+                if max(sizes, default=0) > gdblib.CHUNK:
+                    values, data = [g.reg(n) for n in b.get("regs", [])], [
+                        struct.pack(">I", self.current_retrace())] + g.read_batch(
+                        [(r["addr"], n) for r, n in zip(reads, sizes)])
+                else:
+                    values, data = g.regs_and_reads(b.get("regs", []), [(RETRACE_COUNT, 4)] + [
+                        (r["addr"], n) for r, n in zip(reads, sizes)])
+                ev = {"retrace": struct.unpack(">I", data[0])[0], "epoch": self.epoch,
+                      "kind": "break", "name": b["name"]}
                 if b.get("regs"):
-                    ev["regs"] = {str(n): g.reg(n) for n in b["regs"]}
-                ev.update(do_reads(g, b.get("reads", [])))
+                    ev["regs"] = {str(n): v for n, v in zip(b["regs"], values)}
+                for r, d in zip(reads, data[1:]):
+                    ev[r["name"]] = struct.unpack(TYPES[r["type"]], d)[0] if "type" in r else d.hex()
                 self.events.append(ev)
                 self.seen_breaks.add(b["name"])
                 b["hits"] = b.get("hits", 0) + 1
@@ -328,7 +435,14 @@ class Session:
                     g.clear_break(b["addr"])
                     self.breaks.remove(b)
                 for cap in self.plan.get("captures", []):
-                    if cap["anchor"].get("break") == b["name"] and cap["id"] not in self.captures:
+                    a = cap["anchor"]
+                    if a.get("break") != b["name"] or cap["id"] in self.captures or \
+                            cap["id"] in self.arming or \
+                            any(ev.get("regs", {}).get(k) != v for k, v in a.get("regs", {}).items()):
+                        continue
+                    if "until" in a:
+                        self.follow_capture(cap)
+                    else:
                         self.start_capture(cap, ev)
                 self.check_anchors()
                 return True
@@ -391,7 +505,10 @@ class Session:
                         self.g.interrupt()
                         self.g.settle()
                         stopped = True
-                    self.start_capture(cap, {"watch": cap["anchor"]})
+                    if "until" in cap["anchor"]:  # the watch only arms it: exact from here
+                        self.follow_capture(cap)
+                    else:
+                        self.start_capture(cap, {"watch": cap["anchor"]})
                 if self.epoch and self.retrace >= end:
                     if not stopped:
                         self.g.interrupt()

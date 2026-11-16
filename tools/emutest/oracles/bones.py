@@ -17,6 +17,9 @@ bones.source failing otherwise is SOURCE_MISMATCH (the importer wrote something 
 glTF); bones.bank failing while bones.source passes is ORACLE_INCONSISTENT; both failing is
 ANIM_MISMATCH; timing errors are WRONG_ANIM_TIMING. A link that judged fewer frames or bone
 samples than thresholds.json requires FAILs as INCONCLUSIVE: an oracle never passes vacuously.
+A scenario may declare `lead_blend_frames` N for a window that opens on an animation's first
+frame: up to N leading frames that blend from the previous animation are timed, not judged, and
+are left out of the bone links' required count (every other frame must still be judged).
 """
 from pathlib import Path
 import sys
@@ -159,6 +162,17 @@ def check(spec, run, golden, ctx):
         return [verdict(n, False, skip=True, detail="the actor has a remap callback: outside "
                         "the oracle's scope") for n in names]
     blended = {f["retrace"] for f in frames if abs(f.get("weight", 1) - 1) > 1e-6}
+    # lead_blend_frames (declared by the scenario): a window that starts on an animation's
+    # first frame begins with the game blending from the previous animation (weight < 1). Those
+    # leading frames are timed (anim_timing needs their previousTime) but their matrices are not
+    # predictable from one bank, so the bone links leave them out of the count they must judge.
+    # Only blending frames at the very start qualify; any other blend still makes a link
+    # INCONCLUSIVE.
+    lead = []
+    for f in frames[:spec.get("lead_blend_frames", 0)]:
+        if f["retrace"] not in blended:
+            break
+        lead.append(f["retrace"])
     character = spec["character"]
     track = spec["bank"]["track"]
     body, bank_data = disc_files(ctx["disc"], character, spec["body"]["file"],
@@ -239,7 +253,7 @@ def check(spec, run, golden, ctx):
                                                                  bool(remap))[i], t)
                 cls["source"] = ("ANIM_TRACK_DROPPED" if rest_ok and i in anim_src
                                  else "SOURCE_MISMATCH")
-    need = t["min_judged_fraction"] * len(frames) * len(order)
+    need = t["min_judged_fraction"] * (len(frames) - len(lead)) * len(order)
     status = {}
     for link in ("bank", "source"):
         if first_bad[link]:
@@ -254,8 +268,10 @@ def check(spec, run, golden, ctx):
     def detail(link):
         text = "max residual %.2e; %d of %d bone samples judged over %d frames" % (
             worst[link][0], judged[link], len(frames) * len(order), len(frames))
-        if blended:
-            text += "; %d frames blending (weight != 1) not judged" % len(blended)
+        if lead:
+            text += "; %d leading blend frame(s) declared, timed only" % len(lead)
+        if len(blended) > len(lead):
+            text += "; %d frames blending (weight != 1) not judged" % (len(blended) - len(lead))
         if first_bad[link]:
             text += "; first bad: retrace %d bone %d residual %.3g" % first_bad[link]
         return text

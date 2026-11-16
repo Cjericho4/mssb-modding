@@ -8,10 +8,11 @@ A verdict: {check, status PASS|FAIL|SKIP, class (failure class or None), detail,
 first_bad_frame, evidence, metrics}. Feature suites declare oracles in scenario JSON; a new module is
 needed only for a new kind of observation.
 """
-from . import boot, checkpoints, events, frames, bones, memory
+from . import boot, checkpoints, events, frames, bones, memory, heap
 
 KINDS = {"boot": boot.check, "checkpoints": checkpoints.check, "events": events.check,
-         "frames": frames.check, "bones": bones.check, "memory": memory.check}
+         "frames": frames.check, "bones": bones.check, "memory": memory.check,
+         "heap": heap.check}
 
 
 def verdict(check, ok, cls=None, detail="", first_bad_frame=None, evidence=(), skip=False,

@@ -1,0 +1,102 @@
+{
+ "id": "practice_pitching",
+ "comment": "Tier 2 pitching scene (S4) from Practice -> Free Play -> Free Pitching: P1 picks $character on the practice grid (default Mario), who stands on the mound (slot 0, low-detail disc body, no remap for a right-handed pitcher) with no batter and waits for P1; A at a fixed poll throws a regular pitch. S4 starts exactly on the pitch's first frame (armed by the idle watch, then polled at retrace callbacks: anim == 66) and lasts 100 frames = the whole of 66 (track 18 sequence 3, 50 raw units; its first 4 frames blend from the idle and are declared lead blend). The practice pitching bank is track 18 (fn_8001C920 with mode 2), not track 5: the two hold identical data for sequence 3 on retail.",
+ "routes": [
+  "main_menu",
+  "practice_menu",
+  "practice_free_pitching",
+  "practice_pitcher"
+ ],
+ "params": {
+  "character": 0
+ },
+ "movie_to_end": true,
+ "watches": [
+  "sceneSel",
+  "sceneState",
+  "gameMode",
+  "loadState",
+  "pad0",
+  "slot1_char",
+  "slot9_char",
+  "slot9_anim",
+  "slot0_char",
+  "slot0_anim"
+ ],
+ "breaks": [
+  "slot_fills"
+ ],
+ "captures": [
+  {
+   "id": "S4",
+   "anchor": {
+    "checkpoint": "pitcher_idle",
+    "until": {
+     "slot": 0,
+     "field": "anim",
+     "eq": 66
+    },
+    "max_frames": 200
+   },
+   "frames": 100,
+   "bones": {
+    "slot": 0
+   }
+  }
+ ],
+ "end_after": 40,
+ "oracles": [
+  {
+   "kind": "boot"
+  },
+  {
+   "kind": "checkpoints"
+  },
+  {
+   "kind": "events",
+   "breaks": [
+    "slot_fills"
+   ]
+  },
+  {
+   "kind": "frames",
+   "capture": "S4"
+  },
+  {
+   "kind": "bones",
+   "capture": "S4",
+   "slot": 0,
+   "character": "$character",
+   "body": {
+    "file": "subfile_lo"
+   },
+   "bank": {
+    "file": "subfile",
+    "track": 18
+   },
+   "source": {
+    "body": "subfile_lo",
+    "bank": "subfile"
+   },
+   "sequence_base": 63,
+   "speed": 0.5,
+   "lead_blend_frames": 4
+  },
+  {
+   "kind": "memory",
+   "id": "pitcher_slot",
+   "at": "slot_fills",
+   "where": {
+    "regs.4": 0,
+    "regs.5": "$character",
+    "regs.6": 0
+   },
+   "expect": {
+    "regs.9": 0,
+    "regs.10": 0
+   },
+   "class": "WRONG_CHARACTER",
+   "comment": "the pitcher's slot fill: slot 0, team 0, slotKind 0, variant 0 (low-detail body). Found by charID: a fill for another character leaves this check 'never seen'. (For Luigi, charID 1, the practice field's own slot-0 fill matches first: same values.)"
+  }
+ ]
+}

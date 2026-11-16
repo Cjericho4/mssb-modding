@@ -24,6 +24,45 @@ def load_routes():
     return json.loads((SCENARIOS / "routes.json").read_text())
 
 
+def load_grids():
+    return json.loads((SCENARIOS / "grids.json").read_text())
+
+
+def grid_moves(grid, target):
+    """D-pad presses from a grid's start cell to the cell holding charID `target`. Every move
+    goes through the row below the start row, which has no empty cells (the cursor stops on
+    locked cells too, measured in the practice pilot), then up or down to the target row."""
+    cells, cols = grid["cells"], grid["columns"]
+    if target in grid.get("locked", []):
+        raise ValueError("charID %d is locked on a fresh memory card (grid %s)" % (
+            target, grid["id"]))
+    if target not in cells:
+        raise ValueError("charID %d has no cell in grid %s" % (target, grid["id"]))
+    k = cells.index(target)
+    row, col = divmod(k, cols)
+    srow, scol = divmod(grid["start"], cols)
+    if k == grid["start"]:
+        return []
+    via = grid["via_row"]
+    moves = ["Down" if via > srow else "Up"] * abs(via - srow)
+    moves += ["Right" if col > scol else "Left"] * abs(col - scol)
+    moves += ["Down" if row > via else "Up"] * abs(row - via)
+    return moves
+
+
+def expand_step(s, params):
+    """A route step, or the presses of a grid step {frame, grid, target, spacing}."""
+    if "grid" not in s:
+        return [s]
+    grid = load_grids()[s["grid"]]
+    moves = grid_moves(grid, subst(s["target"], params))
+    if len(moves) > grid["max_moves"]:
+        raise ValueError("grid %s: %d moves, the route allows %d" % (
+            s["grid"], len(moves), grid["max_moves"]))
+    return [{"frame": s["frame"] + i * s["spacing"], "hold": s.get("hold", 2), "buttons": [m]}
+            for i, m in enumerate(moves)]
+
+
 def load_scenario(name):
     path = Path(name) if name.endswith(".json") else SCENARIOS / (name + ".json")
     return json.loads(path.read_text())
@@ -67,8 +106,9 @@ def checkpoints(routes, names, params):
 def input_steps(routes, names, params):
     steps = []
     for name, route, start in timeline(routes, names):
-        for s in route["steps"]:
-            s = subst(dict(s), params)
+        rparams = dict(route.get("params", {}), **params)
+        for s in [x for step in route["steps"] for x in expand_step(step, rparams)]:
+            s = subst(dict(s), rparams)
             steps.append({"at": POLLS_PER_FRAME * (start + s["frame"] + POLL_OFFSET),
                           "hold": POLLS_PER_FRAME * s.get("hold", 1),
                           "buttons": s.get("buttons", []), **({"stick": s["stick"]}
@@ -82,6 +122,13 @@ def watch_spec(name, w):
             "shift": shift, "mask": mask, "signed": signed}
 
 
+SLOT_FIELDS = {"anim": (addr.SLOT_ANIM, "s16"), "char": (addr.SLOT_CHAR_ID, "s8")}
+
+
+def slot_ptr(slot):
+    return addr.resolve("g_hugeAnimStruct") + addr.HUGE_SLOT_PTRS + 4 * slot
+
+
 def compile_plan(scenario, routes, params=None, drop_polls=(), end=None, extra=None):
     """(plan dict, movie bytes, checkpoint list) for a scenario."""
     params = dict(scenario.get("params", {}), **(params or {}))
@@ -93,7 +140,12 @@ def compile_plan(scenario, routes, params=None, drop_polls=(), end=None, extra=N
     for n in scenario.get("breaks", []):
         b = routes["breaks"][n]
         breaks.append({"name": n, "addr": addr.resolve(b["addr"]), "regs": b.get("regs", []),
-                       "limit": b.get("limit", 1)})
+                       "limit": b.get("limit", 1),
+                       **({"reads": [dict(r, addr=addr.resolve(r["addr"])) for r in b["reads"]]}
+                          if b.get("reads") else {})})
+        dis = scenario.get("disarm")  # {watch, eq, breaks}: frequent breaks needed only until then
+        if dis and n in dis["breaks"]:
+            breaks[-1]["disarm"] = {"watch": dis["watch"], "eq": dis["eq"]}
     captures = []
     for cap in scenario.get("captures", []):
         c = {"id": cap["id"], "frames": cap["frames"]}
@@ -102,15 +154,24 @@ def compile_plan(scenario, routes, params=None, drop_polls=(), end=None, extra=N
             cp = by_id[anchor["checkpoint"]]
             if "break" in cp:
                 c["anchor"] = {"break": cp["break"]}
+                if "until" in anchor:  # exact: polled at retrace callbacks from the hit on
+                    c["anchor"]["regs"] = cp.get("regs", {})
             else:
                 c["anchor"] = {"all": cp["all"]}
                 if cp.get("after"):
                     c["anchor"]["after"] = by_id[cp["after"]]["break"]
         else:
             c["anchor"] = anchor
+        if "follow" in anchor:  # exact: polled at retrace callbacks after another capture
+            c["anchor"] = {"follow": anchor["follow"]}
+        if "until" in anchor:
+            u = subst(anchor["until"], params)
+            c["anchor"].update(max_frames=anchor.get("max_frames", 600),
+                               until={"slot_ptr": slot_ptr(u["slot"]),
+                                      "offset": SLOT_FIELDS[u["field"]][0],
+                                      "type": SLOT_FIELDS[u["field"]][1], "eq": u["eq"]})
         if "bones" in cap:
-            c["bones"] = {"slot_ptr": addr.resolve("g_hugeAnimStruct") + addr.HUGE_SLOT_PTRS +
-                          4 * cap["bones"]["slot"]}
+            c["bones"] = {"slot_ptr": slot_ptr(cap["bones"]["slot"])}
         captures.append(c)
     total = sum(routes["routes"][n]["length"] for n in names)
     plan = {"end_retrace": end if end is not None else total + scenario.get("end_after", 0),
@@ -118,12 +179,21 @@ def compile_plan(scenario, routes, params=None, drop_polls=(), end=None, extra=N
             "watch": watches, "breaks": breaks,
             "crash": [{"name": n, "addr": addr.resolve(n)} for n in routes.get("crash", [])],
             "captures": captures}
+    if scenario.get("no_dump"):  # memory-only scenes: no PNG frame dumps (faster)
+        plan["no_dump"] = True
     if any(c.get("frames", 0) and "bones" in c for c in captures):
         last = max(cps, key=lambda c: c["window"][1])["window"][1] if cps else 0
         plan["end_retrace"] = max(plan["end_retrace"], last + max(c["frames"] for c in captures))
     plan.update(extra or {})
     steps = input_steps(routes, names, params)
-    movie = dtm.build(steps, drop=drop_polls)
+    tail = 60
+    if scenario.get("movie_to_end"):
+        # Dolphin applies the movie header's settings (fast disc speed among them) only while
+        # the movie plays: a load after the last record runs at another disc speed (practice
+        # pilot: the batter's load took 9 frames longer). Keep the movie going to the end.
+        last = max((s["at"] + s["hold"] for s in steps), default=0)
+        tail = max(tail, POLLS_PER_FRAME * (plan["end_retrace"] + POLL_OFFSET) + 120 - last)
+    movie = dtm.build(steps, tail=tail, drop=drop_polls)
     return plan, movie, cps
 
 

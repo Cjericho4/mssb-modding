@@ -1,5 +1,6 @@
 """memory: values captured at a breakpoint (registers, reads), at a capture anchor or in an end
-snapshot equal what the scenario expects, e.g. the preview loader's charID argument."""
+snapshot equal what the scenario expects, e.g. the preview loader's charID argument. `where`
+picks the first hit of a breakpoint whose values match (e.g. the slot-fill call for slot 9)."""
 
 
 def lookup(record, path):
@@ -15,7 +16,9 @@ def check(spec, run, golden, ctx):
     name = "memory.%s" % spec["id"]
     s = run["session"]
     at = spec["at"]
-    record = next((e for e in s["events"] if e["kind"] == "break" and e["name"] == at), None)
+    where = spec.get("where", {})
+    record = next((e for e in s["events"] if e["kind"] == "break" and e["name"] == at and
+                   all(lookup(e, k) == v for k, v in where.items())), None)
     if record is None and at in s["captures"]:
         record = s["captures"][at]["reads"]
     if record is None:

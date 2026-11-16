@@ -4,7 +4,10 @@ patched disc and judge it against the reference disc's golden run.
 
     py emutest.py run     --disc <patched disc> [--reference <retail disc>] [--scenario tier1_preview]
                           [--source-gltf edited.gltf] [--no-canaries]
+    py emutest.py run     --fixture G1 [--scenario tier1_preview]   # build an expected.json fixture
+                          (disc + source glTF) from the reference and judge it by its own target
     py emutest.py golden  [--reference <retail disc>] [--scenario tier1_preview] [--refresh]
+    (run and golden take --param NAME=VALUE, e.g. --scenario practice_batting --param character=10)
     py emutest.py goto    <route> --disc <disc> [--frames 5] [--character N] [--read ADDR:SIZE]
     py emutest.py audit   --disc <patched disc> [--reference <retail disc>]
     py emutest.py replay  <run id> [--disc <same disc, if it moved>]
@@ -277,6 +280,7 @@ def finish(sessions):
 # --- scenarios ------------------------------------------------------------------------------
 def prepare(name, params=None, drop=()):
     scen = sc.load_scenario(name)
+    scen["params"] = dict(scen.get("params", {}), **(params or {}))  # --param overrides
     plan, movie, cps = sc.compile_plan(scen, sc.load_routes(), params, drop_polls=drop)
     plan["wall_timeout"] = thresholds()["timeouts"]["wall_seconds"]
     return scen, plan, movie, cps
@@ -303,8 +307,12 @@ def session_fingerprint(run):
     """Hash of what a session observed: breakpoint and watch events (game proper), capture
     frames (PNG bytes), bone tables. Two runs of the same inputs must give the same one."""
     s = run["session"]
+    # by (retrace, kind), each kind in its own order: breaks are logged at stops and watches when
+    # the MemoryWatcher socket is drained, so their interleaving within a frame is wall-clock
     events = [{k: e[k] for k in ("retrace", "kind", "name", "value", "regs") if k in e}
-              for e in sc.final_epoch(s["events"]) if e["kind"] in ("break", "watch")]
+              for e in sorted(sc.final_epoch(s["events"]), key=lambda e: (
+                  e.get("epoch", 0), e["retrace"], e["kind"]))
+              if e["kind"] in ("break", "watch")]
     frames = {c: oracles.frames.frame_hashes(run, c) for c in s["capture_frames"]}
     blob = json.dumps({"events": events, "frames": frames, "bones": s["bones"]}, sort_keys=True)
     return hashlib.sha256(blob.encode()).hexdigest()
@@ -317,13 +325,14 @@ def golden_key(reference_hash, name, plan, movie):
     return hashlib.sha256(blob.encode()).hexdigest()[:20]
 
 
-def ensure_golden(reference, name, work, refresh=False, ref_hash=None, keep_all=False):
+def ensure_golden(reference, name, work, refresh=False, ref_hash=None, keep_all=False,
+                  params=None):
     """(golden run, golden meta). The golden is two runs of the reference disc in one run folder
     (kind golden); the cache entry <work>/golden/<scenario>/<key>.json points at it. A cached
     golden is re-fingerprinted on every use: a changed file makes self_determinism FAIL
     (GOLDEN_ALTERED), so the run is INVALID."""
     ensure_image()  # before the key: the key holds the image ID
-    scen, plan, movie, cps = prepare(name)
+    scen, plan, movie, cps = prepare(name, params)
     ref_hash = ref_hash or disc_hash(reference)
     key = golden_key(ref_hash, name, plan, movie)
     cache = Path(work) / "golden" / name
@@ -510,20 +519,43 @@ def copy_source(path, folder):
 
 
 # --- commands -------------------------------------------------------------------------------
+def parse_params(items):
+    """--param name=value (repeatable): scenario parameters, e.g. character=10; integers as
+    integers. The golden is keyed by the compiled plan, so each value gets its own golden."""
+    out = {}
+    for item in items or []:
+        key, _, value = item.partition("=")
+        out[key] = int(value) if value.lstrip("-").isdigit() else value
+    return out
+
+
 def cmd_run(args):
     t_start = time.time()
     work = Path(args.work)
     reference = reference_arg(args.reference)
     suite = load_json(HERE / "expected.json")["suites"].get(args.scenario, {})
-    expect = suite.get("target", {}).get("checks", {})
+    fixture = None
+    if args.fixture:
+        fixture = suite.get("fixtures", {}).get(args.fixture)
+        if fixture is None:
+            raise HarnessError("expected.json has no fixture %s for scenario %s (has: %s)" % (
+                args.fixture, args.scenario, ", ".join(suite.get("fixtures", {})) or "none"))
+    elif not args.disc:
+        raise HarnessError("run needs --disc or --fixture")
+    expect = (fixture or suite).get("target", {}).get("checks", {})
     timings = {}
     t0 = time.time()
     ref_hash = disc_hash(reference)
+    params = parse_params(args.param)
     golden, gmeta = ensure_golden(reference, args.scenario, work, ref_hash=ref_hash,
-                                  keep_all=args.keep_all)
+                                  keep_all=args.keep_all, params=params)
     timings["golden"] = time.time() - t0
     with Run(work, "run", args.scenario, args.keep_all) as run:
         out, meta = run.folder, run.meta
+        if fixture:  # the fixture's disc and its source glTF, built from the reference (cached)
+            args.disc, args.source_gltf = fixtures.build_fixture(fixture["disc"], reference, work,
+                                                                 ref_hash)
+            meta["fixture"] = args.fixture
         disc_h = disc_hash(args.disc)
         unlocked = meta["lock_mismatch"]
         if unlocked:
@@ -532,18 +564,19 @@ def cmd_run(args):
                                else (None, None))
         meta.update(golden_run=gmeta["run_id"], source_gltf=args.source_gltf,
                     source_hash=source_hash, reference=str(reference), reference_hash=ref_hash)
-        scen, plan, movie, cps = prepare(args.scenario)
-        meta["checkpoints"] = cps
+        scen, plan, movie, cps = prepare(args.scenario, params)
+        meta["checkpoints"], meta["params"] = cps, scen["params"]
         ensure_image()
         jobs = {"target": (args.disc, plan, movie, disc_h)}
         canary_specs = {} if args.no_canaries else suite.get("canaries", {})
+        canary_specs = {n: sc.subst(spec, scen["params"]) for n, spec in canary_specs.items()}
         for name, spec in canary_specs.items():
             disc, h = reference, ref_hash
             if isinstance(spec.get("disc"), dict):
                 disc = fixtures.build_disc(spec["disc"], reference, work, ref_hash)
                 h = disc_hash(disc)
             drop = fixtures.drop_polls(spec["movie"]["drop_frames"]) if "movie" in spec else ()
-            _, cplan, cmovie, _ = prepare(args.scenario, drop=drop)
+            _, cplan, cmovie, _ = prepare(args.scenario, params, drop=drop)
             jobs[name] = (disc, cplan, cmovie, h)
         t0 = time.time()
         started = {name: start_session(d, p, m, out / name, run, name, h)
@@ -571,14 +604,16 @@ def cmd_run(args):
         det = gmeta["self_determinism"]
         state = overall(target_all, det, canaries, unlocked, guarded=bool(canary_specs),
                         expect=expect)
-        want = suite.get("target", {}).get("overall")
+        want = (fixture or suite).get("target", {}).get("overall")
         timings["total"] = time.time() - t_start
         timings = {k: round(v, 1) for k, v in timings.items()}
         run.metrics = {"timings": timings, "session": session_metrics(runs["target"]),
                        **verdict_metrics(target_all),
                        "canaries": {n: c["ok"] for n, c in canaries.items()}}
         report = {"id": run.id, "git_commit": meta["git_commit"], "lock_hash": meta["lock_hash"],
-                  "scenario": args.scenario, "overall": state, "expected": want,
+                  "scenario": args.scenario, "params": scen["params"], "fixture": args.fixture,
+                  "overall": state,
+                  "expected": want,
                   "matches_expected": state == want,
                   "disc": str(args.disc), "disc_hash": disc_h, "reference": str(reference),
                   "reference_hash": ref_hash, "source_gltf": args.source_gltf,
@@ -605,7 +640,8 @@ def cmd_run(args):
 
 def cmd_golden(args):
     _, meta = ensure_golden(reference_arg(args.reference), args.scenario, Path(args.work),
-                            refresh=args.refresh, keep_all=args.keep_all)
+                            refresh=args.refresh, keep_all=args.keep_all,
+                            params=parse_params(args.param))
     log(json.dumps(dict({k: meta[k] for k in ("key", "golden_hash", "run_id", "created")},
                         self_determinism=meta["self_determinism"]["status"],
                         refreshed_from=meta.get("refreshed_from")), indent=1))
@@ -826,16 +862,21 @@ def main(argv=None):
                         help="never prune capture frames of old runs")
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("run")
-    p.add_argument("--disc", required=True)
+    p.add_argument("--disc")
+    p.add_argument("--fixture", help="build this expected.json fixture of the scenario (disc and "
+                   "source glTF) from the reference instead of --disc/--source-gltf")
     p.add_argument("--reference")
     p.add_argument("--scenario", default="tier1_preview")
     p.add_argument("--source-gltf", help="the glTF the edit was made from (bones.source); "
                    "copied into the run folder")
     p.add_argument("--no-canaries", action="store_true",
                    help="skip the canaries (quick look; the result is then UNGUARDED, never PASS)")
+    p.add_argument("--param", action="append", metavar="NAME=VALUE",
+                   help="scenario parameter, e.g. character=10 (repeatable)")
     p = sub.add_parser("golden")
     p.add_argument("--reference")
     p.add_argument("--scenario", default="tier1_preview")
+    p.add_argument("--param", action="append", metavar="NAME=VALUE")
     p.add_argument("--refresh", action="store_true")
     p = sub.add_parser("goto")
     p.add_argument("route")

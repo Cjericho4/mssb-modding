@@ -1,0 +1,50 @@
+{
+ "id": "exhibition_heap",
+ "comment": "Memory scene: a 1P exhibition match on a fresh card (Mario vs Luigi captains, random teammates, Mario Stadium, P1 fields and pitches with A every 120 frames) from the main menu through the first hit into play and a home run, logging the game's two-ended bump arena (lbl_803C7898 = {gap, low, high}; the model pools come from it and nothing checks exhaustion). Every arena writer's return is a breakpoint that reads the three words until the first pitch (menus, NOW LOADING, the exhibition model pool fn_80018270 = 5H+10L, match setup: the minimum is there); after it the allocation churn of gameplay (hundreds of small alloc/free pairs per play) is followed by the end-of-frame watches only (in the pilot, the watch minimum equalled the breakpoint minimum in every phase). The heap oracle reports the minimum gap, the pool request and the largest blocks (full table in <session>/heap.json) and FAILs HEAP_LOW below thresholds.json heap.min_gap_bytes. No frames are dumped.",
+ "routes": [
+  "main_menu",
+  "exhibition_setup",
+  "exhibition_match"
+ ],
+ "params": {},
+ "movie_to_end": true,
+ "no_dump": true,
+ "watches": [
+  "sceneSel",
+  "sceneState",
+  "gameMode",
+  "loadState",
+  "slot0_char",
+  "slot0_anim",
+  "heap_gap",
+  "heap_low",
+  "heap_high"
+ ],
+ "breaks": [
+  "heap_alloc_lo",
+  "heap_alloc_hi",
+  "heap_resize",
+  "heap_free",
+  "heap_set",
+  "pool4",
+  "pool4b",
+  "pool_exh",
+  "slot_fills_all"
+ ],
+ "disarm": {
+  "watch": "slot0_anim",
+  "eq": 66,
+  "breaks": ["heap_alloc_lo", "heap_alloc_hi", "heap_resize", "heap_free"]
+ },
+ "captures": [],
+ "end_after": 0,
+ "oracles": [
+  {"kind": "boot"},
+  {"kind": "checkpoints"},
+  {"kind": "events", "breaks": ["slot_fills_all"]},
+  {"kind": "heap",
+   "breaks": ["heap_alloc_lo", "heap_alloc_hi", "heap_resize", "heap_free", "heap_set"],
+   "pools": ["pool4", "pool4b", "pool_exh"],
+   "watch": "heap_gap"}
+ ]
+}

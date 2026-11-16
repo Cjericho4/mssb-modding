@@ -1,0 +1,138 @@
+{
+ "id": "practice_batting",
+ "comment": "Tier 2 batting scene (S2 stance, S3 swing) from Practice -> Free Play -> Free Batting: P1 picks $character on the practice grid (default Mario, the cursor's start; any character unlocked on a fresh card via grids.json), the batter stands in against a pitching machine and swings at a fixed poll ~150 frames into the stance. S2 = the stance's first 120 frames (animation 75, track 10 sequence 0, 60 raw units at 0.5 per frame: exactly one pass, then the game re-dispatches 75 with a 10-frame blend), from the first retrace callback after the batter's slot fill at which slot 9 plays 75 (exact). S3 starts exactly on the swing's first frame (a follow capture polled at retrace callbacks: anim == 77) and lasts 28 frames: 77 (12 updates, the first a declared lead blend from the stance) and the follow-through 80 (16 updates). The batter is slot 9, remapped (boneRemap set, like the preview), variant 1 = the hi body from ARAM; the practice batting bank is track 10 (fn_80014D4C/fn_8001C67C_animation with mode 2), not track 2 \u2014 the two hold identical data for sequences 0..5 on retail, so only an edit tells them apart (proposal README). The movie runs to the end of the scenario (movie_to_end).",
+ "routes": [
+  "main_menu",
+  "practice_menu",
+  "practice_free_batting",
+  "practice_batter"
+ ],
+ "params": {
+  "character": 0
+ },
+ "movie_to_end": true,
+ "watches": [
+  "sceneSel",
+  "sceneState",
+  "gameMode",
+  "loadState",
+  "pad0",
+  "slot1_char",
+  "slot9_char",
+  "slot9_anim"
+ ],
+ "breaks": [
+  "slot_fills"
+ ],
+ "captures": [
+  {
+   "id": "S2",
+   "anchor": {
+    "checkpoint": "batter_loaded",
+    "until": {
+     "slot": 9,
+     "field": "anim",
+     "eq": 75
+    },
+    "max_frames": 120
+   },
+   "frames": 120,
+   "bones": {
+    "slot": 9
+   }
+  },
+  {
+   "id": "S3",
+   "anchor": {
+    "follow": "S2",
+    "until": {
+     "slot": 9,
+     "field": "anim",
+     "eq": 77
+    },
+    "max_frames": 120
+   },
+   "frames": 28,
+   "bones": {
+    "slot": 9
+   }
+  }
+ ],
+ "end_after": 40,
+ "oracles": [
+  {
+   "kind": "boot"
+  },
+  {
+   "kind": "checkpoints"
+  },
+  {
+   "kind": "events",
+   "breaks": [
+    "slot_fills"
+   ]
+  },
+  {
+   "kind": "frames",
+   "capture": "S2"
+  },
+  {
+   "kind": "frames",
+   "capture": "S3"
+  },
+  {
+   "kind": "bones",
+   "capture": "S2",
+   "slot": 9,
+   "character": "$character",
+   "body": {
+    "file": "master_body"
+   },
+   "bank": {
+    "file": "subfile",
+    "track": 10
+   },
+   "source": {
+    "body": "subfile_hi",
+    "bank": "subfile"
+   },
+   "sequence_base": 75,
+   "speed": 0.5
+  },
+  {
+   "kind": "bones",
+   "capture": "S3",
+   "slot": 9,
+   "character": "$character",
+   "body": {
+    "file": "master_body"
+   },
+   "bank": {
+    "file": "subfile",
+    "track": 10
+   },
+   "source": {
+    "body": "subfile_hi",
+    "bank": "subfile"
+   },
+   "sequence_base": 75,
+   "speed": 0.5,
+   "lead_blend_frames": 1
+  },
+  {
+   "kind": "memory",
+   "id": "batter_slot",
+   "at": "slot_fills",
+   "where": {
+    "regs.4": 9,
+    "regs.6": 1
+   },
+   "expect": {
+    "regs.5": "$character",
+    "regs.9": 9,
+    "regs.10": 1
+   },
+   "class": "WRONG_CHARACTER"
+  }
+ ]
+}

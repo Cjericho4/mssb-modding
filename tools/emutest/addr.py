@@ -30,6 +30,20 @@ SYMBOLS = {
     "OSPanic": (0x8006F860, 0x12C),
     "__OSUnhandledException": (0x8006FBA4, 0x2E8),
     "PADRead": (0x8007E188, 0x300),
+    # the game's two-ended bump arena (model pools come from it; no exhaustion check)
+    "lbl_803C7898": (0x803C7898, 0xC),         # arena {gap, low cursor, high cursor}
+    "_OSAllocFromHeap": (0x800ACFD0, 0x4C),    # low-end alloc (align r3, size r4); blr at +0x48
+    "fn_800ACF34": (0x800ACF34, 0x44),         # high-end alloc (align r3, size r4); blr at +0x40
+    "fn_800ACF78": (0x800ACF78, 0x38),         # resize the last low block (r3 block, r4 size)
+    "fn_800ACFB0": (0x800ACFB0, 0x20),         # free the last low block (low = its start)
+    "fn_800AD054": (0x800AD054, 0x1C),         # set the arena (r3 low, r4 high)
+    "fn_80018024": (0x80018024, 0x24C),        # four-body model pool (4B / mode 6: 4(B+A))
+    "fn_80018270": (0x80018270, 0x650),        # exhibition model pool (5H+10L)
+    "fn_8001A3FC": (0x8001A3FC, 0x2B4),        # model setup from the active roster
+    "fn_8001D2D4": (0x8001D2D4, 0x8A0),        # per-frame actor update (gameplay)
+    "__OSArenaLo": (0x803CB910, 0x4),
+    "__OSArenaHi": (0x803CBD90, 0x4),
+    "lbl_80366158": (0x80366158, 0x30),        # saved scene arena bounds (+0 low, +4 high)
 }
 
 # Struct offsets the oracles read (EMUTEST_DESIGN.md §3.2; mssb-dtk include/Unknown/gap_8001196C.h,

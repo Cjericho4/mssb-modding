@@ -157,6 +157,31 @@ class Gdb:
             k += count
         return out
 
+    def regs_and_reads(self, regs, ranges):
+        """Registers (p) and memory ranges (m, each <= CHUNK) in one pipelined round trip, for a
+        CPU already stopped and settled; returns ([int per reg], [bytes per range])."""
+        for n in regs:
+            self.send("p%x" % n)
+        for addr, size in ranges:
+            self.send("m%x,%x" % (addr, size))
+        out = []
+        for k in range(len(regs) + len(ranges)):
+            while True:
+                reply = self.recv(30)
+                if reply is None:
+                    raise GdbError("no reply in a register/memory batch")
+                if reply[:1] not in ("T", "S") and reply != "":
+                    break
+            if reply.startswith("E"):
+                raise GdbError("batch item %d -> %s" % (k, reply[:20]))
+            out.append(reply)
+        values = [int(r[:8], 16) for r in out[:len(regs)]]
+        data = [bytes.fromhex(r) for r in out[len(regs):]]
+        for (addr, size), d in zip(ranges, data):
+            if len(d) != size:
+                raise GdbError("m%x,%x -> %d bytes" % (addr, size, len(d)))
+        return values, data
+
     def read(self, addr, size):
         return self.read_batch([(addr, size)])[0]
 

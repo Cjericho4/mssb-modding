@@ -7,14 +7,31 @@
   "loadState": {"addr": "g_hugeAnimStruct+0x2D77", "type": "u8"},
   "pad0": {"addr": "lbl_803C77B8", "type": "u32"},
   "slot0_char": {"addr": "g_hugeAnimStruct+0x2C50", "offsets": [594], "type": "s8"},
-  "slot0_anim": {"addr": "g_hugeAnimStruct+0x2C50", "offsets": [98], "type": "s16"}
+  "slot0_anim": {"addr": "g_hugeAnimStruct+0x2C50", "offsets": [98], "type": "s16"},
+  "slot1_char": {"addr": "g_hugeAnimStruct+0x2C54", "offsets": [594], "type": "s8"},
+  "slot9_char": {"addr": "g_hugeAnimStruct+0x2C74", "offsets": [594], "type": "s8"},
+  "slot9_anim": {"addr": "g_hugeAnimStruct+0x2C74", "offsets": [98], "type": "s16"},
+  "heap_gap": {"addr": "lbl_803C7898", "type": "u32"},
+  "heap_low": {"addr": "lbl_803C7898+4", "type": "u32"},
+  "heap_high": {"addr": "lbl_803C7898+8", "type": "u32"}
  },
  "breaks": {
   "preview": {"addr": "fn_80016710", "regs": [3, 4, 67], "limit": 1, "comment": "r3 charID, r4 slot, r67 LR"},
   "slot_fill": {"addr": "fn_8001758C", "regs": [4, 5, 6, 7, 9, 10], "limit": 1, "comment": "r4 slot, r5 charID, r6 team, r7 player, r9 slotKind, r10 variant"},
   "model_built": {"addr": "fn_80017814", "regs": [4, 5], "limit": 1},
   "track15": {"addr": "fn_80021BBC", "regs": [3], "limit": 1, "comment": "track-15 bank from ARAM master[432+charID]"},
-  "subitems": {"addr": "fn_80012B90", "regs": [], "limit": 1}
+  "subitems": {"addr": "fn_80012B90", "regs": [], "limit": 1},
+  "slot_fills": {"addr": "fn_8001758C", "regs": [4, 5, 6, 7, 9, 10], "limit": 40, "comment": "every slot fill of a practice path (each call is seen twice): the 9 practice-field fielders, the select-screen preview (slot 9, team 0) and the batter (slot 9, team 1); r4 slot, r5 charID, r6 team, r7 player, r9 slotKind, r10 variant"},
+  "heap_alloc_lo": {"addr": "_OSAllocFromHeap+0x48", "regs": [3, 7, 8, 67], "reads": [{"name": "gap", "addr": "lbl_803C7898", "type": "u32"}, {"name": "low", "addr": "lbl_803C7898+4", "type": "u32"}, {"name": "high", "addr": "lbl_803C7898+8", "type": "u32"}], "limit": 0, "comment": "blr of the game arena's low-end alloc (every hit): r3 block, r7 its end = the new low cursor, r8 the old low, r67 caller; reads = the arena after it"},
+  "heap_alloc_hi": {"addr": "fn_800ACF34+0x40", "regs": [3, 6, 7, 67], "reads": [{"name": "gap", "addr": "lbl_803C7898", "type": "u32"}, {"name": "low", "addr": "lbl_803C7898+4", "type": "u32"}, {"name": "high", "addr": "lbl_803C7898+8", "type": "u32"}], "limit": 0, "comment": "blr of the high-end alloc: r6 the old high cursor, r7 the new high (block - 8), r67 caller"},
+  "heap_resize": {"addr": "fn_800ACF78+0x34", "regs": [3, 67], "reads": [{"name": "gap", "addr": "lbl_803C7898", "type": "u32"}, {"name": "low", "addr": "lbl_803C7898+4", "type": "u32"}, {"name": "high", "addr": "lbl_803C7898+8", "type": "u32"}], "limit": 0, "comment": "blr of resize-the-last-low-block (r3 block)"},
+  "heap_free": {"addr": "fn_800ACFB0+0x1C", "regs": [3, 67], "reads": [{"name": "gap", "addr": "lbl_803C7898", "type": "u32"}, {"name": "low", "addr": "lbl_803C7898+4", "type": "u32"}, {"name": "high", "addr": "lbl_803C7898+8", "type": "u32"}], "limit": 0, "comment": "blr of free-the-last-low-block (low = the block's start)"},
+  "heap_set": {"addr": "fn_800AD054+0x18", "regs": [3, 4, 67], "reads": [{"name": "gap", "addr": "lbl_803C7898", "type": "u32"}, {"name": "low", "addr": "lbl_803C7898+4", "type": "u32"}, {"name": "high", "addr": "lbl_803C7898+8", "type": "u32"}], "limit": 0, "comment": "blr of set-arena (r3 low, r4 high): scene bounds restored"},
+  "pool4": {"addr": "fn_80018024+0x12C", "regs": [4, 67], "reads": [{"name": "gap", "addr": "lbl_803C7898", "type": "u32"}, {"name": "low", "addr": "lbl_803C7898+4", "type": "u32"}, {"name": "high", "addr": "lbl_803C7898+8", "type": "u32"}, {"name": "os_lo", "addr": "__OSArenaLo", "type": "u32"}, {"name": "os_hi", "addr": "__OSArenaHi", "type": "u32"}, {"name": "scene_lo", "addr": "lbl_80366158", "type": "u32"}, {"name": "scene_hi", "addr": "lbl_80366158+4", "type": "u32"}], "limit": 0, "comment": "bl _OSAllocFromHeap of the four-body model pool, mode 6 (Toy Field): r4 = 4(B+A)"},
+  "pool4b": {"addr": "fn_80018024+0x148", "regs": [4, 67], "reads": [{"name": "gap", "addr": "lbl_803C7898", "type": "u32"}, {"name": "low", "addr": "lbl_803C7898+4", "type": "u32"}, {"name": "high", "addr": "lbl_803C7898+8", "type": "u32"}, {"name": "os_lo", "addr": "__OSArenaLo", "type": "u32"}, {"name": "os_hi", "addr": "__OSArenaHi", "type": "u32"}, {"name": "scene_lo", "addr": "lbl_80366158", "type": "u32"}, {"name": "scene_hi", "addr": "lbl_80366158+4", "type": "u32"}], "limit": 0, "comment": "bl _OSAllocFromHeap of the four-body model pool: r4 = 4B"},
+  "pool_exh": {"addr": "fn_80018270+0x4D0", "regs": [4, 67], "reads": [{"name": "gap", "addr": "lbl_803C7898", "type": "u32"}, {"name": "low", "addr": "lbl_803C7898+4", "type": "u32"}, {"name": "high", "addr": "lbl_803C7898+8", "type": "u32"}, {"name": "os_lo", "addr": "__OSArenaLo", "type": "u32"}, {"name": "os_hi", "addr": "__OSArenaHi", "type": "u32"}, {"name": "scene_lo", "addr": "lbl_80366158", "type": "u32"}, {"name": "scene_hi", "addr": "lbl_80366158+4", "type": "u32"}], "limit": 0, "comment": "bl _OSAllocFromHeap of the exhibition model pool: r4 = 5H+10L (H, L = the largest hi/lo body on the rosters)"},
+  "slot_fills_all": {"addr": "fn_8001758C", "regs": [4, 5, 6, 7, 9, 10], "limit": 0, "comment": "every slot fill (no limit): r4 slot, r5 charID, r6 team, r7 player, r9 slotKind, r10 variant"},
+  "actor_update": {"addr": "fn_8001D2D4", "regs": [3], "reads": [{"name": "gap", "addr": "lbl_803C7898", "type": "u32"}, {"name": "low", "addr": "lbl_803C7898+4", "type": "u32"}, {"name": "high", "addr": "lbl_803C7898+8", "type": "u32"}], "limit": 1, "comment": "per-frame actor update: its first call = gameplay running"}
  },
  "crash": ["OSPanic", "__OSUnhandledException"],
  "routes": {
@@ -65,6 +82,168 @@
    "checkpoints": [
     {"id": "preview_requested", "kind": "load", "break": "preview", "regs": {"3": "$character", "4": 0}, "window": [165, 230]},
     {"id": "preview_ready", "kind": "load", "all": {"loadState": 0, "slot0_char": "$character", "slot0_anim": 105}, "after": "preview_requested", "window": [165, 230], "on_miss": "HANG"}
+   ]
+  },
+  "practice_menu": {
+   "comment": "main menu: Down x4 to Practice, A; NOW LOADING (the practice field's nine fielders load into slots 0..8: charIDs 1,21,22,20,23,43,44,16,45), then Select Practice (Pitching, Batting, Fielding, Baserunning, Free Play) with the cursor on Pitching. The lessons (Batting -> Hitting, ...) always use Mario against Luigi with tutorial text; Free Play lets P1 pick the character",
+   "after": "main_menu",
+   "length": 760,
+   "steps": [
+    {"frame": 23, "hold": 2, "buttons": ["Down"]},
+    {"frame": 73, "hold": 2, "buttons": ["Down"]},
+    {"frame": 123, "hold": 2, "buttons": ["Down"]},
+    {"frame": 173, "hold": 2, "buttons": ["Down"]},
+    {"frame": 273, "hold": 2, "buttons": ["A"]}
+   ],
+   "checkpoints": [
+    {"id": "practice_chosen", "kind": "input", "all": {"gameMode": 2}, "window": [260, 290]},
+    {"id": "practice_field_loaded", "kind": "load", "all": {"gameMode": 2, "slot1_char": 21}, "after": "practice_chosen", "window": [300, 700]}
+   ]
+  },
+  "practice_free_batting": {
+   "comment": "Select Practice: Right x4 to Free Play, A; the lesson list (Free Batting, Free Pitching, Free Batting and Baserunning, Free Fielding) opens on Free Batting, A; the character select opens with the cursor on Mario and his 3D preview in slot 9 (team 0, variant 1, extra-bank pose 105). X switches the batting side, L the colour, R picks at random: none is pressed",
+   "after": "practice_menu",
+   "length": 430,
+   "steps": [
+    {"frame": 20, "hold": 2, "buttons": ["Right"]},
+    {"frame": 50, "hold": 2, "buttons": ["Right"]},
+    {"frame": 80, "hold": 2, "buttons": ["Right"]},
+    {"frame": 110, "hold": 2, "buttons": ["Right"]},
+    {"frame": 170, "hold": 2, "buttons": ["A"]},
+    {"frame": 300, "hold": 2, "buttons": ["A"]}
+   ],
+   "checkpoints": [
+    {"id": "batting_select_ready", "kind": "load", "all": {"loadState": 0, "slot9_char": 0, "slot9_anim": 105}, "window": [300, 430], "on_miss": "HANG"}
+   ]
+  },
+  "practice_batter": {
+   "comment": "Free Batting character select: cursor to $character (grids.json practice; up to 13 presses 20 frames apart, the preview reloads ~22 frames after the last), A at 340 confirms; the batter loads into slot 9 (team 1, variant 1 = hi body from ARAM) and stands in (animation 75, track 10 = the practice batting bank, sequence 0) facing a pitching machine that throws every 313 frames (no pitcher character, no RNG on screen before the first pitch). A at 605 (~150 frames into the stance, ~20 before the first pitch arrives) swings: 77 (sequence 2, 12 updates, the first blending from the stance) then 80 (sequence 5, follow-through, 16 updates) without a blend between them",
+   "after": "practice_free_batting",
+   "length": 700,
+   "params": {"character": 0},
+   "steps": [
+    {"frame": 10, "grid": "practice", "target": "$character", "spacing": 20},
+    {"frame": 340, "hold": 2, "buttons": ["A"]},
+    {"frame": 605, "hold": 2, "buttons": ["A"]}
+   ],
+   "checkpoints": [
+    {"id": "batter_loaded", "kind": "load", "break": "slot_fills", "regs": {"4": 9, "5": "$character", "6": 1}, "window": [340, 520], "on_miss": "WRONG_CHARACTER"},
+    {"id": "stance", "kind": "load", "all": {"slot9_char": "$character", "slot9_anim": 75}, "after": "batter_loaded", "window": [340, 560], "on_miss": "HANG"},
+    {"id": "swing", "kind": "input", "all": {"slot9_anim": 77}, "after": "stance", "window": [600, 625]}
+   ]
+  },
+  "practice_free_pitching": {
+   "comment": "Select Practice: Right x4 to Free Play, A; the lesson list opens on Free Batting: Down to Free Pitching, A; the same character select as Free Batting opens with the cursor on Mario and his 3D preview in slot 9 (team 0, variant 1, pose 105)",
+   "after": "practice_menu",
+   "length": 430,
+   "steps": [
+    {"frame": 20, "hold": 2, "buttons": ["Right"]},
+    {"frame": 50, "hold": 2, "buttons": ["Right"]},
+    {"frame": 80, "hold": 2, "buttons": ["Right"]},
+    {"frame": 110, "hold": 2, "buttons": ["Right"]},
+    {"frame": 170, "hold": 2, "buttons": ["A"]},
+    {"frame": 250, "hold": 2, "buttons": ["Down"]},
+    {"frame": 300, "hold": 2, "buttons": ["A"]}
+   ],
+   "checkpoints": [
+    {"id": "pitching_select_ready", "kind": "load", "all": {"loadState": 0, "slot9_char": 0, "slot9_anim": 105}, "window": [300, 430], "on_miss": "HANG"}
+   ]
+  },
+  "practice_pitcher": {
+   "comment": "Free Pitching character select: cursor to $character (grids.json practice), A at 340 confirms; the pitcher loads into slot 0 (team 0, slotKind 0, variant 0 = the low-detail body, disc subfile c*19+1) on the mound with no batter, and waits in the pitcher idle (animation 63, track 18 = the practice pitching bank, sequence 0) for P1. A at 600 (~95 frames into the idle) throws a regular pitch: 66 (sequence 3, 50 raw units = 100 updates, the first 4 blending from the idle), then 74 and the recovery 67",
+   "after": "practice_free_pitching",
+   "length": 760,
+   "params": {"character": 0},
+   "steps": [
+    {"frame": 10, "grid": "practice", "target": "$character", "spacing": 20},
+    {"frame": 340, "hold": 2, "buttons": ["A"]},
+    {"frame": 600, "hold": 2, "buttons": ["A"]}
+   ],
+   "checkpoints": [
+    {"id": "pitcher_loaded", "kind": "load", "break": "slot_fills", "regs": {"4": 0, "5": "$character", "6": 0}, "after": "pitching_select_ready", "window": [340, 520], "on_miss": "WRONG_CHARACTER"},
+    {"id": "pitcher_idle", "kind": "load", "all": {"slot0_char": "$character", "slot0_anim": 63}, "after": "pitcher_loaded", "window": [340, 560], "on_miss": "HANG"},
+    {"id": "pitch", "kind": "input", "all": {"slot0_anim": 66}, "after": "pitcher_idle", "window": [600, 640]}
+   ]
+  },
+  "exhibition_setup": {
+   "comment": "main menu (cursor on Exhibition): A at 30 opens Select Team Captains with the cursor on Mario; A (120) = P1's captain Mario, A (240) = the COM captain Luigi (the cursor moves on by itself); Select Teammates opens with the cursor on Random: A (480) fills P1's team at random (menus RNG, fixed by the movie), A (600) = OK, A (720) Random for the COM team, A (840) OK, the CPU Level box opens on Weak: A (960); Batting Order: A (1080) OK for P1, A (1200) for COM; Select Ball Park opens on Mario Stadium: A (1320); Game Settings (First Bat, Star Skills on, 3 innings, Mercy on) opens on START GAME: A (1440) leaves the menus (sceneSel 4). Fresh memory card: only the default stadium and characters",
+   "after": "main_menu",
+   "length": 1500,
+   "steps": [
+    {"frame": 30, "hold": 2, "buttons": ["A"]},
+    {"frame": 120, "hold": 2, "buttons": ["A"]},
+    {"frame": 240, "hold": 2, "buttons": ["A"]},
+    {"frame": 480, "hold": 2, "buttons": ["A"]},
+    {"frame": 600, "hold": 2, "buttons": ["A"]},
+    {"frame": 720, "hold": 2, "buttons": ["A"]},
+    {"frame": 840, "hold": 2, "buttons": ["A"]},
+    {"frame": 960, "hold": 2, "buttons": ["A"]},
+    {"frame": 1080, "hold": 2, "buttons": ["A"]},
+    {"frame": 1200, "hold": 2, "buttons": ["A"]},
+    {"frame": 1320, "hold": 2, "buttons": ["A"]},
+    {"frame": 1440, "hold": 2, "buttons": ["A"]}
+   ],
+   "checkpoints": [
+    {"id": "captain_select", "kind": "input", "all": {"sceneSel": 9}, "window": [35, 80]},
+    {"id": "teammates", "kind": "load", "all": {"sceneSel": 10}, "after": "captain_select", "window": [300, 470]},
+    {"id": "batting_order", "kind": "load", "all": {"sceneSel": 11}, "after": "teammates", "window": [970, 1070]},
+    {"id": "ball_park", "kind": "load", "all": {"sceneSel": 12}, "after": "batting_order", "window": [1190, 1300]},
+    {"id": "game_settings", "kind": "load", "all": {"sceneSel": 13}, "after": "ball_park", "window": [1320, 1420]},
+    {"id": "match_chosen", "kind": "input", "all": {"sceneSel": 4}, "after": "game_settings", "window": [1440, 1470]}
+   ]
+  },
+  "exhibition_match": {
+   "comment": "Mario Stadium, Mario Heroes (P1, fielding first: Mario pitches from slot 0) vs Luigi Gentlemen (COM, batting): NOW LOADING allocates the exhibition model pool (fn_80018270, 5H+10L) and the match's buffers and fills slots 0..8 with P1's nine fielders (team 0, variant 0 = low-detail bodies; slot 8 at ~103), then the first batter (slot 9, team 1, variant 1 = hi body), intro, PLAY BALL; P1 presses A every 120 frames (from 60), which throws a pitch whenever the pitcher is ready (first pitch: slot 0 animation 66 at ~675) and skips nothing the scene needs. The COM batters strike out, then Peach hits into play (~2365: the pitcher turns to field, animation 7) and becomes a runner (slot 9 refilled with slotKind 10, her low-detail body, ~2734), Luigi hits a two-run homer (~3800) with its celebration, and the scene ends after the 2-0 score card (~4700)",
+   "after": "exhibition_setup",
+   "length": 4800,
+   "steps": [
+    {"frame": 60, "hold": 2, "buttons": ["A"]},
+    {"frame": 180, "hold": 2, "buttons": ["A"]},
+    {"frame": 300, "hold": 2, "buttons": ["A"]},
+    {"frame": 420, "hold": 2, "buttons": ["A"]},
+    {"frame": 540, "hold": 2, "buttons": ["A"]},
+    {"frame": 660, "hold": 2, "buttons": ["A"]},
+    {"frame": 780, "hold": 2, "buttons": ["A"]},
+    {"frame": 900, "hold": 2, "buttons": ["A"]},
+    {"frame": 1020, "hold": 2, "buttons": ["A"]},
+    {"frame": 1140, "hold": 2, "buttons": ["A"]},
+    {"frame": 1260, "hold": 2, "buttons": ["A"]},
+    {"frame": 1380, "hold": 2, "buttons": ["A"]},
+    {"frame": 1500, "hold": 2, "buttons": ["A"]},
+    {"frame": 1620, "hold": 2, "buttons": ["A"]},
+    {"frame": 1740, "hold": 2, "buttons": ["A"]},
+    {"frame": 1860, "hold": 2, "buttons": ["A"]},
+    {"frame": 1980, "hold": 2, "buttons": ["A"]},
+    {"frame": 2100, "hold": 2, "buttons": ["A"]},
+    {"frame": 2220, "hold": 2, "buttons": ["A"]},
+    {"frame": 2340, "hold": 2, "buttons": ["A"]},
+    {"frame": 2460, "hold": 2, "buttons": ["A"]},
+    {"frame": 2580, "hold": 2, "buttons": ["A"]},
+    {"frame": 2700, "hold": 2, "buttons": ["A"]},
+    {"frame": 2820, "hold": 2, "buttons": ["A"]},
+    {"frame": 2940, "hold": 2, "buttons": ["A"]},
+    {"frame": 3060, "hold": 2, "buttons": ["A"]},
+    {"frame": 3180, "hold": 2, "buttons": ["A"]},
+    {"frame": 3300, "hold": 2, "buttons": ["A"]},
+    {"frame": 3420, "hold": 2, "buttons": ["A"]},
+    {"frame": 3540, "hold": 2, "buttons": ["A"]},
+    {"frame": 3660, "hold": 2, "buttons": ["A"]},
+    {"frame": 3780, "hold": 2, "buttons": ["A"]},
+    {"frame": 3900, "hold": 2, "buttons": ["A"]},
+    {"frame": 4020, "hold": 2, "buttons": ["A"]},
+    {"frame": 4140, "hold": 2, "buttons": ["A"]},
+    {"frame": 4260, "hold": 2, "buttons": ["A"]},
+    {"frame": 4380, "hold": 2, "buttons": ["A"]},
+    {"frame": 4500, "hold": 2, "buttons": ["A"]},
+    {"frame": 4620, "hold": 2, "buttons": ["A"]},
+    {"frame": 4740, "hold": 2, "buttons": ["A"]}
+   ],
+   "checkpoints": [
+    {"id": "model_pool", "kind": "load", "break": "pool_exh", "window": [20, 300], "on_miss": "WRONG_POOL"},
+    {"id": "fielders_loaded", "kind": "load", "break": "slot_fills_all", "regs": {"4": 8, "6": 0, "10": 0}, "after": "model_pool", "window": [20, 300], "on_miss": "WRONG_CHARACTER"},
+    {"id": "first_pitch", "kind": "load", "all": {"slot0_anim": 66}, "window": [600, 800], "on_miss": "HANG"},
+    {"id": "ball_in_play", "kind": "load", "all": {"slot0_anim": 7}, "after": "first_pitch", "window": [2300, 2500]},
+    {"id": "runner_loaded", "kind": "load", "break": "slot_fills_all", "regs": {"4": 9, "9": 10, "10": 0}, "after": "ball_in_play", "window": [2300, 2900], "on_miss": "WRONG_CHARACTER"}
    ]
   }
  }

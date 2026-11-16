@@ -16,6 +16,85 @@ import scenario as sc  # noqa: E402
 DTK = HERE.parent.parent.parent / "mssb-dtk"
 
 
+class PracticeTest(unittest.TestCase):
+    """The practice scenes (proposal tools/datamap/emutest_proposal/practice)."""
+
+    def setUp(self):
+        self.routes = sc.load_routes()
+
+    def test_grid_moves(self):
+        g = sc.load_grids()["practice"]
+        self.assertEqual(sc.grid_moves(g, 0), [])
+        self.assertEqual(sc.grid_moves(g, 10), ["Down"] + ["Right"] * 10)   # Wario, measured
+        self.assertEqual(sc.grid_moves(g, 4), ["Down"] + ["Right"] * 3 + ["Up"])  # Peach
+        self.assertEqual(sc.grid_moves(g, 21), ["Down"] + ["Right"] * 9 + ["Down"])
+        with self.assertRaises(ValueError):
+            sc.grid_moves(g, 27)   # Hammer Bro: locked on a fresh card
+        with self.assertRaises(ValueError):
+            sc.grid_moves(g, 22)   # a colour variant has no cell
+
+    def test_batting_plan(self):
+        scen = sc.load_scenario("practice_batting")
+        plan, movie, cps = sc.compile_plan(scen, self.routes, {"character": 10})
+        s2, s3 = plan["captures"]
+        self.assertEqual(s2["anchor"]["break"], "slot_fills")
+        self.assertEqual(s2["anchor"]["regs"], {"4": 9, "5": 10, "6": 1})
+        self.assertEqual(s2["anchor"]["until"]["offset"], addr.SLOT_ANIM)
+        self.assertEqual(s3["anchor"]["follow"], "S2")
+        self.assertEqual(s3["anchor"]["until"]["eq"], 77)
+        # the movie lasts to the end of the run (movie_to_end)
+        self.assertGreaterEqual((len(movie) - 256) // 8,
+                                sc.POLLS_PER_FRAME * (plan["end_retrace"] + sc.POLL_OFFSET))
+        steps = sc.input_steps(self.routes, scen["routes"], {"character": 10})
+        start = 1700 + 760 + 430
+        rights = [s for s in steps if s["buttons"] == ["Right"] and s["at"] >= 2 * start]
+        self.assertEqual(len(rights), 10)
+
+    def test_pitching_plan(self):
+        plan, _, _ = sc.compile_plan(sc.load_scenario("practice_pitching"), self.routes)
+        a = plan["captures"][0]["anchor"]
+        self.assertEqual(a["all"], {"slot0_char": 0, "slot0_anim": 63})
+        self.assertEqual(a["until"]["eq"], 66)
+
+
+class HeapTest(unittest.TestCase):
+    """The exhibition heap scene (proposal tools/datamap/emutest_proposal/exhibition_heap.patch)."""
+
+    def test_plan(self):
+        scen = sc.load_scenario("exhibition_heap")
+        plan, movie, cps = sc.compile_plan(scen, sc.load_routes())
+        self.assertTrue(plan["no_dump"])
+        by = {b["name"]: b for b in plan["breaks"]}
+        self.assertEqual(by["heap_alloc_lo"]["addr"], 0x800AD018)   # blr of _OSAllocFromHeap
+        self.assertEqual(by["pool_exh"]["addr"], 0x80018740)        # bl of the 5H+10L pool
+        self.assertEqual(by["heap_alloc_lo"]["limit"], 0)
+        self.assertEqual(by["heap_alloc_lo"]["disarm"], {"watch": "slot0_anim", "eq": 66})
+        self.assertNotIn("disarm", by["heap_set"])
+        self.assertEqual(by["heap_alloc_lo"]["reads"][0]["addr"], 0x803C7898)
+        self.assertEqual(plan["end_retrace"], 8000)
+
+    def test_summary(self):
+        from oracles import heap
+
+        def ev(name, retrace, gap, low, regs):
+            return {"kind": "break", "name": name, "retrace": retrace, "epoch": 1, "regs": regs,
+                    "gap": gap, "low": low, "high": low + gap}
+        events = [
+            ev("pool_exh", 10, 5000, 0x1000, {"4": 0x400, "67": 1}),
+            ev("heap_alloc_lo", 10, 3000, 0x1800, {"3": 0x1020, "7": 0x1420, "8": 0x1000, "67": 2}),
+            ev("heap_alloc_hi", 11, 2000, 0x1800, {"3": 0x2200, "6": 0x2600, "7": 0x2200, "67": 3}),
+            ev("heap_free", 12, 2600, 0x1200, {"3": 0x1220, "67": 4}),
+            {"kind": "watch", "name": "heap_gap", "retrace": 20, "epoch": 1, "value": 1500},
+            {"kind": "watch", "name": "heap_gap", "retrace": 2, "epoch": 0, "value": 0}]
+        spec = {"breaks": ["heap_alloc_lo", "heap_alloc_hi", "heap_free"], "pools": ["pool_exh"]}
+        s = heap.summary({"events": events}, spec)
+        self.assertEqual((s["min_gap"], s["min_at"]["writer"]), (2000, "heap_alloc_hi"))
+        self.assertEqual(s["pools"][0]["gap_after"], 3000)
+        self.assertEqual(s["largest"][0]["size"], 0x400)
+        self.assertEqual(s["min_watch_gap"], 1500)        # epoch 0 (before VIInit) is ignored
+        self.assertEqual(heap.lowest(s)["gap"], 1500)
+
+
 class DtmTest(unittest.TestCase):
     def test_header_and_records(self):
         steps = [{"at": 10, "hold": 4, "buttons": ["A"]},

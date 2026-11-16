@@ -5,8 +5,14 @@ canary that passes, or fails in another class, makes the whole run INVALID.
   movie edits   drop_frames: leave out the SI polls of whole frames (N5)
   disc edits    built from the reference disc into the work folder, cached by recipe + disc
                 hash; the reference is never written:
-                N3  rename one track's bone ID in a character's track-15 bank (both the disc
-                    subfile and the ARAM master copy): the game binds no track to that bone
+                N3  rename one track's bone ID in a character's bank (`track`, default 15; track
+                    15 in both the disc subfile and the ARAM master copy): the game binds no
+                    track to that bone
+  G fixtures    the user's path (EMUTEST_DESIGN.md §4.2), built by build_fixture into the work
+                folder, cached by recipe + disc hash: export_gltf -> scripted glTF edit ->
+                import_anim; they give a disc and the edited glTF (the bones.source source)
+                G0  export, import unchanged          G1  +30 deg about one bone's local X
+                G2  one Action retimed 2x             G3  G1, then resampled every 0.5 raw units
 """
 import hashlib
 import json
@@ -18,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "datamap"))
 import animations  # noqa: E402
 import mssb_files  # noqa: E402
+import fixtures_g  # noqa: E402
 
 import scenario  # noqa: E402
 
@@ -51,8 +58,10 @@ def build_disc(spec, reference, work, ref_hash):
         shutil.copytree(str(reference), str(out))
     w = mssb_files.Work(out)
     if spec["recipe"] == "N3":
-        c = spec["character"]
-        for name in ("subfile.%d" % (c * 19 + 15), "master.%d" % (432 + c)):
+        c, track = spec["character"], spec.get("track", 15)
+        names = ["subfile.%d" % (c * 19 + track)] + (["master.%d" % (432 + c)] if track == 15
+                                                      else [])
+        for name in names:
             data = w.cat.data(w.cat.find(name))
             mssb_files.apply_replace(w, name, rename_bone(data, spec["sequence"], spec["bone_id"],
                                                           spec["new_id"]))
@@ -61,3 +70,16 @@ def build_disc(spec, reference, work, ref_hash):
     w.finish()
     (out / "fixture.json").write_text(json.dumps(spec, indent=1))
     return out
+
+
+def build_fixture(spec, reference, work, ref_hash):
+    """(disc folder, source glTF) of a G fixture (cached by recipe + reference hash)."""
+    key = hashlib.sha256(json.dumps([spec, ref_hash], sort_keys=True).encode()).hexdigest()[:16]
+    out = Path(work) / "fixtures" / ("%s_%s" % (spec["recipe"], key))
+    disc, source = out / "disc", out / "source.gltf"
+    if not ((disc / "sys" / "main.dol").exists() and (out / "fixture.json").exists()):
+        if out.exists():
+            shutil.rmtree(out)
+        fixtures_g.build_g(spec, reference, out)
+        (out / "fixture.json").write_text(json.dumps(spec, indent=1))
+    return str(disc), str(source)

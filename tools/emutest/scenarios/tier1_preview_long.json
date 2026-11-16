@@ -1,0 +1,91 @@
+{
+ "id": "tier1_preview_long",
+ "comment": "tier1_preview with a 150-frame S1 capture (75 raw ANIM units at speed 0.5): long enough for anim_timing to judge key coverage of an Action up to 75 units long (G2: Bowser Jr.'s 28-unit preview Action retimed to 56). Otherwise identical.",
+ "routes": [
+  "main_menu",
+  "minigames",
+  "char_preview"
+ ],
+ "params": {
+  "character": 19
+ },
+ "watches": [
+  "sceneSel",
+  "sceneState",
+  "gameMode",
+  "loadState",
+  "pad0",
+  "slot0_char",
+  "slot0_anim"
+ ],
+ "breaks": [
+  "preview",
+  "slot_fill",
+  "model_built",
+  "track15",
+  "subitems"
+ ],
+ "captures": [
+  {
+   "id": "S1",
+   "anchor": {
+    "checkpoint": "preview_ready"
+   },
+   "frames": 150,
+   "bones": {
+    "slot": 0
+   }
+  }
+ ],
+ "end_after": 30,
+ "oracles": [
+  {
+   "kind": "boot"
+  },
+  {
+   "kind": "checkpoints"
+  },
+  {
+   "kind": "events",
+   "breaks": [
+    "preview",
+    "slot_fill",
+    "model_built",
+    "track15",
+    "subitems"
+   ]
+  },
+  {
+   "kind": "frames",
+   "capture": "S1"
+  },
+  {
+   "kind": "bones",
+   "capture": "S1",
+   "slot": 0,
+   "character": "$character",
+   "body": {
+    "file": "master_body"
+   },
+   "bank": {
+    "file": "master",
+    "track": 15
+   },
+   "source": {
+    "body": "subfile_hi",
+    "bank": "subfile"
+   },
+   "sequence_base": 105,
+   "speed": 0.5
+  },
+  {
+   "kind": "memory",
+   "id": "preview_slot",
+   "at": "preview",
+   "expect": {
+    "regs.3": "$character",
+    "regs.4": 0
+   }
+  }
+ ]
+}
