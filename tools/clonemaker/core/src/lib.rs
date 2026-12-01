@@ -4,7 +4,9 @@
 
 pub mod anims;
 pub mod api;
+mod asset_verification;
 pub mod binary;
+mod challenge_catalog;
 pub mod cli;
 pub mod clone;
 pub mod colour;
