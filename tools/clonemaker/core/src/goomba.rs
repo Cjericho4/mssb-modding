@@ -1,4 +1,4 @@
-//! Retail Goomba hand callbacks select the model by character ID in five places.
+//! Retail Goomba hand callbacks select the model by character ID during setup and frame updates.
 //! Translate the ID only at those model decisions. Roster identity and stats stay intact.
 use crate::{Error, Result, binary::Dol};
 
@@ -110,9 +110,10 @@ pub(crate) fn patch(dol: &mut Dol, slots: &[usize], sources: &[usize]) -> Result
         return Ok(());
     }
 
-    // All five callers save LR and leave r12 unused. Their next comparison sets CR0.
+    // These callers save LR and leave r12 unused. Their next comparison sets CR0.
     let hooks = [
-        (0x800114b0, 0x7c040774), // per-frame dispatch
+        (0x800114b0, 0x7c040774), // standalone frame update
+        (0x8001d358, 0x7c040774), // Exhibition frame update inside fn_8001D2D4
         (0x80017c3c, 0x7c000774), // initial model setup
         (0x80017f50, 0x7c000774), // model setup after reattachment
         (0x8004b818, 0x7c000774), // Goomba vs Paragoomba hand pair
@@ -121,7 +122,10 @@ pub(crate) fn patch(dol: &mut Dol, slots: &[usize], sources: &[usize]) -> Result
     for (site, instruction) in hooks {
         expect(dol, site, instruction)?;
     }
-    expect(dol, 0x800114b4, 0x3804fffa)?;
+    let frame_indices = [0x800114b4, 0x8001d35c];
+    for site in frame_indices {
+        expect(dol, site, 0x3804fffa)?;
+    }
     for site in [OPPOSITE_LOOKUP, SAME_LOOKUP] {
         expect(dol, site, 0x88030252)?;
         expect(dol, site + 4, 0x7c030774)?;
@@ -151,7 +155,10 @@ pub(crate) fn patch(dol: &mut Dol, slots: &[usize], sources: &[usize]) -> Result
     for (site, _) in hooks {
         words(dol, site, &[branch(site, TRANSLATE)])?;
     }
-    words(dol, 0x800114b4, &[0x380cfffa]) // subi r0, r12, 6
+    for site in frame_indices {
+        words(dol, site, &[0x380cfffa])?;
+    } // subi r0, r12, 6
+    Ok(())
 }
 
 #[cfg(test)]
@@ -171,6 +178,8 @@ mod tests {
         for (addr, instruction) in [
             (0x800114b0, 0x7c040774),
             (0x800114b4, 0x3804fffa),
+            (0x8001d358, 0x7c040774),
+            (0x8001d35c, 0x3804fffa),
             (0x80017c3c, 0x7c000774),
             (0x80017f50, 0x7c000774),
             (0x8004b818, 0x7c000774),
@@ -214,7 +223,9 @@ mod tests {
                 assert_eq!(dol.u8(table + slot as u32).unwrap(), expected);
             }
         }
-        for addr in [0x800114b0, 0x80017c3c, 0x80017f50, 0x8004b818, 0x8004bd88] {
+        for addr in [
+            0x800114b0, 0x8001d358, 0x80017c3c, 0x80017f50, 0x8004b818, 0x8004bd88,
+        ] {
             assert_eq!(dol.u32(addr).unwrap(), branch(addr, TRANSLATE));
         }
     }
