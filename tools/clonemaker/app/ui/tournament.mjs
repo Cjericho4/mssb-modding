@@ -3,7 +3,7 @@ import {loadDraft, saveDraft} from "./game-plan-draft.mjs";
 import {playerPool, resetPoolSearch} from "./game-plan-pool.mjs";
 import {initPortraits, lineupFaces} from "./roster-portraits.mjs";
 import {initPlannerGuide} from "./planner-guide.mjs";
-import {bindStatAccess, canEditStats} from "./stat-consent.mjs";
+import {bindStatAccess, canEditStats, readStatOverrides, statControl} from "./stat-consent.mjs";
 
 const format = "mssb-tournament-team-v1";
 const matchupFormat = "mssb-tournament-matchup-v1";
@@ -681,11 +681,10 @@ function editStats(row, i) {
   statDialog.querySelector("h2").textContent = "Stats for " + title(row) + " · Batter " + (i + 1);
   statDialog.querySelector("#tourney-stat-note").textContent = "Empty fields inherit " + names.get(row.source) + "’s original stats.";
   fields.replaceChildren();
-  for (const {key, label, min, max} of statFields.values()) {
-    const input = el("input");
-    Object.assign(input, {type:"number", name:key, min, max, step:1, placeholder:"Original", defaultValue:row.stats?.[key] ?? ""});
-    const field = labeled(label, input);
-    field.append(el("small", min + "–" + max));
+  for (const definition of statFields.values()) {
+    const input = statControl(definition, row.stats?.[definition.key]);
+    const field = labeled(definition.label, input);
+    if (input.tagName !== "SELECT") field.append(el("small", definition.min + "–" + definition.max));
     fields.append(field);
   }
   plannerStatAccess.open();
@@ -693,10 +692,7 @@ function editStats(row, i) {
   form.onsubmit = event => {
     event.preventDefault();
     if (!canEditStats() || !form.reportValidity()) return;
-    const overrides = {};
-    for (const input of fields.querySelectorAll("input")) {
-      if (input.value !== "") overrides[input.name] = input.valueAsNumber;
-    }
+    const overrides = readStatOverrides(fields);
     if (Object.keys(overrides).length) row.stats = overrides;
     else delete row.stats;
     statDialog.close();
@@ -796,7 +792,10 @@ function inspector(team, faceFor) {
     const details = el("details");
     details.append(el("summary", overrides.length + " stat override" + (overrides.length === 1 ? "" : "s")));
     const list = el("ul");
-    for (const [key,value] of overrides) list.append(el("li",statFields.get(key).label + " · " + value));
+    for (const [key,value] of overrides) {
+      const setting = key === "magical_catch" ? (value ? "On" : "Off") : value;
+      list.append(el("li",statFields.get(key).label + " · " + setting));
+    }
     details.append(list);
     stats.append(details);
   } else {

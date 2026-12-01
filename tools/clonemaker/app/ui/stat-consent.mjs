@@ -15,6 +15,31 @@ function setAccess(value) {
   changes.dispatchEvent(new Event("change"));
 }
 
+// Numeric stat ranges come from the same schema the core uses on import.
+export function statControl({key, min, max, value}, override) {
+  const saved = String(override ?? "");
+  if (key === "magical_catch") {
+    const select = document.createElement("select");
+    select.name = key;
+    const inherited = value === undefined ? "Inherit" : "Inherit (" + (value ? "on" : "off") + ")";
+    for (const [label, setting] of [[inherited, ""], ["On", "1"], ["Off", "0"]]) {
+      select.add(new Option(label, setting, setting === saved, setting === saved));
+    }
+    return select;
+  }
+  const input = document.createElement("input");
+  return Object.assign(input, {type: "number", name: key, min, max, step: 1,
+    placeholder: String(value ?? "Original"), defaultValue: saved});
+}
+
+export function readStatOverrides(fields) {
+  const edits = {};
+  for (const control of fields.querySelectorAll("input, select")) {
+    if (control.value !== "") edits[control.name] = Number(control.value);
+  }
+  return edits;
+}
+
 export function bindStatAccess(form, fields, reset, apply, close) {
   const panel = form.querySelector(".stat-consent");
   panel.append(document.getElementById("stat-consent-controls").content.cloneNode(true));
@@ -25,9 +50,14 @@ export function bindStatAccess(form, fields, reset, apply, close) {
   const lock = panel.querySelector(".stat-lock");
 
   function refresh() {
-    const inputs = [...fields.querySelectorAll("input")];
-    const dirty = inputs.some(input => input.value !== input.defaultValue);
-    for (const input of inputs) input.readOnly = !enabled;
+    const inputs = [...fields.querySelectorAll("input, select")];
+    const dirty = inputs.some(input => input.tagName === "SELECT"
+      ? !input.selectedOptions[0]?.defaultSelected
+      : input.value !== input.defaultValue);
+    for (const input of inputs) {
+      if (input.tagName === "SELECT") input.disabled = !enabled;
+      else input.readOnly = !enabled;
+    }
     reset.disabled = apply.disabled = !enabled || !inputs.length;
     close.textContent = enabled ? "Cancel" : "Close";
     locked.hidden = enabled;
@@ -41,7 +71,7 @@ export function bindStatAccess(form, fields, reset, apply, close) {
   enable.addEventListener("click", () => {
     if (!enabled && acknowledge.checked && fields.childElementCount) {
       setAccess(true);
-      fields.querySelector("input")?.focus();
+      fields.querySelector("input, select")?.focus();
     }
   });
   lock.addEventListener("click", () => {
@@ -51,7 +81,7 @@ export function bindStatAccess(form, fields, reset, apply, close) {
   });
   reset.addEventListener("click", () => {
     if (!enabled || reset.disabled) return;
-    for (const input of fields.querySelectorAll("input")) input.value = "";
+    for (const input of fields.querySelectorAll("input, select")) input.value = "";
     refresh();
   });
   fields.addEventListener("input", refresh);

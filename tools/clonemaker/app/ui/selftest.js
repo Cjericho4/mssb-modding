@@ -429,13 +429,13 @@ export async function run(options, app) {
       .filter(row => row.textContent === "Donkey Kong").length === 3;
     check(threeDKs(), "three independent DK batters can be entered without picking donor slots");
     const editBatterStats = () => tournamentField(".tourney-edit-stats").click();
-    const statInput = key => tournamentField('.tourney-stat-fields input[name="' + key + '"]');
+    const statInput = key => tournamentField('.tourney-stat-fields [name="' + key + '"]');
     const applyBatterStats = () => tournamentField(".tourney-stat-apply").click();
     editBatterStats();
     const batterStatDialog = tournamentField(".tourney-stat-dialog");
     const acknowledge = () => batterStatDialog.querySelector(".stat-acknowledge");
     const enableStats = () => batterStatDialog.querySelector(".stat-enable");
-    check(statInput("speed").readOnly && !acknowledge().checked && enableStats().disabled &&
+    check(statInput("magical_catch").disabled && statInput("speed").readOnly && !acknowledge().checked && enableStats().disabled &&
       tournamentField(".tourney-stat-apply").disabled && tournamentField(".tourney-stat-reset").disabled,
       "a fresh session can inspect stats but cannot edit or reset them");
     acknowledge().click();
@@ -452,13 +452,15 @@ export async function run(options, app) {
     const speed = statInput("speed"), runBar = statInput("running_bar");
     check(speed.value === "" && speed.min === "0" && runBar.min === "1" && runBar.max === "10",
       "tournament stats share Studio’s per-field ranges before loading a disc");
+    check(!statInput("magical_catch").disabled && statInput("magical_catch").value === "", "Magical Catch starts inherited");
+    statInput("magical_catch").value = "1";
     speed.value = "0";
     runBar.value = "0";
     applyBatterStats();
     check(tournamentField(".tourney-stat-dialog").open && !runBar.validity.valid, "a zero display bar cannot be saved");
     runBar.value = "10";
     applyBatterStats();
-    check(tournamentField(".tourney-stats summary").textContent === "2 stat overrides", "both overrides apply to this DK");
+    check(tournamentField(".tourney-stats summary").textContent === "3 stat overrides", "the three overrides apply to this DK");
     choose(tournamentField(".tourney-pos"), 7);
     check(tournamentField('.tourney-row[data-index="2"] b').textContent === "CF" &&
       tournamentField('.tourney-row[data-index="7"] b').textContent === "1B",
@@ -469,11 +471,11 @@ export async function run(options, app) {
     check(threeDKs(), "Away keeps all three DKs after switching back");
     slot("row",1).querySelector(".tourney-pick").click();
     editBatterStats();
-    check(statInput("speed").value === "", "a second DK keeps its original running speed");
+    check(statInput("speed").value === "" && statInput("magical_catch").value === "", "the second DK still inherits speed and Magical Catch");
     tournamentField(".tourney-stat-cancel").click();
     slot("row",2).querySelector(".tourney-pick").click();
     editBatterStats();
-    check(statInput("speed").value === "0" && statInput("running_bar").value === "10",
+    check(statInput("magical_catch").value === "1" && statInput("speed").value === "0" && statInput("running_bar").value === "10",
       "the edited DK retains zero and the upper bound across team changes");
     statInput("running_bar").value = "";
     applyBatterStats();
@@ -769,6 +771,7 @@ export async function run(options, app) {
     firstSpeed.value = String(Number(firstSpeed.max) + 1);
     $("stats-save").click();
     check(!$("clone-stats").hidden && !firstSpeed.validity.valid, "invalid speed keeps the editor open");
+    $("stats-fields").querySelector('[name="magical_catch"]').value = "0";
     firstSpeed.value = "87";
     $("stats-save").click();
     $("chk-stats").click();
@@ -777,10 +780,12 @@ export async function run(options, app) {
     const donorStats = await invoke("character_stats", { character: secondRow.slot });
     check(secondSpeed.value === "" && secondSpeed.placeholder === String(donorStats.fields.find((f) => f.key === "speed").value),
       "another clone inherits its donor's stats when source stats are off");
+    $("stats-fields").querySelector('[name="magical_catch"]').value = "1";
     secondSpeed.value = "61";
     $("stats-save").click();
     $("chk-stats").click();
-    check(app.makeJob().clones[0].stats.speed === 87 && app.makeJob().clones[0].textures === exported.folder &&
+    check(app.makeJob().clones[0].stats.magical_catch === 0 && app.makeJob().clones[1].stats.magical_catch === 1 &&
+      app.makeJob().clones[0].stats.speed === 87 && app.makeJob().clones[0].textures === exported.folder &&
       app.makeJob().clones[1].stats.speed === 61, "distinct overrides travel with both clones, including painted textures");
     await editStats(1, "btn-stats");
     $("stats-reset").click();

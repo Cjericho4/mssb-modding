@@ -28,47 +28,100 @@ pub struct StatField {
     pub min: u8,
     /// Highest accepted override.
     pub max: u8,
-    /// Current byte in the selected character row.
+    /// Current value in the selected character row.
     pub value: u8,
 }
 
-// Key, label, byte offset, accepted minimum and maximum.
-// Numeric gameplay values occupy a byte. Table selectors have a narrower domain.
-const FIELDS: &[(&str, &str, usize, u8, u8)] = &[
-    ("slap_contact", "Slap contact", 0x28, 0, 255),
-    ("charge_contact", "Charge contact", 0x29, 0, 255),
-    ("slap_power", "Slap power", 0x2a, 0, 255),
-    ("charge_power", "Charge power", 0x2b, 0, 255),
-    ("bunt_contact", "Bunt contact", 0x2c, 0, 255),
-    ("trajectory_push_pull", "Pull / push trajectory", 0x2d, 0, 2),
-    ("trajectory_high_low", "High / low trajectory", 0x2e, 0, 2),
-    ("curveball_speed", "Curveball speed", 0x00, 0, 255),
-    ("fastball_speed", "Fastball speed", 0x01, 0, 255),
-    ("cursed_ball", "Cursed ball strength", 0x02, 0, 255),
-    ("curve", "Curve", 0x03, 0, 255),
-    ("curve_control", "Curve control", 0x04, 0, 255),
-    ("speed", "Running speed", 0x2f, 0, 255),
-    ("throwing_arm", "Throwing arm strength", 0x30, 0, 255),
+#[derive(Clone, Copy)]
+enum Storage {
+    Byte(usize),
+    MagicalCatch,
+}
+
+// FieldingStats is a big-endian u32 at 0x20. Magical Catch is bit 7.
+const FIELDING_FLAGS_LOW: usize = 0x23;
+const MAGICAL_CATCH: u8 = 1 << 7;
+
+impl Storage {
+    fn read(self, row: &[u8]) -> u8 {
+        match self {
+            Self::Byte(offset) => row[offset],
+            Self::MagicalCatch => u8::from(row[FIELDING_FLAGS_LOW] & MAGICAL_CATCH != 0),
+        }
+    }
+
+    fn write(self, row: &mut [u8], value: u8) {
+        match self {
+            Self::Byte(offset) => row[offset] = value,
+            Self::MagicalCatch => {
+                row[FIELDING_FLAGS_LOW] = (row[FIELDING_FLAGS_LOW] & !MAGICAL_CATCH) | (value << 7);
+            }
+        }
+    }
+}
+
+use Storage::Byte;
+
+const FIELDS: &[(&str, &str, Storage, u8, u8)] = &[
+    ("slap_contact", "Slap contact", Byte(0x28), 0, 255),
+    ("charge_contact", "Charge contact", Byte(0x29), 0, 255),
+    ("slap_power", "Slap power", Byte(0x2a), 0, 255),
+    ("charge_power", "Charge power", Byte(0x2b), 0, 255),
+    ("bunt_contact", "Bunt contact", Byte(0x2c), 0, 255),
+    (
+        "trajectory_push_pull",
+        "Pull / push trajectory",
+        Byte(0x2d),
+        0,
+        2,
+    ),
+    (
+        "trajectory_high_low",
+        "High / low trajectory",
+        Byte(0x2e),
+        0,
+        2,
+    ),
+    ("curveball_speed", "Curveball speed", Byte(0x00), 0, 255),
+    ("fastball_speed", "Fastball speed", Byte(0x01), 0, 255),
+    ("cursed_ball", "Cursed ball strength", Byte(0x02), 0, 255),
+    ("curve", "Curve", Byte(0x03), 0, 255),
+    ("curve_control", "Curve control", Byte(0x04), 0, 255),
+    ("speed", "Running speed", Byte(0x2f), 0, 255),
+    ("throwing_arm", "Throwing arm strength", Byte(0x30), 0, 255),
     (
         "throwing_hand",
         "Throwing hand (0 right, 1 left)",
-        0x26,
+        Byte(0x26),
         0,
         1,
     ),
-    ("batting_hand", "Batting hand (0 right, 1 left)", 0x27, 0, 1),
+    (
+        "batting_hand",
+        "Batting hand (0 right, 1 left)",
+        Byte(0x27),
+        0,
+        1,
+    ),
     (
         "character_class",
         "Class (0 balanced, 1 power, 2 speed, 3 technique)",
-        0x31,
+        Byte(0x31),
         0,
         3,
     ),
-    ("weight", "Weight class", 0x32, 0, 4),
-    ("batting_bar", "Batting display bar", 0x37, 1, 10),
-    ("pitching_bar", "Pitching display bar", 0x38, 1, 10),
-    ("running_bar", "Running display bar", 0x39, 1, 10),
-    ("fielding_bar", "Fielding display bar", 0x3a, 1, 10),
+    (
+        "magical_catch",
+        "Magical Catch",
+        Storage::MagicalCatch,
+        0,
+        1,
+    ),
+    ("weight", "Weight class", Byte(0x32), 0, 4),
+    ("batting_bar", "Batting display bar", Byte(0x37), 1, 10),
+    ("pitching_bar", "Pitching display bar", Byte(0x38), 1, 10),
+    ("running_bar", "Running display bar", Byte(0x39), 1, 10),
+    ("fielding_bar", "Fielding display bar", Byte(0x3a), 1, 10),
 ];
 
 /// The editable range of a tournament stat before a player selects a disc.
@@ -160,12 +213,12 @@ pub(crate) fn describe(row: &[u8], id: usize) -> Result<CharacterStats> {
     Ok(CharacterStats {
         fields: FIELDS
             .iter()
-            .map(|&(key, label, offset, min, max)| StatField {
+            .map(|&(key, label, storage, min, max)| StatField {
                 key,
                 label,
                 min,
                 max,
-                value: row[offset],
+                value: storage.read(row),
             })
             .collect(),
     })
@@ -206,9 +259,10 @@ pub(crate) fn patch(
         }
     }
     for (&slot, fields) in edits {
-        for &(key, _, offset, _, _) in FIELDS {
+        let row = &mut table[slot * ROW..(slot + 1) * ROW];
+        for &(key, _, storage, _, _) in FIELDS {
             if let Some(&value) = fields.get(key) {
-                table[slot * ROW + offset] = value;
+                storage.write(row, value);
             }
         }
     }
@@ -246,6 +300,51 @@ mod tests {
         }
     }
     #[test]
+    fn magical_catch_preserves_other_flags_and_respects_inheritance() {
+        let mut baseline = table();
+        // The source has the ability. Each donor starts with a different ability mask.
+        for (id, flags) in [
+            (4, [0x12, 0x34, 0x56, 0xc9]),
+            (29, [3, 2, 1, 0x05]),
+            (30, [6, 5, 4, 0xed]),
+            (31, [9, 8, 7, 0x01]),
+        ] {
+            baseline[id * ROW + 0x20..id * ROW + 0x24].copy_from_slice(&flags);
+        }
+        let edits = BTreeMap::from([
+            (29, Overrides::from([("magical_catch".into(), 1)])),
+            (30, Overrides::from([("magical_catch".into(), 0)])),
+        ]);
+        for copy in [true, false] {
+            let mut output = baseline.clone();
+            patch(&mut output, &[29, 30, 31], &[4, 4, 4], copy, &edits).unwrap();
+            for id in [4, 28, 29, 30, 31, 32] {
+                let source = if copy && (29..=31).contains(&id) {
+                    4
+                } else {
+                    id
+                };
+                let mut expected = baseline[source * ROW + 0x20..source * ROW + 0x24].to_vec();
+                match id {
+                    29 => expected[3] |= 0x80,
+                    30 => expected[3] &= 0x7f,
+                    _ => (),
+                }
+                let row = &output[id * ROW..(id + 1) * ROW];
+                assert_eq!(&row[0x20..0x24], expected, "slot {id}, copy {copy}");
+                let view = describe(row, id).unwrap();
+                let value = view
+                    .fields
+                    .iter()
+                    .find(|f| f.key == "magical_catch")
+                    .unwrap()
+                    .value;
+                assert_eq!(value, expected[3] >> 7);
+            }
+        }
+    }
+
+    #[test]
     fn team_hands_use_batting_then_throwing_from_each_final_slot() {
         let mut input = table();
         for row in input.as_chunks_mut::<ROW>().0 {
@@ -277,6 +376,7 @@ mod tests {
     fn invalid_edit_cannot_change_any_row() {
         let baseline = table();
         for (field, value, slot) in [
+            ("magical_catch", 2, 29),
             ("char_id", 0, 29),
             ("pitching_bar", 0, 29),
             ("speed", 20, 4),

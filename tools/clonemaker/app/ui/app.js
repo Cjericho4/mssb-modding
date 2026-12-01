@@ -1,6 +1,6 @@
 // The Clone Maker page: the window of the retired Tk app (see tools/modding/clone_gui.py for its logic), talking to the core
 // through the commands and events of tools/clonemaker/API.md.
-import {bindStatAccess, canEditStats, onStatAccessChange} from "./stat-consent.mjs";
+import {bindStatAccess, canEditStats, onStatAccessChange, readStatOverrides, statControl} from "./stat-consent.mjs";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -733,13 +733,14 @@ async function openCloneStats() {
   try {
     const { fields } = await invoke("character_stats", { character });
     if (statsEditor !== editor) return;
-    for (const { key, label, min, max, value } of fields) {
-      const input = el("input", { type: "number", name: key, min, max, step: 1,
-        placeholder: String(value), defaultValue: row.stats[key] ?? "" });
-      $("stats-fields").append(el("label", { className: "field" }, [
-        el("span", { className: "lab", textContent: label }),
-        input, el("small", { className: "hint", textContent: "Inherited " + value + " · Range " + min + "–" + max })
-      ]));
+    for (const field of fields) {
+      const { key, label, min, max, value } = field;
+      const input = statControl(field, row.stats[key]);
+      const controls = [el("span", { className: "lab", textContent: label }), input];
+      if (input.tagName !== "SELECT") {
+        controls.push(el("small", { className: "hint", textContent: "Inherited " + value + " · Range " + min + "–" + max }));
+      }
+      $("stats-fields").append(el("label", { className: "field" }, controls));
     }
     $("stats-note").textContent = "Empty fields inherit " + sourceName(character) + "'s stats.";
     studioStatAccess.refresh();
@@ -765,11 +766,7 @@ function bindCloneStats() {
   $("clone-stats").querySelector("form").addEventListener("submit", (event) => {
     event.preventDefault();
     if (!canEditStats() || !statsEditor || $("stats-save").disabled || !event.target.reportValidity()) return;
-    const overrides = {};
-    for (const input of $("stats-fields").querySelectorAll("input")) {
-      if (input.value !== "") overrides[input.name] = input.valueAsNumber;
-    }
-    statsEditor.row.stats = overrides;
+    statsEditor.row.stats = readStatOverrides($("stats-fields"));
     closeCloneStats();
     renderRoster();
   });
