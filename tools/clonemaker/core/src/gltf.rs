@@ -6,6 +6,8 @@
 //!
 //! The body is the high-detail model of disc track 0 (`lbl_800F1D78[c*19]`), the banks are
 //! tracks 2..=18 of the same table. Textures reuse the Clone Maker decoder (`texture.rs`).
+mod goomba;
+
 use crate::api::png_bytes;
 use crate::binary::Dol;
 use crate::constants::ADDR_SUBITEM_FILES;
@@ -1340,6 +1342,7 @@ fn add_animation(
     handles: &[Handles],
     poses: &[Pose],
     name: String,
+    hands: goomba::Animation<'_>,
 ) -> Result<()> {
     let duration = if sequence.is_empty() {
         0.0
@@ -1458,6 +1461,7 @@ fn add_animation(
                 channel(node, "scale", vec![pose.node_scale.clone(); frames.len()])?;
             }
         }
+        hands.write(buffer, &mut samplers, &mut channels)?;
         doc.animations.push(
             json!({"name": name, "samplers": samplers, "channels": channels,
             "extras": {"raw_duration": duration, "sample_rate_hz": 30}}),
@@ -1905,11 +1909,11 @@ fn attachment_slots(stats: &[u8], category: usize) -> [usize; 2] {
 /// The hand shape a sub-item shows as an action starts (`morph_shape`): its event script (root
 /// word 12) picks entry rows[category][index] (fn_80025EEC), whose first key names a shape.
 /// Without a script or an entry the game's default keys show shape 0.
-fn morph_shape(item: &[u8], category: usize, index: usize) -> Result<usize> {
+fn hand_track(item: &[u8], category: usize, index: usize) -> Result<Option<usize>> {
     let r = Reader(item);
     let script = r.us(12)?;
     if script == 0 {
-        return Ok(0);
+        return Ok(None);
     }
     let (count, entries, rows, row_count) = (
         r.us(script)?,
@@ -1918,14 +1922,22 @@ fn morph_shape(item: &[u8], category: usize, index: usize) -> Result<usize> {
         r.us(script + 12)?,
     );
     if category >= row_count || index >= r.us(script + 16 + 4 * category)? {
-        return Ok(0);
+        return Ok(None);
     }
     let row = r.us(script + rows + 4 * category)?;
     let entry = r.u8(script + row + index)? as i8;
     if entry < 0 || entry as usize >= count {
-        return Ok(0);
+        return Ok(None);
     }
     let offset = script + r.us(script + entries + 4 * entry as usize)?;
+    Ok(Some(offset))
+}
+
+fn morph_shape(item: &[u8], category: usize, index: usize) -> Result<usize> {
+    let Some(offset) = hand_track(item, category, index)? else {
+        return Ok(0);
+    };
+    let r = Reader(item);
     Ok(if r.u16(offset + 2)? != 0 {
         r.u8(offset + 7)? as usize
     } else {
@@ -2048,7 +2060,7 @@ fn add_geometry(
     handles: &[Handles],
     poses: &[Pose],
     painted: Option<&Path>,
-    attached: &[Attachment],
+    hands: &mut goomba::Hands,
 ) -> Result<()> {
     let skin_id = layout.skin_file_id as usize;
     let plain = add_textures(doc, body, painted)?;
@@ -2066,7 +2078,7 @@ fn add_geometry(
             .into_iter()
             .map(|piece| (None, piece))
             .collect();
-    for item in attached {
+    for item in &hands.pieces {
         // the game skips a missing bone
         if let Some(bone) = layout.bones.iter().position(|b| b.bone_id == item.bone_id) {
             let geo = Reader(&item.data).us(4)?;
@@ -2077,6 +2089,7 @@ fn add_geometry(
     }
     for (item, (descriptor, groups, strides, total)) in pieces {
         let mesh = doc.meshes.len();
+        let animated_item = item.is_some() && !hands.clips.is_empty();
         let skinned = item.is_none() && descriptor == skin_id;
         let mut influences = HashMap::new();
         // Rigid pieces: (bone, placement, joint, mirrored)
@@ -2089,7 +2102,13 @@ fn add_geometry(
             influences = skin_weights(body, layout, total)?;
         } else if let Some(bone) = owner {
             let fold = poses[bone].fold.clone().unwrap_or_else(|| vec![1.0; 3]);
-            let place = matmul(&worlds[&bone], &scale_matrix(&fold));
+            // An animated hand is a mesh child of the bone. Its own scale can then hide
+            // the attachment without hiding children of the wrist or changing the skin.
+            let place = if animated_item {
+                scale_matrix(&fold)
+            } else {
+                matmul(&worlds[&bone], &scale_matrix(&fold))
+            };
             let joint = order
                 .iter()
                 .position(|&i| i == bone)
@@ -2154,15 +2173,25 @@ fn add_geometry(
                 );
             }
             if let Some((_, _, joint, _)) = &piece {
-                let n = positions.len();
-                attributes.insert(
-                    "JOINTS_0".into(),
-                    json!(b.shorts(&[*joint, 0, 0, 0].repeat(n), "VEC4", Some(ARRAY_BUFFER))?),
-                );
-                attributes.insert(
-                    "WEIGHTS_0".into(),
-                    json!(b.floats(&[1.0, 0.0, 0.0, 0.0].repeat(n), "VEC4", Some(ARRAY_BUFFER))?),
-                );
+                if !animated_item {
+                    let n = positions.len();
+                    attributes.insert(
+                        "JOINTS_0".into(),
+                        json!(b.shorts(
+                            &[*joint, 0, 0, 0].repeat(n),
+                            "VEC4",
+                            Some(ARRAY_BUFFER)
+                        )?),
+                    );
+                    attributes.insert(
+                        "WEIGHTS_0".into(),
+                        json!(b.floats(
+                            &[1.0, 0.0, 0.0, 0.0].repeat(n),
+                            "VEC4",
+                            Some(ARRAY_BUFFER)
+                        )?),
+                    );
+                }
             } else {
                 let mut missing: Vec<_> = group
                     .source_ids
@@ -2231,6 +2260,21 @@ fn add_geometry(
             .push(json!({"name": name, "primitives": primitives}));
         if let Some((bone, ..)) = piece {
             extras["rigid_bone_id"] = json!(layout.bones[bone].bone_id);
+        }
+        if animated_item && let Some((attachment, bone)) = item {
+            let node = doc.nodes.len();
+            let key = goomba::Piece::from(attachment);
+            let scale = if hands.clips[0][0].contains(&Some(key)) {
+                1.0
+            } else {
+                0.0
+            };
+            name = format!("{name}_bone{}_shape{}", key.bone, key.shape);
+            children(&mut doc.nodes[handles[bone][3]]).push(json!(node));
+            doc.nodes
+                .push(json!({"name":name,"mesh":mesh,"scale":vec![scale;3],"extras":extras}));
+            hands.nodes.push((key, node));
+            continue;
         }
         if doc.skins.is_none() {
             let matrices = inverse_bind_matrices(layout, poses)?;
@@ -2380,7 +2424,10 @@ fn document(
     let layout = parse_layout(body)?;
     let tracks: Vec<&[Track]> = sequences.iter().map(|&(_, _, t)| t).collect();
     let (mut doc, handles, poses) = skeleton(body, &layout, &scale_axis_bones(&layout, &tracks))?;
-    let attached = if attachments {
+    let mut hands = goomba::Hands::default();
+    hands.pieces = if attachments && goomba::uses_special_hands(dol, c)? {
+        hands.attachments(disc, dol, c, &sequences)?
+    } else if attachments {
         let action = sequences
             .first()
             .map_or((2, 0), |&(track, s, _)| clip_action(track, s));
@@ -2389,9 +2436,9 @@ fn document(
         Vec::new()
     };
     add_geometry(
-        &mut doc, body, &layout, &handles, &poses, painted, &attached,
+        &mut doc, body, &layout, &handles, &poses, painted, &mut hands,
     )?;
-    for (track, s, sequence) in sequences {
+    for (i, (track, s, sequence)) in sequences.into_iter().enumerate() {
         add_animation(
             &mut doc,
             sequence,
@@ -2399,6 +2446,7 @@ fn document(
             &handles,
             &poses,
             animation_name(track, s),
+            hands.animation(i),
         )?;
     }
     let Doc {
