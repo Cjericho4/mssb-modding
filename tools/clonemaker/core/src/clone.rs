@@ -1,6 +1,8 @@
 //! Assemble a complete clone patch using the reference's resource ordering and log messages.
 use crate::anims;
+use crate::asset_verification::{self, SlotAssets};
 use crate::binary::*;
+use crate::challenge_catalog::{Catalog, Choice};
 use crate::colour::{Recolour, source_regions};
 use crate::constants::*;
 use crate::custom_textures;
@@ -420,7 +422,7 @@ pub fn clone(
                 CHAR_NAMES[*s]
             )));
         }
-        if *s >= 48 && case_of(c)? != default_case {
+        if *s >= 48 && case_of(c)? != default_case && !crate::goomba::is_goomba(c) {
             return Err(Error::new(format!(
                 "slot {s} is outside the per-character setup switch (0..47) but {} needs its own case",
                 CHAR_NAMES[c]
@@ -518,6 +520,7 @@ pub fn clone(
     // Before any descriptor changes: the check, and the copies below, read the clean tables (an
     // "Animations from" character can itself be a clone slot whose rows get replaced).
     let clean = dol.clone();
+    crate::goomba::patch(&mut dol, &slots, &srcs)?;
     let mut rigs = anims::Rigs::default();
     let mut anim_plan = Vec::new();
     for &c in &sources {
@@ -531,6 +534,31 @@ pub fn clone(
         anim_plan.extend(anims::plan(&mut rigs, &disc, &dol, c, &mine, &wanted)?);
     }
     let plan_of = |s: usize| anim_plan.iter().find(|p| p.slot == s).unwrap();
+    let choices: Vec<_> = slots
+        .iter()
+        .zip(&srcs)
+        .map(|(&slot, &body)| Choice {
+            slot,
+            body,
+            anims: plan_of(slot).anims,
+        })
+        .collect();
+    let mut challenge = disc.load_rel(&clean, 2)?;
+    let catalog = Catalog::read(&challenge)?;
+    let mut assets = Vec::new();
+    if !args.dry_run {
+        for (choice, (slot, colour)) in choices.iter().zip(&clones) {
+            let source = &loaded[&choice.body];
+            assets.push(SlotAssets::requested(
+                *choice,
+                &source.tracks,
+                &source.body,
+                colour,
+                painted.get(slot),
+                use_overlay,
+            )?);
+        }
+    }
     let start = align(disc.file_size("ZZZZ.dat")? as usize, 0x800);
     let mut appendix = Appendix {
         start,
@@ -868,16 +896,14 @@ pub fn clone(
     let mut rel_patches = Vec::new();
     for i in 0..3 {
         let edits: Vec<_> = moves.iter().filter(|m| m.counts[i] != 0).collect();
-        if !(i == 0 && (args.ui_source || !colour_word.is_empty())
-            || i == 1
-            || i == 2 && !sound_moves.is_empty()
-            || !edits.is_empty())
-        {
+        if i == 0 && !args.ui_source && colour_word.is_empty() && edits.is_empty() {
             continue;
         }
         let old = dol.desc(rel_addrs[i], 0)?;
         let mut rel = if i == 1 {
             std::mem::take(&mut game_rel)
+        } else if i == 2 {
+            std::mem::take(&mut challenge)
         } else {
             disc.load_rel(&dol, i)?
         };
@@ -1020,6 +1046,8 @@ pub fn clone(
             }
         }
         if i == 2 {
+            catalog.patch(&mut rel, &choices, &clean, &dol)?;
+            lines.push("updated both Challenge preview banks and each clone's extra file".into());
             for (row, old, new) in &sound_moves {
                 let n = replace_desc(&mut rel, *old, *new);
                 if n == 0 {
@@ -1143,12 +1171,28 @@ pub fn clone(
         let mut step = |done: u64, total: u64| {
             stage(
                 &mut progress,
-                0.55 + (1.0 - 0.55) * done as f64 / total.max(1) as f64,
+                0.55 + (0.97 - 0.55) * done as f64 / total.max(1) as f64,
                 "Writing the new ISO",
             )
         };
         write_iso(&disc, iso, log, Some(&mut step))?;
     }
+    stage(&mut progress, 0.98, "Checking finished clone assets")?;
+    let finished = match &args.iso {
+        Some(iso) => Disc::iso(iso)?,
+        None => Disc::folder(&disc.root)?,
+    };
+    let original = if from_iso {
+        Disc::iso(&args.disc)?
+    } else {
+        Disc::folder(&args.disc)?
+    };
+    asset_verification::verify(&original, &finished, &clean, &catalog, &choices, &assets)
+        .map_err(|e| Error::new(format!("Finished game failed verification: {e}")))?;
+    log(
+        "Verified the finished game's clone models, textures, animation tracks, and both Challenge preview banks.",
+    );
+    stage(&mut progress, 1.0, "Finished checking clone assets")?;
     log("");
     log(&format!(
         "Done.  In the game, pick: {}",

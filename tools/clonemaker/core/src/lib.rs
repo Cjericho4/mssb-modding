@@ -4,7 +4,9 @@
 
 pub mod anims;
 pub mod api;
+mod asset_verification;
 pub mod binary;
+mod challenge_catalog;
 pub mod cli;
 pub mod clone;
 pub mod colour;
@@ -12,6 +14,7 @@ pub mod constants;
 pub mod custom_textures;
 pub mod disc;
 pub mod gltf;
+mod goomba;
 pub mod lzss;
 pub mod menu;
 pub mod sound;

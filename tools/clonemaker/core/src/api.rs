@@ -102,7 +102,10 @@ pub fn donor_choices(dol: &Dol, source: usize) -> Result<Vec<SlotChoice>> {
     };
     let mut out = Vec::new();
     for s in 0..54 {
-        if s == source || dol.private_entry(s)?.is_none() || (s >= 48 && src_case != default_case) {
+        if s == source
+            || dol.private_entry(s)?.is_none()
+            || (s >= 48 && src_case != default_case && !crate::goomba::is_goomba(source))
+        {
             continue;
         }
         let fam = dol.family(s)?;

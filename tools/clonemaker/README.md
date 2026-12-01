@@ -154,6 +154,7 @@ Slots another character's clones already use are greyed out with *(used by anoth
 Each blank field inherits its value from the source character or the replaced slot.
 Use the stats checkbox in **Advanced options** to select that baseline.
 Each clone keeps its own overrides, including clones with painted textures.
+For **Magical Catch**, choose **Inherit**, **On** or **Off**. The ability stays with the clone when you change its field position.
 The four display bars control the menu. Edit the corresponding gameplay fields to change play.
 Use **Reset all** and **Apply** to clear overrides for the selected clone.
 
@@ -270,7 +271,7 @@ with several characters, each clone follows the character it copies.
   pink patch stays ([#16](https://github.com/Cjericho4/mssb-modding/issues/16)).
 - **On the select screen, the big 3D character behind the team shows the cloned character in
   its own colours**, not the clone's colour (those menu models can't be recoloured yet).
-- **Not every character has been played as a clone in Rio yet.** Mario, Peach, King Boo and DK have.
+- In-game testing covers a subset of characters. Custom stats are experimental. Keep the default stats for normal play.
 - The paired-team workflow targets private **No Game Mode** play. Ranked modes expect the original game.
   A live Rio 2.2.0 test verified all 18 lineup slots and positions on Mac and Linux.
   Both players saw the blue and green Mario clones. Both games loaded each clone's running speed, running bar and handedness.
