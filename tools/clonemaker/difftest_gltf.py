@@ -6,7 +6,8 @@ For each character and option both exporters run into a temporary folder under .
 the JSON trees must match key for key (numbers within --tol; asset.generator and the data URIs
 are skipped), every accessor's data must match (u16 exactly, f32 within --tol), and every embedded
 picture must have the same pixels (painted PNGs: the same bytes). If the reference fails, the
-port must fail too. Nothing from the game is printed or kept.
+port must fail too. For Goombas, compare body-only exports and check the game's keyed hands
+separately against the retail sub-item scripts. Nothing from the game is printed or kept.
 
     py tools/clonemaker/difftest_gltf.py --disc orig/GYQE01                 # seven characters
     py tools/clonemaker/difftest_gltf.py --disc orig/GYQE01 --chars all     # all 54
@@ -150,6 +151,100 @@ def compare(ref_path, port_path, tol, painted):
     return stats
 
 
+def retail_hand_keys(item, category, index):
+    """Read the item's category/index event stream (fn_80025EEC and fn_80024D2C)."""
+    def word(off):
+        return struct.unpack_from(">I", item, off)[0]
+    script = word(12)
+    if script:
+        count, entries, rows, categories = struct.unpack_from(">4I", item, script)
+        if category < categories and index < word(script + 16 + 4 * category):
+            row = script + word(script + rows + 4 * category)
+            entry = struct.unpack_from(">b", item, row + index)[0]
+            if 0 <= entry < count:
+                offset = script + word(script + entries + 4 * entry)
+                duration, n = struct.unpack_from(">HH", item, offset)
+                return duration, [word(offset + 4 + 4 * i) for i in range(n)]
+    return 0, []
+
+
+def check_goomba_hands(path, body_path, disc, character):
+    """Compare STEP visibility at every frame against the retail hand scripts and attachment bones."""
+    if str(REFERENCE.parent) not in sys.path:
+        sys.path.insert(0, str(REFERENCE.parent))
+    import export_gltf as retail
+
+    _, catalog = retail.mssb_files.open_catalog(disc)
+    stats = catalog.data(catalog.find("stats.0"))[character * 0xA0:(character + 1) * 0xA0]
+    items = [catalog.data(catalog.find("subitem.%d" % (character * 6 + i))) for i in range(6)]
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    body = json.loads(body_path.read_text(encoding="utf-8"))
+    buffers = [data_uri(b["uri"]) for b in doc["buffers"]]
+
+    def floats(i, width):
+        acc = doc["accessors"][i]
+        view = doc["bufferViews"][acc["bufferView"]]
+        if acc["componentType"] != 5126 or acc["type"] != {1: "SCALAR", 3: "VEC3"}[width]:
+            raise Mismatch("invalid hand animation accessor type")
+        start = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
+        stride = view.get("byteStride", width * 4)
+        return [struct.unpack_from("<%df" % width, buffers[view["buffer"]], start + k * stride)
+                for k in range(acc["count"])]
+
+    pieces = {}
+    nodes = doc["nodes"]
+    for i, node in enumerate(nodes):
+        extra = node.get("extras", {})
+        if "subitem_slot" in extra:
+            bone = extra["rigid_bone_id"]
+            parents = [p for p in nodes if i in p.get("children", [])]
+            if len(parents) != 1 or parents[0]["name"] not in ("bone_%d" % bone, "bone_%d_scale_axis_inverse" % bone):
+                raise Mismatch("hand node %s is attached to the wrong bone" % node["name"])
+            pieces[i] = (bone, extra["subitem_slot"], extra["morph_shape"])
+
+    # The body-only export supplies the independently compared clip list and native durations.
+    clips = doc["animations"]
+    if [a["name"] for a in clips] != [a["name"] for a in body["animations"]]:
+        raise Mismatch("adding Goomba hands changed the clip list")
+    used = set()
+    for clip, reference in zip(clips, body["animations"]):
+        track, seq = clip["name"].split("_")[:2]
+        category, index = retail.clip_action(int(track[1:]), int(seq[1:]))
+        slots = retail.attachment_slots(stats, category)
+        frames = [set() for _ in range(1 + int(reference["extras"]["raw_duration"]))]
+        # The batting key flag selects floating bones 60/61. A fielder uses one wrist.
+        for side, slot in enumerate(slots):
+            duration, keys = retail_hand_keys(items[slot], category, index)
+            for t, frame in enumerate(frames):
+                time = t % duration if duration else 0
+                key = next((w for w in reversed(keys) if (w >> 16 & 0xFFF) <= time), 0)
+                if category == 0 and key & 0x20000000:
+                    frame.add((60 + side, slot, key & 0xFF))
+                if 2 <= category <= 4 and side == int(bool(stats[0x26])):
+                    frame.add(((19, 25)[side], slot, key & 0xFF))
+        used.update(set.union(*frames))
+        channels = [ch for ch in clip["channels"] if ch["target"]["node"] in pieces]
+        if sorted(ch["target"]["node"] for ch in channels) != sorted(pieces):
+            raise Mismatch("%s is missing or repeating a hand channel" % clip["name"])
+        for ch in channels:
+            node = ch["target"]["node"]
+            piece = pieces[node]
+            sampler = clip["samplers"][ch["sampler"]]
+            expected = [(t, float(piece in f)) for t, f in enumerate(frames)
+                        if t == 0 or (piece in f) != (piece in frames[t - 1])]
+            times, scales = floats(sampler["input"], 1), floats(sampler["output"], 3)
+            if (ch["target"]["path"] != "scale" or sampler["interpolation"] != "STEP"
+                    or len(expected) != len(times) or len(times) != len(scales)
+                    or any(abs(t / 30 - time[0]) > 1e-5 or scale != (v,) * 3
+                           for (t, v), time, scale in zip(expected, times, scales))):
+                raise Mismatch("%s bone %d slot %d shape %d visibility differs from retail" %
+                               (clip["name"], *piece))
+            if clip is clips[0] and nodes[node]["scale"] != [expected[0][1]] * 3:
+                raise Mismatch("initial Goomba hand visibility differs from retail")
+    if len(used) != len(pieces) or used != set(pieces.values()):
+        raise Mismatch("Goomba hand meshes differ from the set used by the retail keys")
+
+
 def run(cmd):
     return subprocess.run([str(x) for x in cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
@@ -195,10 +290,12 @@ def main():
             ref, port = tmp / "ref.gltf", tmp / "port.gltf"
             for f in (ref, port):
                 f.unlink(missing_ok=True)
-            a = run([sys.executable, REFERENCE, "--disc", args.disc, "--character", c, *opts, "--out", ref])
-            b = run([cli, "export-gltf", "--game", args.disc, "--character", c, *opts, "--out", port])
+            special = c in (40, 41)
+            body_opts = [*opts, "--no-attachments"] if special else opts
+            a = run([sys.executable, REFERENCE, "--disc", args.disc, "--character", c, *body_opts, "--out", ref])
+            b = run([cli, "export-gltf", "--game", args.disc, "--character", c, *body_opts, "--out", port])
             if a.returncode or b.returncode:
-                both = bool(a.returncode) and bool(b.returncode)
+                both = not special and bool(a.returncode) and bool(b.returncode)
                 failures += not both
                 both_failed += both
                 print("%-4d %-16s %-6s %-11s reference: %s / port: %s" % (
@@ -207,6 +304,13 @@ def main():
                 continue
             try:
                 stats = compare(ref, port, args.tol, painted)
+                if special:
+                    full = tmp / "hands.gltf"
+                    result = run([cli, "export-gltf", "--game", args.disc, "--character", c, *opts, "--out", full])
+                    if result.returncode:
+                        raise Mismatch("Goomba hand export failed: " + result.stderr.strip())
+                    check_goomba_hands(full, ref, args.disc, c)
+                    stats.summary += ", hands match retail keys"
             except Mismatch as e:
                 failures += 1
                 print("%-4d %-16s %-6s %-11s %s" % (c, label, "FAIL", "-", e))
