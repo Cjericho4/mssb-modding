@@ -422,7 +422,7 @@ pub fn clone(
                 CHAR_NAMES[*s]
             )));
         }
-        if *s >= 48 && case_of(c)? != default_case {
+        if *s >= 48 && case_of(c)? != default_case && !crate::goomba::is_goomba(c) {
             return Err(Error::new(format!(
                 "slot {s} is outside the per-character setup switch (0..47) but {} needs its own case",
                 CHAR_NAMES[c]
@@ -520,6 +520,7 @@ pub fn clone(
     // Before any descriptor changes: the check, and the copies below, read the clean tables (an
     // "Animations from" character can itself be a clone slot whose rows get replaced).
     let clean = dol.clone();
+    crate::goomba::patch(&mut dol, &slots, &srcs)?;
     let mut rigs = anims::Rigs::default();
     let mut anim_plan = Vec::new();
     for &c in &sources {

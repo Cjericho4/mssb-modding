@@ -14,6 +14,7 @@ pub mod constants;
 pub mod custom_textures;
 pub mod disc;
 pub mod gltf;
+mod goomba;
 pub mod lzss;
 pub mod menu;
 pub mod sound;
