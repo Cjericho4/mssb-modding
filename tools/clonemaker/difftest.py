@@ -196,9 +196,13 @@ def colour_word_log(text, plan):
             ", ".join("0x%X" % (plan["box_entries"][s] + 4) for s in changed))]
     models = []
     if plan["menu_models"]:
-        models = ["3D select models (menu_char_a) of %s := %s's (rows at %s)" % (
-            ", ".join(cc.CHAR_NAMES[s] for s in plan["slots"]), cc.CHAR_NAMES[plan["source"]],
-            ", ".join("0x%X" % (plan["models_table"] + s * 16) for s in plan["slots"]))]
+        slots = [s for s in plan["slots"] if (s, plan["source"]) != (1, 38)]
+        if slots:
+            models.append("3D select models (menu_char_a) of %s := %s's (rows at %s)" % (
+                ", ".join(cc.CHAR_NAMES[s] for s in slots), cc.CHAR_NAMES[plan["source"]],
+                ", ".join("0x%X" % (plan["models_table"] + s * 16) for s in slots)))
+        if len(slots) != len(plan["slots"]):
+            models.append("3D select model of Luigi kept: Petey's select model cannot be used in Luigi's captain slot")
     repack = "re-packed in place at aaaa.dat+0x%08X (N B, room %d B)" % (plan["menus_rel_at"], plan["menus_rel_room"])
     out = []
     seen = False
@@ -260,8 +264,9 @@ def check_colour_word(ma, mb, plan, label):
     if plan["menu_models"]:
         t, c = plan["models_table"], plan["source"]
         for s in plan["slots"]:
-            assert mb[t + s * 16:t + s * 16 + 16] == ma[t + c * 16:t + c * 16 + 16], (label, "menu_char_a row", s)
-            expected[t + s * 16:t + s * 16 + 16] = ma[t + c * 16:t + c * 16 + 16]
+            model = s if (s, c) == (1, 38) else c
+            expected[t + s * 16:t + s * 16 + 16] = ma[t + model * 16:t + model * 16 + 16]
+            assert mb[t + s * 16:t + s * 16 + 16] == expected[t + s * 16:t + s * 16 + 16], (label, "menu_char_a row", s)
     assert bytes(expected) == bytes(mb), label + ": menus.rel differs outside the planned name-box entries and model rows"
 
 

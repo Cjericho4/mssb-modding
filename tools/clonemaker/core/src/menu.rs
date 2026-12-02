@@ -375,15 +375,21 @@ pub fn menu_model_stride(rel: &[u8], stat_ids: &[i16]) -> Result<usize> {
     }
     Ok(stride)
 }
-/// Point each donor's `menu_char_a` row at the source's model, after checking that the table is
-/// the retail one (54 distinct LZSS rows). A donor whose new model would not fit the preview
-/// stride of the patched table (`menu_model_stride`) keeps its own row. Returns the edited rows'
-/// file offsets and the donors left alone.
+/// A donor that must keep its own select-screen model.
+pub struct KeptMenuModel {
+    /// The original slot whose descriptor was kept.
+    pub slot: usize,
+    /// The explanation shown in the build log.
+    pub reason: &'static str,
+}
+
+/// Redirect compatible select-screen model descriptors. Preserve the retail descriptor when
+/// a model cannot be previewed in that slot or would exceed the patched preview buffer.
 pub fn patch_menu_models(
     rel: &mut [u8],
     donors: &[(usize, usize)],
     stat_ids: &[i16],
-) -> Result<(Vec<usize>, Vec<usize>)> {
+) -> Result<(Vec<usize>, Vec<KeptMenuModel>)> {
     let hdr = rel_header(rel)?;
     let (data, size) = hdr.sections[5];
     let table = data as usize + MENU_MODELS;
@@ -415,12 +421,24 @@ pub fn patch_menu_models(
     }
     // donors are (slot, the character it copies); sources are never slots, so their rows stay clean
     let old = rel.to_vec();
+    let mut skipped = Vec::new();
+    let mut redirected = Vec::new();
     for &(s, c) in donors {
+        // Highlighting Luigi as player one's captain exits Exhibition with Petey's menu
+        // model. Keep this one retail descriptor. The in-game body is separate.
+        if (s, c) == (1, 38) {
+            skipped.push(KeptMenuModel {
+                slot: s,
+                reason: "Petey's select model cannot be used in Luigi's captain slot",
+            });
+            continue;
+        }
         rel.copy_within(table + c * 16..table + c * 16 + 16, table + s * 16);
+        redirected.push((s, c));
     }
     let stride = menu_model_stride(rel, stat_ids)?;
-    let (mut out, mut skipped) = (Vec::new(), Vec::new());
-    for &(s, c) in donors {
+    let mut out = Vec::new();
+    for (s, c) in redirected {
         let row = table + s * 16;
         let need = align(
             (u32_at(&old, table + c * 16 + 4)? & 0x0fffffff) as usize,
@@ -428,7 +446,10 @@ pub fn patch_menu_models(
         );
         if need > stride {
             rel[row..row + 16].copy_from_slice(&old[row..row + 16]);
-            skipped.push(s);
+            skipped.push(KeptMenuModel {
+                slot: s,
+                reason: "the source model exceeds the select screen's preview buffer",
+            });
         } else {
             out.push(row);
         }
@@ -487,6 +508,17 @@ mod tests {
         }
         assert_eq!(rel_header(&rel).unwrap().sections[5].0, 0x100);
         let ids: Vec<i16> = (0..54).collect();
+        let mut captain = rel.clone();
+        let (edits, kept) =
+            patch_menu_models(&mut captain, &[(1, 38), (29, 38), (32, 2)], &ids).unwrap();
+        assert_eq!(edits, vec![table + 29 * 16, table + 32 * 16]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].slot, 1);
+        assert_eq!(captain[table + 16..table + 32], rel[table + 16..table + 32]);
+        assert_eq!(
+            captain[table + 29 * 16..table + 30 * 16],
+            rel[table + 38 * 16..table + 39 * 16]
+        );
         let (rows, skipped) = patch_menu_models(&mut rel, &[(30, 2), (32, 2)], &ids).unwrap();
         assert_eq!(rows, vec![table + 30 * 16, table + 32 * 16]);
         assert!(skipped.is_empty());
@@ -515,7 +547,8 @@ mod tests {
         let before = rel2.clone();
         let (rows, skipped) = patch_menu_models(&mut rel2, &[(53, 3)], &ids).unwrap();
         assert!(rows.is_empty());
-        assert_eq!(skipped, vec![53]);
+        assert_eq!(skipped.len(), 1);
+        assert_eq!(skipped[0].slot, 53);
         assert_eq!(rel2, before);
         // A donor inside rows 0..52 is scanned, so its new size counts and it fits.
         let (rows, skipped) = patch_menu_models(&mut rel2, &[(5, 3)], &ids).unwrap();

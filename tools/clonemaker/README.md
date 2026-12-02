@@ -277,7 +277,7 @@ with several characters, each clone follows the character it copies.
   pink patch stays ([#16](https://github.com/Cjericho4/mssb-modding/issues/16)).
 - **On the select screen, the big 3D character behind the team shows the cloned character in
   its own colours**, not the clone's colour (those menu models can't be recoloured yet).
-- In Exhibition, selecting Petey in Luigi’s captain slot with source menus can close the game. Use a Toad slot for Petey.
+- When Petey replaces Luigi, Exhibition uses Luigi’s 3D model on the captain selection screen. The name, portrait and voice belong to Petey. Petey appears on the field.
 - In-game testing covers a subset of characters. Custom stats are experimental. Keep the default stats for normal play.
 - The paired-team workflow targets private **No Game Mode** play. Ranked modes expect the original game.
   A live Rio 2.2.0 test verified all 18 lineup slots and positions on Mac and Linux.

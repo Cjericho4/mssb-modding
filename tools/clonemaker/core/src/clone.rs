@@ -955,7 +955,7 @@ pub fn clone(
             let done: Vec<_> = clones
                 .iter()
                 .zip(&srcs)
-                .filter(|((s, _), _)| !skipped.contains(s))
+                .filter(|((s, _), _)| !skipped.iter().any(|kept| kept.slot == *s))
                 .map(|((s, rc), c)| ((*s, rc.clone()), *c))
                 .collect();
             if !rows.is_empty() {
@@ -969,19 +969,10 @@ pub fn clone(
                         .join(", ")
                 ));
             }
-            if !skipped.is_empty() {
+            for kept in skipped {
                 lines.push(format!(
-                    "3D select models of {} kept: {}'s model is larger than the select screen's preview buffer (largest model of stat rows 0..52)",
-                    skipped
-                        .iter()
-                        .map(|s| CHAR_NAMES[*s])
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    skipped
-                        .iter()
-                        .map(|s| CHAR_NAMES[srcs[slots.iter().position(|x| x == s).unwrap()]])
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                    "3D select model of {} kept: {}",
+                    CHAR_NAMES[kept.slot], kept.reason
                 ));
             }
         }
