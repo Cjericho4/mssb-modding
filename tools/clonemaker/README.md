@@ -153,6 +153,11 @@ Slots another character's clones already use are greyed out with *(used by anoth
 
 Each blank field inherits its value from the source character or the replaced slot.
 Use the stats checkbox in **Advanced options** to select that baseline.
+
+Use **0–140** for throwing arm, **110–223** for fastball speed, and **110–235** for curveball speed.
+These limits leave room for Star Player, charged pitches and Challenge upgrades.
+If an older team sheet exceeds a limit, open the named batter’s stats and correct the value before building.
+
 Each clone keeps its own overrides, including clones with painted textures.
 For **Magical Catch**, choose **Inherit**, **On** or **Off**. The ability stays with the clone when you change its field position.
 The four display bars control the menu. Edit the corresponding gameplay fields to change play.
@@ -210,6 +215,7 @@ If a picture has the wrong size or name, the app says which one before it makes 
 The **Animations for …** dropdown at the bottom of the character's tab makes the clone move like someone else, for example
 Mario with Luigi's animations.
 
+- The selected animations supply the starting frames for slides and the release frame for overhand throws.
 - The list only offers characters whose skeleton fits the clone.
 - Characters at the top fit exactly.
 - Characters under **Some bones differ** fit with a few bones that don't line up; hover over the
@@ -271,6 +277,7 @@ with several characters, each clone follows the character it copies.
   pink patch stays ([#16](https://github.com/Cjericho4/mssb-modding/issues/16)).
 - **On the select screen, the big 3D character behind the team shows the cloned character in
   its own colours**, not the clone's colour (those menu models can't be recoloured yet).
+- In Exhibition, selecting Petey in Luigi’s captain slot with source menus can close the game. Use a Toad slot for Petey.
 - In-game testing covers a subset of characters. Custom stats are experimental. Keep the default stats for normal play.
 - The paired-team workflow targets private **No Game Mode** play. Ranked modes expect the original game.
   A live Rio 2.2.0 test verified all 18 lineup slots and positions on Mac and Linux.

@@ -399,13 +399,9 @@ pub fn clone(
             )
         }));
     }
-    let stat_table = if !args.no_stats || !args.stats.is_empty() {
-        let mut table = disc.read("ZZZZ.dat", stats::OFFSET, stats::SIZE)?;
-        stats::patch(&mut table, &slots, &srcs, !args.no_stats, &args.stats)?;
-        Some(table)
-    } else {
-        None
-    };
+    let mut table = disc.read("ZZZZ.dat", stats::OFFSET, stats::SIZE)?;
+    stats::patch(&mut table, &slots, &srcs, !args.no_stats, &args.stats)?;
+    let stat_table = (!args.no_stats || !args.stats.is_empty()).then_some(table);
     let use_overlay = !args.no_aram_overlay;
     let default_case = dol.u32(ADDR_JUMPTABLE)?;
     let case_of = |c: usize| -> Result<u32> {
@@ -1026,24 +1022,31 @@ pub fn clone(
                 "copied voice/hitbox/timing tables".into()
             });
             if !args.no_gameplay {
-                for (plan, _) in anim_plan
-                    .iter()
-                    .map(|p| (p, srcs[slots.iter().position(|s| *s == p.slot).unwrap()]))
-                    .filter(|(p, c)| p.anims != *c)
-                {
-                    let a = plan.anims;
-                    for &(off, rs, bytes) in TIMING_ROWS {
-                        let row = base + off + plan.slot * rs;
-                        rel[row..row + bytes].copy_from_slice(
-                            &clean_rel[base + off + a * rs..base + off + a * rs + bytes],
-                        );
+                for &(off, stride, len) in TIMING_ROWS {
+                    if off + 53 * stride + len > size {
+                        return Err(Error::new(format!(
+                            "game.rel animation timing at 0x{off:X} is outside .data"
+                        )));
                     }
-                    lines.push(format!(
-                        "animation frame rows of {} (0x7870, 0x7E34 bytes 0-1) from {}",
-                        CHAR_NAMES[plan.slot], CHAR_NAMES[a]
-                    ));
+                    for plan in &anim_plan {
+                        let src = base + off + plan.anims * stride;
+                        let dst = base + off + plan.slot * stride;
+                        rel[dst..dst + len].copy_from_slice(&clean_rel[src..src + len]);
+                    }
+                }
+                for (&slot, &source) in slots.iter().zip(&srcs) {
+                    let a = plan_of(slot).anims;
+                    if a != source {
+                        lines.push(format!(
+                            "slide, throw and other animation frame rows of {} from {}",
+                            CHAR_NAMES[slot], CHAR_NAMES[a]
+                        ));
+                    }
                 }
             }
+        }
+        if i == 1 && crate::release_points::patch(&mut rel, &slots, &srcs)? {
+            lines.push("matched held-ball and release attachments to the cloned bodies".into());
         }
         if i == 2 {
             catalog.patch(&mut rel, &choices, &clean, &dol)?;
@@ -1225,13 +1228,17 @@ pub fn clone(
     Ok(output_result(args, c, &clones))
 }
 /// Per-character timing that belongs to the **animations** rather than the body (#9), as
-/// (game.rel .data offset, row size, bytes from the start of the row taken from the animations'
+/// (game.rel .data offset of the first copied byte, row stride, byte count taken from the animations'
 /// character). Evidence, mssb-dtk `.agent/stats.md` §6.1 and §7, `animations.md` §5:
 /// * the 15 DOL windows at 0x800FB798 (copied in the slot loop) are inclusive frame intervals
 ///   and one exact frame **inside** clips 0x10/0x1A/0x1B (track 4), 0x30/0x32..0x34 (track 3) and
 ///   0x62 (track 2), compared with the clip's frame in `fn_8001C234` → `fn_8004B208`. Retail rows
 ///   are equal within every bank-sharing family, except Red Toad's skid window and Red Shy Guy's
 ///   fielder-dive window against their colour variants.
+/// * 0x7760 u8[5]: columns 2/4 select the starting frames of slide clips 0x32/0x34
+///   in `fn_3_631AC`. Other columns control the action window and recovery.
+/// * 0x7D24 u8[5]: columns 0..=2 are release ticks for throw clips 0x1D..=0x1F
+///   in `fn_3_61228`.
 /// * 0x7870 s16[3]: [1] is the frame lead-off clip 0x35 resumes at, [2] the entry frame of runner
 ///   clip 0x2E (`fn_3_631AC`); [0] the turn-around state's cutoff in frames (`fn_3_63874`), taken
 ///   with its row (25 for every retail character but Peach, whose whole row differs).
@@ -1243,7 +1250,13 @@ pub fn clone(
 /// with no traced link to a clip frame), foot height 0x17000 (foot bones 0x1E/0x22 against the
 /// actor: body proportions), fielder hitbox/height 0x79B4/0x7F10, voice 0x8168, model scale,
 /// attachment-bone list and model script (DOL).
-const TIMING_ROWS: &[(usize, usize, usize)] = &[(0x7870, 6, 6), (0x7e34, 4, 2)];
+const TIMING_ROWS: &[(usize, usize, usize)] = &[
+    (0x7760 + 2, 5, 1),
+    (0x7760 + 4, 5, 1),
+    (0x7870, 6, 6),
+    (0x7d24, 5, 3),
+    (0x7e34, 4, 2),
+];
 
 /// Log one clone's "Animations from" (nothing when it plays the source's own).
 fn log_animations(plan: &anims::Choice, c: usize, no_gameplay: bool, log: &mut dyn FnMut(&str)) {

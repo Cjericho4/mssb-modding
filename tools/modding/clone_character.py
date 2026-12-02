@@ -2382,6 +2382,16 @@ def clone(args, log=print, progress=None):
                     raise SystemExit("game.rel table at 0x%X is outside .data" % off)
                 for S, _ in report:
                     rel[base + off + S * rs:base + off + (S + 1) * rs] = rel[base + off + C * rs:base + off + (C + 1) * rs]
+            # The clips come from C. Only these five slide and throw frame values
+            # belong to the clips; the other bytes retain the slot's gameplay.
+            for off, stride, count in ((0x7760 + 2, 5, 1), (0x7760 + 4, 5, 1), (0x7D24, 5, 3)):
+                if off + (NUM_CHARS - 1) * stride + count > size:
+                    raise SystemExit("game.rel animation timing at 0x%X is outside .data" % off)
+                src = base + off + C * stride
+                frames = rel[src:src + count]
+                for S, _ in report:
+                    dst = base + off + S * stride
+                    rel[dst:dst + count] = frames
             return "copied voice/hitbox/timing tables"
         rel_edits[1].append(("gameplay tables", gameplay_tables))
     for label, addr, old, new in desc_moves:

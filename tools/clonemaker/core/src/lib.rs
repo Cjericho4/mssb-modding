@@ -17,6 +17,7 @@ pub mod gltf;
 mod goomba;
 pub mod lzss;
 pub mod menu;
+mod release_points;
 pub mod sound;
 pub mod stats;
 pub mod texture;

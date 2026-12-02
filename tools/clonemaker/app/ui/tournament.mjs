@@ -137,7 +137,7 @@ function validateStats(stats, batter) {
   for (const [key, value] of Object.entries(stats)) {
     const field = statFields.get(key);
     if (!field) throw Error("Unknown stat “" + key + "” for batter " + batter + ".");
-    if (!Number.isInteger(value) || value < field.min || value > field.max)
+    if (!integer(value,255) || (!field.legacy_byte && (value < field.min || value > field.max)))
       throw Error("Batter " + batter + "’s " + field.label + " must be a whole number from " + field.min + " to " + field.max + ".");
   }
 }
@@ -794,7 +794,9 @@ function inspector(team, faceFor) {
     const list = el("ul");
     for (const [key,value] of overrides) {
       const setting = key === "magical_catch" ? (value ? "On" : "Off") : value;
-      list.append(el("li",statFields.get(key).label + " · " + setting));
+      const field = statFields.get(key);
+      const correction = value < field.min || value > field.max ? " · change to " + field.min + "–" + field.max + " before building" : "";
+      list.append(el("li",field.label + " · " + setting + correction));
     }
     details.append(list);
     stats.append(details);

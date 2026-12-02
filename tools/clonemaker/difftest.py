@@ -765,7 +765,9 @@ def gui_jobs(probe, work, disc):
 # --- #9 "Animations from": no Python reference; each case is checked against the same Rust job
 # without --anims, which must differ only where animations.md / clone.rs TIMING_ROWS say.
 ANIMPARAMS = 0x800FB798     # main.dol: 15 x s16[54] frame-event windows
-ANIM_REL_ROWS = [(0x7870, 6, 6), (0x7E34, 4, 2)]  # game.rel .data: (table, row size, bytes from the animations)
+# (table, row size, first animation column, end column)
+ANIM_REL_ROWS = [(0x7760, 5, 2, 3), (0x7760, 5, 4, 5), (0x7870, 6, 0, 6),
+                 (0x7D24, 5, 0, 3), (0x7E34, 4, 0, 2)]
 
 
 def anim_case(cli, work, disc, label, opts, anims, expect_error=None, same=False):
@@ -795,7 +797,8 @@ def anim_case(cli, work, disc, label, opts, anims, expect_error=None, same=False
         db = cc.Dol((pb.sys / "main.dol").read_bytes())
         od = cc.Dol((Path(disc) / "sys/main.dol").read_bytes())
         no_gameplay = "--no-gameplay" in opts
-        allowed = [(da.off(cc.ADDR_REL_DESCS[1], 16), da.off(cc.ADDR_REL_DESCS[1], 16) + 16)]
+        # Changing the animation banks repacks the game and Challenge modules.
+        allowed = [(da.off(addr, 16), da.off(addr, 16) + 16) for addr in cc.ADDR_REL_DESCS[1:]]
         rel_rows = []
         for slot_name, char in anims:
             s, a = cc.parse_char(slot_name), cc.parse_char(char)
@@ -814,18 +817,38 @@ def anim_case(cli, work, disc, label, opts, anims, expect_error=None, same=False
             rel_rows.append((s, a))
         assert len(da.data) == len(db.data)
         chunked_equal(pa.sys / "main.dol", pb.sys / "main.dol", allowed, label + " main.dol")
-        off = da.desc(cc.ADDR_REL_DESCS[1], 0)[2]
         ends = sorted(da.desc(x, 0)[2] for x in cc.ADDR_REL_DESCS) + [(pa.files / "aaaa.dat").stat().st_size]
-        chunked_equal(pa.files / "aaaa.dat", pb.files / "aaaa.dat", [(off, min(e for e in ends if e > off))], label + " aaaa.dat")
+        offsets = [da.desc(x, 0)[2] for x in cc.ADDR_REL_DESCS[1:]]
+        chunks = [(off, min(e for e in ends if e > off)) for off in offsets]
+        chunked_equal(pa.files / "aaaa.dat", pb.files / "aaaa.dat", chunks, label + " aaaa.dat")
+        # Clone output verification checks every selected Challenge resource against its
+        # clean animation bank. Only those entries and their DVD path relocations may differ.
+        ca = bytearray(cc.load_rel(pa, da, 2))
+        cb = cc.load_rel(pb, db, 2)
+        original = cc.load_rel(cc.Disc(disc), od, 2)
+        data, _ = cc.rel_header(ca)[1][5]
+        entries = {0x2398 + 16 * ((bank * 54 + slot) * 19 + track)
+                   for slot, _ in rel_rows for bank in range(2) for track in range(2, 19)}
+        for off in entries:
+            ca[data + off:data + off + 16] = cb[data + off:data + off + 16]
+        for entry, section, off, _, _, _ in cc.rel_self_relocs(original):
+            if section == 5 and off in entries:
+                ca[entry + 2] = cb[entry + 2]
+                ca[entry + 4:entry + 8] = cb[entry + 4:entry + 8]
+        assert ca == cb, label + ": Challenge differs outside the selected animation resources"
         ga, gb = bytearray(cc.load_rel(pa, da, 1)), cc.load_rel(pb, db, 1)
         orig = cc.load_rel(cc.Disc(disc), od, 1)
         base_off, _ = cc.rel_data_section(bytearray(orig))
+        default_anims = cc.parse_char(opts[opts.index("--source") + 1])
         for s, a in rel_rows:
-            for table, size, n in ANIM_REL_ROWS:
-                o = base_off + table + s * size
-                want = bytes(ga[o:o + size]) if no_gameplay else orig[base_off + table + a * size:][:n] + bytes(ga[o + n:o + size])
-                assert gb[o:o + size] == want, (label, "game.rel 0x%X" % table)
-                ga[o:o + size] = want
+            for table, stride, start, end in ANIM_REL_ROWS:
+                dst = base_off + table + s * stride
+                plain_src = base_off + table + (s if no_gameplay else default_anims) * stride
+                assert ga[dst + start:dst + end] == orig[plain_src + start:plain_src + end], (label, "default timing", s)
+                src = base_off + table + a * stride
+                if not no_gameplay:
+                    ga[dst + start:dst + end] = orig[src + start:src + end]
+                assert ga[dst + start:dst + end] == gb[dst + start:dst + end], (label, "game.rel 0x%X" % table)
         assert bytes(ga) == bytes(gb), label + ": game.rel differs outside the animation rows"
         for name in ("files/ZZZZ.dat", "sys/fst.bin"):
             compare_files(plain / name, moved / name)
@@ -834,9 +857,9 @@ def anim_case(cli, work, disc, label, opts, anims, expect_error=None, same=False
         for p in sorted(names):
             if str(p) not in ("sys/main.dol", "files/aaaa.dat"):
                 compare_files(plain / p, moved / p, plain)
-        # the log: the plain job's lines plus the animation lines (the game.rel line gains a part)
+        # Repacking either module can also change the compressed size in its log line.
         extra_lines = [l for l in proc.stdout.replace(str(moved), str(plain)).splitlines() if l not in base.splitlines()]
-        assert all(l.startswith("  animations: ") or l.startswith("game.rel: ") for l in extra_lines), (label, extra_lines)
+        assert all(l.startswith(("  animations: ", "game.rel: ", "challenge.rel: ")) for l in extra_lines), (label, extra_lines)
         assert len(anim_lines) >= 2 * len(anims), (label, anim_lines)
         print("PASS anims %s: %d clone(s) moved, rest byte-identical (%d log lines)" % (label, len(anims), len(anim_lines)), flush=True)
     finally:

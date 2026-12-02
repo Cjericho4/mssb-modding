@@ -232,7 +232,12 @@ fn validate_roster<S: Copy + Into<Option<usize>>>(
                 i + 1
             ));
         }
-        stats::validate(&row.stats).map_err(message)?;
+        let stat_check = if for_match {
+            stats::validate
+        } else {
+            stats::validate_saved
+        };
+        stat_check(&row.stats).map_err(|error| format!("Batter {}: {error}", i + 1))?;
         if row.textures.len() > 64 {
             return Err(format!("Batter {} exceeds 64 texture files.", i + 1));
         }
@@ -574,6 +579,19 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn legacy_pitch_edits_can_be_reopened_and_corrected_before_a_match() {
+        let mut team = team("Away", [2, 2, 2, 4, 5, 6, 7, 8, 10]);
+        team.rows[1].stats.insert("fastball_speed".into(), 224);
+        let old_sheet = serde_json::to_value(&team).unwrap();
+        let saved = portable_sheet(serde_json::from_value(old_sheet).unwrap()).unwrap();
+        assert_eq!(saved.rows[1].stats["fastball_speed"], 224);
+        let error = validate(&team).unwrap_err();
+        assert!(error.contains("Batter 2") && error.contains("110 to 223"));
+        team.rows[1].stats.insert("fastball_speed".into(), 223);
+        validate(&team).unwrap();
     }
 
     #[test]

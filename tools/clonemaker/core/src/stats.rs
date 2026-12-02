@@ -62,6 +62,10 @@ impl Storage {
 
 use Storage::Byte;
 
+// Both speed fields feed the same trajectory predictor. The slowest retail pitch
+// is 110. Leave room in the game's bytes for a +20 star and a 1.05 fastball boost.
+// Challenge's separate 1.5x arm purchase must stay on the rising/flat curve (0..210).
+const SLOWEST_RETAIL_PITCH: u8 = 110;
 const FIELDS: &[(&str, &str, Storage, u8, u8)] = &[
     ("slap_contact", "Slap contact", Byte(0x28), 0, 255),
     ("charge_contact", "Charge contact", Byte(0x29), 0, 255),
@@ -82,13 +86,25 @@ const FIELDS: &[(&str, &str, Storage, u8, u8)] = &[
         0,
         2,
     ),
-    ("curveball_speed", "Curveball speed", Byte(0x00), 0, 255),
-    ("fastball_speed", "Fastball speed", Byte(0x01), 0, 255),
+    (
+        "curveball_speed",
+        "Curveball speed",
+        Byte(0x00),
+        SLOWEST_RETAIL_PITCH,
+        235,
+    ),
+    (
+        "fastball_speed",
+        "Fastball speed",
+        Byte(0x01),
+        SLOWEST_RETAIL_PITCH,
+        223,
+    ),
     ("cursed_ball", "Cursed ball strength", Byte(0x02), 0, 255),
     ("curve", "Curve", Byte(0x03), 0, 255),
     ("curve_control", "Curve control", Byte(0x04), 0, 255),
     ("speed", "Running speed", Byte(0x2f), 0, 255),
-    ("throwing_arm", "Throwing arm strength", Byte(0x30), 0, 255),
+    ("throwing_arm", "Throwing arm strength", Byte(0x30), 0, 140),
     (
         "throwing_hand",
         "Throwing hand (0 right, 1 left)",
@@ -124,6 +140,10 @@ const FIELDS: &[(&str, &str, Storage, u8, u8)] = &[
     ("fielding_bar", "Fielding display bar", Byte(0x3a), 1, 10),
 ];
 
+fn legacy_byte(key: &str) -> bool {
+    matches!(key, "fastball_speed" | "curveball_speed" | "throwing_arm")
+}
+
 /// The editable range of a tournament stat before a player selects a disc.
 #[derive(Serialize)]
 pub struct StatDefinition {
@@ -131,6 +151,7 @@ pub struct StatDefinition {
     label: &'static str,
     min: u8,
     max: u8,
+    legacy_byte: bool,
 }
 
 /// Return the same fields and bounds used to validate and apply clone edits.
@@ -142,24 +163,49 @@ pub fn schema() -> Vec<StatDefinition> {
             label,
             min,
             max,
+            legacy_byte: legacy_byte(key),
         })
         .collect()
 }
 
 /// Check that each override names an editable stat and fits its supported range.
 pub fn validate(edits: &Overrides) -> Result<()> {
+    validate_edits(edits, false)
+}
+
+/// Previous team sheets allowed the entire byte for pitch speed and arm. Preserve
+/// those edits when opening a sheet so the player can correct them before building.
+pub fn validate_saved(edits: &Overrides) -> Result<()> {
+    validate_edits(edits, true)
+}
+
+fn validate_edits(edits: &Overrides, saved: bool) -> Result<()> {
     for (key, &value) in edits {
-        let &(_, _, _, min, max) = FIELDS
+        let &(_, label, _, min, max) = FIELDS
             .iter()
             .find(|f| f.0 == key)
             .ok_or_else(|| Error::new(format!("Unknown clone stat '{key}'.")))?;
-        if !(min..=max).contains(&value) {
-            return Err(Error::new(format!(
-                "Clone stat '{key}' must be in {min}..{max}."
-            )));
+        if !(min..=max).contains(&value) && !(saved && legacy_byte(key)) {
+            return Err(range_error(key, label, value, min, max));
         }
     }
     Ok(())
+}
+
+fn range_error(key: &str, label: &str, value: u8, min: u8, max: u8) -> Error {
+    let reason = match key {
+        "throwing_arm" => " Higher arm edits can lose throwing power with a character bonus.",
+        "curveball_speed" | "fastball_speed" if value < min => {
+            " The minimum uses the slowest stock pitch so tired pitchers can still reach the plate."
+        }
+        "curveball_speed" | "fastball_speed" => {
+            " Higher speeds can wrap around when Star Player or a charged pitch boosts them."
+        }
+        _ => "",
+    };
+    Error::new(format!(
+        "{label} is {value}. Choose a value from {min} to {max}.{reason}"
+    ))
 }
 
 /// Read [batting hand, throwing hand] for all 54 roster IDs from the caller's open final ISO.
@@ -231,7 +277,7 @@ pub(crate) fn validate_slots(slots: &[usize], edits: &BTreeMap<usize, Overrides>
                 "Stat overrides target slot {slot}, which is not a clone."
             )));
         }
-        validate(fields)?;
+        validate(fields).map_err(|error| Error::new(format!("Clone slot {slot}: {error}")))?;
     }
     Ok(())
 }
@@ -245,6 +291,27 @@ pub(crate) fn patch(
 ) -> Result<()> {
     validate_table(table)?;
     validate_slots(slots, edits)?;
+    // Check the values the clone will actually inherit as well. Do this before
+    // writing any row so a bad later slot leaves the whole table untouched.
+    for (&slot, &source) in slots.iter().zip(sources) {
+        let baseline = if copy_stats { source } else { slot };
+        let row = &table[baseline * ROW..(baseline + 1) * ROW];
+        for &(key, label, storage, min, max) in FIELDS {
+            if legacy_byte(key)
+                && !edits
+                    .get(&slot)
+                    .is_some_and(|fields| fields.contains_key(key))
+            {
+                let value = storage.read(row);
+                if !(min..=max).contains(&value) {
+                    return Err(Error::new(format!(
+                        "Clone slot {slot}: {}",
+                        range_error(key, label, value, min, max)
+                    )));
+                }
+            }
+        }
+    }
     if copy_stats {
         // Sources cannot also be donors. Copy all rows before incoming chemistry columns.
         for (&slot, &source) in slots.iter().zip(sources) {
@@ -276,6 +343,8 @@ mod tests {
         let mut result = vec![0; SIZE];
         for (id, row) in result.as_chunks_mut::<ROW>().0.iter_mut().enumerate() {
             row.fill(id as u8);
+            row[0] = 120;
+            row[1] = 165;
             row[0x24..0x26].copy_from_slice(&(id as u16).to_be_bytes());
             for j in 0..COUNT {
                 row[0x3b + j] = (id + j) as u8;
@@ -341,6 +410,37 @@ mod tests {
                     .value;
                 assert_eq!(value, expected[3] >> 7);
             }
+        }
+    }
+
+    #[test]
+    fn stat_limits_apply_to_new_games_and_preserve_legacy_team_sheets() {
+        for (key, min, max) in [
+            ("throwing_arm", 0, 140),
+            ("fastball_speed", 110, 223),
+            ("curveball_speed", 110, 235),
+        ] {
+            for value in 0..=u8::MAX {
+                let fields = Overrides::from([(key.to_owned(), value)]);
+                assert!(validate_saved(&fields).is_ok());
+                assert_eq!(validate(&fields).is_ok(), (min..=max).contains(&value));
+            }
+        }
+        assert!(validate_saved(&Overrides::from([("weight".into(), 5)])).is_err());
+        assert!(validate_saved(&Overrides::from([("unknown".into(), 0)])).is_err());
+    }
+
+    #[test]
+    fn inherited_stats_are_checked_before_writing_and_can_be_corrected() {
+        for copy in [false, true] {
+            let mut baseline = table();
+            baseline[(if copy { 5 } else { 30 }) * ROW + 0x30] = 170;
+            let mut data = baseline.clone();
+            assert!(patch(&mut data, &[29, 30], &[4, 5], copy, &BTreeMap::new()).is_err());
+            assert_eq!(data, baseline);
+            let edits = BTreeMap::from([(30, Overrides::from([("throwing_arm".into(), 140)]))]);
+            patch(&mut data, &[29, 30], &[4, 5], copy, &edits).unwrap();
+            assert_eq!(data[30 * ROW + 0x30], 140);
         }
     }
 
