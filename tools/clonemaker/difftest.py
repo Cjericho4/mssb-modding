@@ -127,6 +127,8 @@ def voice_plan(disc, opts):
             if unique(s) != unique(source):
                 rows.setdefault(5 + unique(s), []).append(s)
     return {"source": source, "slots": slots, "rows": rows, "no_gameplay": "--no-gameplay" in opts,
+            "sources": [source],
+            "minigame_voices": value("--ui", "source") == "source" and any(unique(s) != unique(source) for s in slots),
             **dict(zip(("colour_word", "box_entries"), colour_word_plan(disc, dol, opts, value))),
             "menu_models": value("--ui", "source") == "source", **menus_rel_layout(disc, dol)}
 
@@ -321,6 +323,34 @@ def check_voice_group(merged, donor, sources, label):
     assert set(ids) == want, label + ": FX that no input has"
 
 
+def check_roster_identity(reference, result, plan, label):
+    """Check the instructions before relocation, then allow only those exact words to differ from Python."""
+    import hashlib
+    import struct
+    import clone_character as cc
+    text = cc.rel_header(reference)[1][1][0]
+    assert text == cc.rel_header(bytearray(result))[1][1][0]
+    if plan["minigame_voices"]:
+        # Fingerprints of the retail and native-tested loader/cleanup words in game.rel.
+        regions = [(0x90d08, 0x90d10), (0x90d14, 0x90d50), (0x90d54, 0x90d60),
+                   (0x90d78, 0x90d7c), (0x90e50, 0x90ea8), (0x90eac, 0x90eb0),
+                   (0x90eb8, 0x90ebc), (0x90ecc, 0x90ed0)]
+        def fingerprint(rel):
+            return hashlib.sha256(b"".join(rel[text+a:text+b] for a, b in regions)).hexdigest()
+        assert fingerprint(reference) == "450b5f3e6080b8ae5b548c192924fa82b10621e1be15d6226cb5fae4a193b992", label
+        assert fingerprint(result) == "310957e9cf281e4c28575834bca5a21f1ce80d11ba9bc08008659f02fb7f7f04", label
+        for a, b in regions:
+            reference[text+a:text+b] = result[text+a:text+b]
+    if set(range(33, 37)).intersection([*plan["sources"], *plan["slots"]]):
+        mask = sum(1 << (i-33) for i in range(33, 37) if i not in plan["slots"])
+        # Three unrolled copies use different roster offsets. The second and third also
+        # have an intervening pointer increment that must remain byte-identical.
+        for load, row, test in [(0x6bdf0, 0x24, 0x6bdf4), (0x6be10, 0xc4, 0x6be18), (0x6be34, 0xc4, 0x6be3c)]:
+            struct.pack_into(">I", reference, text+load, 0xa8660000 | row)
+            struct.pack_into(">5I", reference, text+test, 0x3803ffdf, 0x38600000 | mask,
+                             0x7c600430, 0x70000001, 0x4182000c)
+
+
 def check_voice_tree(a, b, disc, plan, label):
     """The Rust tree b equals the reference tree a except the intended #29 voice changes."""
     import struct
@@ -376,7 +406,8 @@ def check_voice_tree(a, b, disc, plan, label):
                 o = base + off + s * rs
                 assert gb[o:o + rs] == src, (label, "game.rel 0x%X slot" % off, s)
                 ga[o:o + rs] = src
-    assert bytes(ga) == bytes(gb), label + ": game.rel differs outside 0x8168 and the #38 rows"
+    check_roster_identity(ga, gb, plan, label)
+    assert bytes(ga) == bytes(gb), label + ": game.rel differs outside the expected voice, fielding and handedness patches"
     ca, cb = bytearray(cc.load_rel(pa, da, 2)), cc.load_rel(pb, db, 2)
     zz = []
     for r in rows:
@@ -740,8 +771,8 @@ def gui_jobs(probe, work, disc):
                 py_log=py_out.with_suffix(".log").read_text()
                 rs_work=next(e["payload"]["line"].split(": ",1)[1] for e in events if e["event"]=="log" and e["payload"]["line"].startswith("working folder: "))
                 py_work=str(Path(py["work"]).parent)
-                normalized_py=py_log.replace(py_work,"WORK").replace(str(py_out),"ISO").replace("python.partial.iso","PARTIAL")
-                normalized_rs=log.replace(rs_work,"WORK").replace(str(rs_out),"ISO").replace("rust.partial.iso","PARTIAL")
+                normalized_py=py_log.replace(py_work,"WORK").replace(str(py_out),"ISO")
+                normalized_rs=log.replace(rs_work,"WORK").replace(str(rs_out),"ISO")
                 if keep:
                     if voice_changes(plan):
                         normalized_py,normalized_rs=voice_log(colour_word_log(normalized_py,plan),plan),voice_log(menus_rel_size_masked(normalized_rs),plan)
@@ -749,11 +780,16 @@ def gui_jobs(probe, work, disc):
                 assert not list(folder.glob("*.partial.iso"))
                 print("PASS GUI job %s: ISO bytes, kept/removed work, log, progress, hint" % label,flush=True)
                 # Cancellation must remove its incomplete ISO and working extraction.
-                job.update(output=str(folder/"cancel.iso"),keep_work=False)
+                output = folder / "cancel.iso"
+                neighbor = folder / "cancel.partial.iso"
+                output.write_bytes(b"previous successful build")
+                neighbor.write_bytes(b"separate game")
+                job.update(output=str(output),keep_work=False)
                 jobfile.write_text(json.dumps(job))
                 proc=subprocess.run([str(probe),"job",str(jobfile),"cancel"],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
                 assert proc.returncode==1 and proc.stderr.strip()=="cancelled"
-                assert not (folder/"cancel.iso").exists() and not (folder/"cancel.partial.iso").exists()
+                assert output.read_bytes() == b"previous successful build"
+                assert neighbor.read_bytes() == b"separate game"
                 assert "cancelled" in (folder/"cancel.log").read_text()
                 print("PASS GUI cancellation and cleanup",flush=True)
             finally:
@@ -1110,10 +1146,42 @@ def clone_grid(cli, work, disc, full, jobs):
             future.result()
 
 
+def roster_identity_checks(cli, probe, work, disc):
+    """Build mixed DK/Magikoopa clones through the CLI and inspect the shipped, packed REL."""
+    import clone_character as cc
+    original = cc.Disc(disc)
+    dol = cc.Dol((original.sys / "main.dol").read_bytes())
+    retail = cc.load_game_rel(original, dol)
+    for ui in ("source", "donor"):
+        with tempfile.TemporaryDirectory(prefix=ui+"-", dir=work) as tmp:
+            tree, iso, reopened = [Path(tmp) / name for name in ("tree", "game.iso", "reopened")]
+            opts = ["--source", "2", "--slot", "29:blue", "--slot", "34:red",
+                    "--slot", "30:green", "--from", "30:33", "--ui", ui]
+            clones = {29: 2, 34: 2, 30: 33}
+            for slot in clones:
+                opts.extend(["--stat", f"{slot}:throwing_hand=1", "--stat", f"{slot}:batting_hand=0"])
+            run([cli, "--disc", disc, "--out", tree, "--iso", iso, *opts])
+            run([probe, "extract-iso", iso, reopened])
+            game = cc.Disc(reopened)
+            patched = cc.Dol((game.sys / "main.dol").read_bytes())
+            result = cc.load_game_rel(game, patched)
+            expected = bytearray(retail)
+            plan = {"sources": set(clones.values()), "slots": list(clones), "minigame_voices": ui == "source"}
+            check_roster_identity(expected, result, plan, ui)
+            text = cc.rel_header(retail)[1][1][0]
+            for start, end in [(0x6bd6c, 0x6bea4), (0x90cb0, 0x91064)]:
+                assert result[text+start:text+end] == expected[text+start:text+end], (ui, hex(start))
+            for slot, source in clones.items():
+                original_id = source if ui == "source" else slot
+                assert patched.u8(cc.ADDR_FAMILY+slot*6+2) == dol.u8(cc.ADDR_FAMILY+original_id*6+2)
+                assert game.read_zzzz(0x6cf8800+0xa0*slot+0x26, 2) == bytes([1, 0])
+        print("PASS finished ISO roster identity, voice banks and handedness:", ui, flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--disc", type=Path, default=ROOT / "orig/GYQE01")
-    for flag in ("synthetic", "codecs", "helpers", "iso", "grid", "full-grid", "voice-grid", "sound", "textures", "api", "gui", "cli", "anims", "multi"):
+    for flag in ("synthetic", "codecs", "helpers", "iso", "grid", "full-grid", "voice-grid", "sound", "textures", "api", "gui", "cli", "anims", "multi", "roster-identity"):
         ap.add_argument("--" + flag, action="store_true")
     ap.add_argument("--jobs", type=int, default=3, help="independent clone comparisons in parallel")
     ap.add_argument("--ram-isos", action="store_true", help="Linux: store clone comparison ISOs in anonymous RAM files via scratch symlinks")
@@ -1133,7 +1201,7 @@ def main():
     scratch = ROOT / ".scratch"
     scratch.mkdir(exist_ok=True)
     os.environ["TMPDIR"] = str(scratch)
-    if not any((args.synthetic, args.codecs, args.helpers, args.iso, args.grid, args.full_grid, args.voice_grid, args.sound, args.textures, args.api, args.gui, args.cli, args.anims, args.multi)):
+    if not any((args.synthetic, args.codecs, args.helpers, args.iso, args.grid, args.full_grid, args.voice_grid, args.sound, args.textures, args.api, args.gui, args.cli, args.anims, args.multi, args.roster_identity)):
         args.synthetic = args.codecs = args.helpers = args.iso = True
     with tempfile.TemporaryDirectory(prefix="core-difftest-", dir=scratch) as tmp:
         work = Path(tmp)
@@ -1161,6 +1229,8 @@ def main():
             clone_grid(CORE / "target/release/mssb-clone", work, args.disc, "voice", args.jobs)
         if args.anims:
             anim_checks(CORE / "target/release/mssb-clone", work, args.disc)
+        if args.roster_identity:
+            roster_identity_checks(CORE / "target/release/mssb-clone", probe, work, args.disc)
         if args.multi:
             multi_checks(CORE / "target/release/mssb-clone", work, args.disc)
     return 0

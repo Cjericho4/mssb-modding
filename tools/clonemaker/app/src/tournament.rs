@@ -371,11 +371,12 @@ fn hud(away: &Team, home: &Team, slots: &[usize], hands: &[[u8; 2]], sha: &str) 
     doc
 }
 
-fn hud_bytes(mut doc: Value) -> Result<Vec<u8>, String> {
+#[tauri::command]
+pub(crate) fn encode_rio_matchup(mut doc: Value) -> Result<String, String> {
     doc.sort_all_objects();
-    let mut bytes = serde_json::to_vec_pretty(&doc).map_err(message)?;
-    bytes.push(b'\n');
-    Ok(bytes)
+    let mut json = serde_json::to_string_pretty(&doc).map_err(message)?;
+    json.push('\n');
+    Ok(json)
 }
 
 // Publish both files together. A simultaneous build or a user-created empty directory
@@ -541,9 +542,9 @@ pub(crate) fn build(
         return Err("The copied base image changed.".into());
     }
     let mut hud_file = File::create(stage.path().join("hud.json")).map_err(message)?;
-    let bytes = hud_bytes(hud(away, home, &slots, &hands, &sha256))?;
-    let hud_sha256 = format!("{:x}", Sha256::digest(&bytes));
-    hud_file.write_all(&bytes).map_err(message)?;
+    let json = encode_rio_matchup(hud(away, home, &slots, &hands, &sha256))?;
+    let hud_sha256 = format!("{:x}", Sha256::digest(json.as_bytes()));
+    hud_file.write_all(json.as_bytes()).map_err(message)?;
     hud_file.sync_all().map_err(message)?;
     drop(hud_file);
     drop(image);
@@ -624,14 +625,14 @@ mod tests {
         let home = team("Home", [9, 10, 11, 12, 13, 14, 15, 16, 17]);
         let slots: Vec<_> = (0..18).collect();
         let hands = vec![[0, 0]; 54];
-        let first = hud_bytes(hud(&away, &home, &slots, &hands, BASE_SHA256)).unwrap();
-        assert_eq!(first.last(), Some(&b'\n'));
+        let first = encode_rio_matchup(hud(&away, &home, &slots, &hands, BASE_SHA256)).unwrap();
+        assert!(first.ends_with('\n'));
         assert_eq!(
             first,
-            hud_bytes(hud(&away, &home, &slots, &hands, BASE_SHA256)).unwrap()
+            encode_rio_matchup(hud(&away, &home, &slots, &hands, BASE_SHA256)).unwrap()
         );
         (away.rows[0].pos, away.rows[1].pos) = (away.rows[1].pos, away.rows[0].pos);
-        let second = hud_bytes(hud(&away, &home, &slots, &hands, BASE_SHA256)).unwrap();
+        let second = encode_rio_matchup(hud(&away, &home, &slots, &hands, BASE_SHA256)).unwrap();
         assert_ne!(Sha256::digest(first), Sha256::digest(second));
     }
 

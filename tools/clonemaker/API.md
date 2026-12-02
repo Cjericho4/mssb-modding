@@ -45,7 +45,7 @@ exactly the source's defaults (`region_selection`). `fraction` is 0..1 of the wh
 | `stage_model` | `source` | .glb bytes (an `ArrayBuffer`): the source's in-match body (`effective_body`, as `preview`) playing the fielder's stand-still loop `t4_s00_id0_FielderStandStill`, with the hand and glove the game attaches to the wrists, without pictures; each textured material's `extras` holds `{ texture, sampler }` and the window fills in `preview`'s `textures` | none (the window's 3D stage) |
 | `default_output` | `game_path` | `path` | `default_output` |
 | `validate_job` | `job` | `null \| { error }` | `validate_job` |
-| `export_textures` | `source, folder` | `{ folder, count }`: the PNGs and README.txt went into the new `<folder>/<Name> textures` | none (#37) |
+| `export_textures` | `source, folder` | `{ folder, count }`: the new kit contains the PNGs and README.txt. The first kit uses `<folder>/<Name> textures`. Later kits use a numbered folder. | none (#37) |
 | `export_gltf` | `source, all_animations, path, textures?` | `{ path, name, bones, animations }`: `source` written to the `.gltf` file `path` for Blender (textured body, skeleton, and the normal swing or, with `all_animations`, every animation of tracks 2, 3, 4, 5 and 15); `textures` is a folder of painted `tNN_WxH.png` (from `export_textures`) used instead of those textures | `tools/datamap/export_gltf.py` (`--all-animations`, `--textures`) |
 | `create` | `job` | starts the job; results come as events | `run_job` |
 | `cancel` | | stops the running job at its next progress step | `run_job(cancel=)` |

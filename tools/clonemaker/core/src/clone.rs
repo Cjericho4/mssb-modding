@@ -1045,6 +1045,14 @@ pub fn clone(
                 }
             }
         }
+        if i == 1 {
+            let mut changed_voice_bank = false;
+            for &slot in &slots {
+                let addr = ADDR_FAMILY + slot as u32 * 6 + 2;
+                changed_voice_bank |= clean.u8(addr)? != dol.u8(addr)?;
+            }
+            crate::roster_identity::patch(&mut rel, &slots, &srcs, changed_voice_bank)?;
+        }
         if i == 1 && crate::release_points::patch(&mut rel, &slots, &srcs)? {
             lines.push("matched held-ball and release attachments to the cloned bodies".into());
         }

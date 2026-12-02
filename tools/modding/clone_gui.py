@@ -545,7 +545,7 @@ def run_job(job, log, progress=None, cancel=None):
     except OSError:
         logf.close()
         raise
-    partial = job.output_iso.with_name(job.output_iso.stem + ".partial.iso")
+    partial = work / "game.partial.iso"
     try:
         out("MSSB Clone Maker: %s from %s" % (job.output_iso, job.game_path))
         out("working folder: %s" % work)

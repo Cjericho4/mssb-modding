@@ -275,6 +275,7 @@ function setGroupIds() {
 
 function dropGroup(g) {
   state.groups.splice(state.groups.indexOf(g), 1);
+  g.rows.forEach(detachRow);
   g.ui.root.remove();
   g.ui.roster.remove();
   if (state.selectedGroup === g) state.selectedGroup = state.groups[0];
@@ -389,12 +390,7 @@ async function rebuildRows(g, reset) {
       }
     }
   }
-  while (g.rows.length > wanted.length) {
-    const row = g.rows.pop();
-    parkShared(row);
-    row.el.remove();
-    row.entry.remove();
-  }
+  while (g.rows.length > wanted.length) detachRow(g.rows.pop());
   g.rows.forEach((row, i) => {
     fillSlots(row);
     setRow(row, wanted[i].slot, wanted[i].colour);
@@ -562,9 +558,7 @@ async function addRow(g, slot = null, colour = null) {
 function removeRow(row) {
   const g = row.group;
   const focused = row.el.contains(document.activeElement) || row.entry === document.activeElement;
-  parkShared(row);
-  row.el.remove();
-  row.entry.remove();
+  detachRow(row);
   g.rows.splice(g.rows.indexOf(row), 1);
   if (state.previewRow === row.id) {
     const next = g.rows[0];
@@ -578,11 +572,13 @@ function removeRow(row) {
   schedulePreview();
 }
 
-/** Takes the shared controls a selected clone shows (colours to change, shading) out of a clone
- *  that is being removed; renderRoster gives them to the next selected clone. */
-function parkShared(row) {
+/** Return shared controls to their owners and remove this clone from both inspector tabs and the dock. */
+function detachRow(row) {
   if (row.el.contains(row.group.ui.regions)) row.group.ui.basehead.after(row.group.ui.regions);
   if (row.el.contains($("shading-box"))) $("adv").append($("shading-box"));
+  row.animField.remove();
+  row.el.remove();
+  row.entry.remove();
 }
 
 function updateAddLabel(g) {
@@ -999,33 +995,42 @@ function makeJob() {
   };
 }
 
-async function create() {
-  if (!state.game || state.busy || state.groups.some((g) => g.infoSource !== g.source)) return;   // a source is still loading
+async function prepareJob() {
   if (!$("out-path").value.trim()) {
     await chooseOutput();
-    if (!$("out-path").value.trim()) return;
+    if (!$("out-path").value.trim()) return null;
   }
   const job = makeJob();
   const invalid = await invoke("validate_job", { job });
   if (invalid) {
     await showError(APP_TITLE, invalid.error);
-    return;
+    return null;
   }
   if (await invoke("path_exists", { path: job.output })
-      && !(await askYesNo(APP_TITLE, `${fileName(job.output)} already exists. Replace it?`))) return;
+      && !(await askYesNo(APP_TITLE, `${fileName(job.output)} already exists. Replace it?`))) return null;
+  return job;
+}
+
+async function create() {
+  if (!state.game || state.busy || state.groups.some((g) => g.infoSource !== g.source)) return;
   state.busy = true;
-  state.cancelling = false;
   setEnabled(false);
-  setPill("Creating the game…", GOLD);
-  $("progress-bar").style.width = "0";
-  $("progress-label").textContent = "Starting…";
-  $("btn-cancel").disabled = false;
-  $("run-box").hidden = false;
-  $("card-save").classList.add("busy");
-  $("btn-cancel").focus();
-  log("---- creating " + job.output);
-  log("the full log is also saved to " + withSuffix(job.output, ".log"));
   try {
+    const job = await prepareJob();
+    if (!job) {
+      finish();
+      return;
+    }
+    state.cancelling = false;
+    setPill("Creating the game…", GOLD);
+    $("progress-bar").style.width = "0";
+    $("progress-label").textContent = "Starting…";
+    $("btn-cancel").disabled = false;
+    $("run-box").hidden = false;
+    $("card-save").classList.add("busy");
+    $("btn-cancel").focus();
+    log("---- creating " + job.output);
+    log("the full log is also saved to " + withSuffix(job.output, ".log"));
     await invoke("create", { job });
   } catch (e) {
     finish();

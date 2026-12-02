@@ -103,12 +103,14 @@ function importButton(text, callback) {
   span.append(b, input);
   return span;
 }
+const encodeMatchup = doc => invoke("encode_rio_matchup", {doc});
 async function save(doc, single) {
-  const path = await invoke("save_rio_roster", {json: JSON.stringify(doc, null, 2) + "\n", single});
-  if (path) message.textContent = "Saved " + path + (single ? "" : " · Matchup " + await matchupId(doc));
+  const json = single ? JSON.stringify(doc, null, 2) + "\n" : await encodeMatchup(doc);
+  const path = await invoke("save_rio_roster", {json, single});
+  if (path) message.textContent = "Saved " + path + (single ? "" : " · Matchup " + await matchupId(json));
 }
-async function matchupId(doc) {
-  const data = new TextEncoder().encode(JSON.stringify(doc));
+async function matchupId(json) {
+  const data = new TextEncoder().encode(json);
   const digest = await crypto.subtle.digest("SHA-256", data);
   return Array.from(new Uint8Array(digest).slice(0, 8), b => b.toString(16).padStart(2, "0")).join("");
 }
@@ -346,7 +348,10 @@ function characterPool(team, i, available) {
   search.oninput = () => { queries[side] = search.value; fill(); };
   fill();
   const help = node("p", "For another copy of the same character, add a clone in Studio, build the ISO, then choose that finished ISO here.", "pool-help plan-hint");
-  const studio = button("Back to Studio", () => form.close(), "pool-studio");
+  const studio = button("Back to Studio", () => {
+    form.close();
+    document.querySelector("[data-open-studio]").click();
+  }, "pool-studio");
   help.append(" ", studio);
   section.append(filters, options, help);
   return section;
@@ -491,14 +496,14 @@ form.querySelector(".team-actions").append(
     Object.assign(teams, loaded.teams);
     for (const s of sides) selected[s] = 0;
     draw();
-    message.textContent = loaded.verified ? "Game image verified · Matchup " + await matchupId(makeHUD(teams, image)) :
+    message.textContent = loaded.verified ? "Game image verified · Matchup " + await matchupId(await encodeMatchup(makeHUD(teams, image))) :
       "Imported rosters from Rio. Check the character slots against your game before saving.";
   }),
   button("Save matchup…", () => run(() => save(makeHUD(teams, image), false))),
   button("Use in Rio…", () => run(async () => {
-    const doc = makeHUD(teams, image);
-    const result = await invoke("install_rio_matchup", {json: JSON.stringify(doc, null, 2) + "\n"});
-    if (result) message.textContent = "Matchup " + await matchupId(doc) + " · " + result;
+    const json = await encodeMatchup(makeHUD(teams, image));
+    const result = await invoke("install_rio_matchup", {json});
+    if (result) message.textContent = "Matchup " + await matchupId(json) + " · " + result;
   }))
 );
 close.onclick = () => form.close();

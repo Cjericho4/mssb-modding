@@ -893,10 +893,8 @@ pub fn run_job(job: &Job, emit: &dyn Fn(Event), cancel: &AtomicBool) -> Result<D
     let work = tempfile::Builder::new()
         .prefix("MSSB-Clone-Maker-work-")
         .tempdir_in(parent)?;
-    let partial = job.output.with_file_name(format!(
-        "{}.partial.iso",
-        job.output.file_stem().unwrap_or_default().to_string_lossy()
-    ));
+    // The work directory is private to this job and on the output filesystem.
+    let partial = work.path().join("game.partial.iso");
     let _partial_guard = PartialIso(partial.clone());
     let result = (|| -> Result<CloneResult> {
         emit_log(
@@ -976,12 +974,8 @@ pub fn run_job(job: &Job, emit: &dyn Fn(Event), cancel: &AtomicBool) -> Result<D
         if cancel.load(Ordering::Relaxed) {
             return Err(Error::new("cancelled".into()));
         }
-        // std rename replaces a file on Unix; on Windows an existing destination needs removal.
-        #[cfg(windows)]
-        if job.output.exists() {
-            fs::remove_file(&job.output)?;
-        }
-        fs::rename(&partial, &job.output)?;
+        // Replace the destination in one rename, after the finished image passes verification.
+        fs::rename(&partial, &job.output).map_err(|e| Error::from(e).at_path(&job.output))?;
         emit_log(&mut log, emit, &format!("saved {}", job.output.display()))?;
         Ok(result)
     })();
@@ -992,9 +986,6 @@ pub fn run_job(job: &Job, emit: &dyn Fn(Event), cancel: &AtomicBool) -> Result<D
             format!("ERROR: {e}")
         };
         emit_log(&mut log, emit, &line)?;
-    }
-    if partial.exists() {
-        let _ = fs::remove_file(&partial);
     }
     let kept = if job.keep_work {
         let path = work.keep().join("disc");
@@ -1362,7 +1353,7 @@ impl Core {
         })?;
         Ok(anim_choices(&game.disc, &game.dol, &mut game.rigs, source)?)
     }
-    /// Write the source's original body textures as PNGs into `<folder>/<Name> textures`.
+    /// Export the original PNGs to a new character texture folder. Return its actual path.
     pub fn export_textures(
         &self,
         source: usize,
@@ -1374,8 +1365,8 @@ impl Core {
             error: "Choose a game first.".into(),
         })?;
         let name = pretty_name(source);
-        let folder = folder.join(format!("{name} textures"));
-        let count = custom_textures::export(&game.preview(source)?.body, &name, &folder)?;
+        let (folder, count) =
+            custom_textures::export_kit(&game.preview(source)?.body, &name, folder)?;
         Ok(ExportedTextures { folder, count })
     }
     /// Write `source` as a glTF file for Blender (`gltf::export`): its textured body, skeleton and
