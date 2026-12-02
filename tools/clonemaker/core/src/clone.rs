@@ -158,6 +158,7 @@ pub fn donor_slots(slots: &[String]) -> Result<Vec<usize>> {
 fn assign(clones: &[(usize, Recolour)], srcs: &[usize], sources: &[usize]) -> String {
     sources
         .iter()
+        .filter(|c| srcs.contains(c))
         .map(|c| {
             let group: Vec<_> = clones
                 .iter()
