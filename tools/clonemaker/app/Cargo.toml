@@ -1,6 +1,6 @@
 [package]
 name = "mssb-clone-maker"
-version = "0.7.2"
+version = "0.7.3"
 edition = "2021"
 description = "MSSB Clone Maker: the window (Tauri)"
 publish = false
