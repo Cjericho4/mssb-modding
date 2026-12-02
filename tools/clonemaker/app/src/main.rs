@@ -207,6 +207,7 @@ fn main() {
             portraits::load_roster_portraits,
             portrait_assets::prepare_custom_portraits,
             portrait_assets::load_custom_portrait_asset,
+            tournament::encode_rio_matchup,
             rio_teams::save_rio_roster,
             rio_teams::install_rio_matchup,
             planner_textures::pick_tournament_texture_folder,

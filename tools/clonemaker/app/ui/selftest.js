@@ -562,9 +562,24 @@ export async function run(options, app) {
     check(control(".character-slot").value === "29" && control(".fielding-slot").value === "5" &&
       control(".batting-slot").value === "4" && !control(".roster-label").value,
       "carrying both drafts preserves assignments and clears the changed player's label");
-    plan.querySelector(".team-close").click();
-
-    tournamentField(".tourney-close").click();
+    const {makeHUD} = await import("./rio-roster.mjs");
+    const starters = (player, firstSlot) => ({player, rows:Array.from({length:9}, (_, i) => ({
+      id:firstSlot + i, pos:(i+2)%9, captain:i === 0, star:i === 3, label:i === 2 ? "Éclair ⚾" : ""
+    }))});
+    const hud = makeHUD({Away:starters("Away", 0), Home:starters("Home", 9)}, revised);
+    const encoded = await invoke("encode_rio_matchup", {doc:hud});
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(encoded));
+    const id = Array.from(new Uint8Array(digest).slice(0, 8), b => b.toString(16).padStart(2, "0")).join("");
+    const matchupFile = new DataTransfer();
+    matchupFile.items.add(new File([JSON.stringify(hud)], "older-matchup.json", {type:"application/json"}));
+    const matchupInput = control(".team-actions input");
+    matchupInput.files = matchupFile.files;
+    matchupInput.dispatchEvent(new Event("change", {bubbles:true}));
+    await waitFor(() => control("[role=status]").textContent.endsWith("Matchup " + id),
+      "an older matchup imports with the ID of the Tournament build's exact HUD bytes");
+    plan.querySelector(".pool-studio").click();
+    await waitFor(() => !plan.open && !tournament.open && document.querySelector("[data-open-studio]").getAttribute("aria-current") === "page",
+      "Back to Studio leaves the finished-game roster and Game Plan together");
 
     // The roster becomes chips above the stage at the minimum supported width.
     await resizeTo(640, 560);
@@ -722,7 +737,10 @@ export async function run(options, app) {
     check(new Set(rows().map((r) => r.querySelector("select").value)).size === 8, "new rows take free slots");
     await shot("many_rows");
     for (const r of rows().slice(4)) r.querySelector("button.remove").click();
+    const removedAnimation = app.state.groups[0].rows[1].animField;
     rows()[1].querySelector("button.remove").click();
+    check(!removedAnimation.isConnected && app.state.groups[0].ui.root.querySelectorAll(".basebox .anims").length === 1,
+      "removing the selected clone leaves only the new selection's animation control");
     check(rows().length === 3 && rows()[0].querySelector("input").checked, "removing the previewed row previews the first");
     $("btn-add").click();
     await waitFor(() => rows().length === 4, "back to four rows");
@@ -834,6 +852,21 @@ export async function run(options, app) {
     }
     check(parsed.startsWith("41 nodes, 115 animations, 9 images, "), "the .gltf file parses (body, skeleton, two hands): " + parsed);
 
+    // The shading slider follows the active clone and survives removal of its entire character.
+    const shading = $("keeplum"), savedShading = shading.value;
+    $("btn-group").click();
+    await waitFor(() => app.state.groups.length === 2 && app.state.groups[1].rows.length && !$("btn-go").disabled,
+      "a temporary second character");
+    const temporary = app.state.groups[1];
+    temporary.rows[0].entry.click();
+    check(temporary.rows[0].el.contains(shading), "the selected character holds the shading slider");
+    $("tab-base").click();
+    temporary.ui.drop.click();
+    await waitFor(() => caption().includes("of Mario"), "the surviving character previews again");
+    check(app.state.groups.length === 1 && $("keeplum") === shading && shading.value === savedShading
+      && app.makeJob().keeplum === Number(savedShading), "removing the selected character preserves build shading");
+    $("tab-clone").click();
+
     // clones of a second character: its own block with its own character, colours and first clone
     const before = rows().map((r) => r.querySelector("select").value).join();
     $("btn-group").click();
@@ -859,18 +892,24 @@ export async function run(options, app) {
     await waitFor(() => dialogOpen("The output file must end in .iso."), "the error dialog");
     await shot("dialog_error");
     dialogButton("OK").click();
+    await waitFor(() => !$("btn-go").disabled, "Create unlocks after validation fails");
     $("out-path").value = inDir("Old Clones.iso");
     $("btn-go").click();
     await waitFor(() => dialogOpen("Old Clones.iso already exists. Replace it?"), "the replace question");
     await shot("dialog_confirm");
     dialogButton("No").click();
-    check($("run-box").hidden && !$("btn-go").disabled, "No leaves the window as it was");
+    await waitFor(() => !$("btn-go").disabled, "Create unlocks after declining replacement");
+    check($("run-box").hidden, "declining replacement leaves the progress panel hidden");
 
     // create
     $("out-path").value = inDir("My Clones.iso");
     $("btn-go").click();
+    check($("btn-go").disabled, "Create locks before its first validation response");
+    $("btn-go").click();
     await waitFor(() => !$("run-box").hidden && $("progress-label").textContent.includes("%"), "the progress bar");
     check($("btn-go").disabled && $("btn-iso").disabled && $("pill").textContent === "Creating the game…", "inputs locked while busy");
+    check([...$("log").children].filter((l) => l.textContent.includes("---- creating " + inDir("My Clones.iso"))).length === 1,
+      "double-clicking Create starts a single build");
     check(logHas("the full log is also saved to " + inDir("My Clones.log")), "the .log note");
     await sleep(800);
     await shot("busy");

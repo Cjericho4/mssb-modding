@@ -10,6 +10,7 @@ use crate::texture_encode::{decode_texture_rgba, encode_texture};
 use crate::{Error, Result};
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 /// A low-detail texture counts as a shrunk copy of a body texture from this PSNR (dB) upwards.
@@ -200,12 +201,59 @@ fn readme(source: &str, body: &Gpc) -> String {
 /// `dir` as `tNN_WxH.png`, plus a README.txt. Returns the number of PNGs written.
 pub fn export(body: &Gpc, source: &str, dir: &Path) -> Result<usize> {
     fs::create_dir_all(dir).map_err(|e| Error::from(e).at_path(dir))?;
-    for t in &body.textures {
-        write_png(&dir.join(file_name(t)), t.w, t.h, &decode(body, t)?)?;
+    // The CLI can point at an existing directory. Reserve each filename exclusively.
+    let mut created = Vec::new();
+    let mut write = |name: &str, bytes: &[u8]| -> Result<()> {
+        let path = dir.join(name);
+        let mut file = fs::File::create_new(&path).map_err(|e| {
+            if e.kind() == ErrorKind::AlreadyExists {
+                Error::new(format!(
+                    "{} already exists. Choose a fresh folder for the texture export.",
+                    path.display()
+                ))
+            } else {
+                Error::from(e).at_path(&path)
+            }
+        })?;
+        created.push(path.clone());
+        file.write_all(bytes)
+            .map_err(|e| Error::from(e).at_path(&path))
+    };
+    let result = (|| {
+        for t in &body.textures {
+            write(&file_name(t), &rgba_png(t.w, t.h, &decode(body, t)?)?)?;
+        }
+        write("README.txt", readme(source, body).as_bytes())?;
+        Ok(body.textures.len())
+    })();
+    if result.is_err() {
+        for path in created {
+            let _ = fs::remove_file(path);
+        }
     }
-    let path = dir.join("README.txt");
-    fs::write(&path, readme(source, body)).map_err(|e| Error::from(e).at_path(&path))?;
-    Ok(body.textures.len())
+    result
+}
+
+/// Make a fresh kit in the selected parent, preserving earlier exports and edits.
+pub(crate) fn export_kit(body: &Gpc, source: &str, parent: &Path) -> Result<(PathBuf, usize)> {
+    fs::create_dir_all(parent).map_err(|e| Error::from(e).at_path(parent))?;
+    let name = format!("{source} textures");
+    let mut folder = parent.join(&name);
+    let mut suffix = 2;
+    loop {
+        match fs::create_dir(&folder) {
+            Ok(()) => break,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                folder = parent.join(format!("{name} ({suffix})"));
+                suffix += 1;
+            }
+            Err(e) => return Err(Error::from(e).at_path(&folder)),
+        }
+    }
+    let count = export(body, source, &folder).inspect_err(|_| {
+        let _ = fs::remove_dir(&folder);
+    })?;
+    Ok((folder, count))
 }
 
 /// A folder of painted textures checked against one source: the edited pictures by texture index.
@@ -525,6 +573,35 @@ mod tests {
         ] {
             assert_eq!(parse_name(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn repeated_exports_preserve_art_and_explicit_destinations() {
+        let body = synthetic_gpc(&[(8, 8, 14)]);
+        let parent = tempfile::tempdir().unwrap();
+        let (first, _) = export_kit(&body, "Mario", parent.path()).unwrap();
+        let first_name = file_name(&body.textures[0]);
+        fs::write(first.join(&first_name), b"player's painting").unwrap();
+        let (second, _) = export_kit(&body, "Mario", parent.path()).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(
+            fs::read(first.join(&first_name)).unwrap(),
+            b"player's painting"
+        );
+        assert!(
+            fs::read(second.join(&first_name))
+                .unwrap()
+                .starts_with(b"\x89PNG")
+        );
+        // A late collision must also roll back the PNGs created by this attempt.
+        let explicit = tempfile::tempdir().unwrap();
+        fs::write(explicit.path().join("README.txt"), b"notes").unwrap();
+        assert!(export(&body, "Mario", explicit.path()).is_err());
+        assert_eq!(fs::read_dir(explicit.path()).unwrap().count(), 1);
+        assert_eq!(
+            fs::read(explicit.path().join("README.txt")).unwrap(),
+            b"notes"
+        );
     }
 
     #[test]

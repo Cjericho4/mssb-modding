@@ -66,12 +66,38 @@ use Storage::Byte;
 // is 110. Leave room in the game's bytes for a +20 star and a 1.05 fastball boost.
 // Challenge's separate 1.5x arm purchase must stay on the rising/flat curve (0..210).
 const SLOWEST_RETAIL_PITCH: u8 = 110;
+// These ability bytes gain 50 in Exhibition and minigames.
+const MAX_BEFORE_STAR: u8 = u8::MAX - 50;
 const FIELDS: &[(&str, &str, Storage, u8, u8)] = &[
-    ("slap_contact", "Slap contact", Byte(0x28), 0, 255),
-    ("charge_contact", "Charge contact", Byte(0x29), 0, 255),
-    ("slap_power", "Slap power", Byte(0x2a), 0, 255),
-    ("charge_power", "Charge power", Byte(0x2b), 0, 255),
-    ("bunt_contact", "Bunt contact", Byte(0x2c), 0, 255),
+    (
+        "slap_contact",
+        "Slap contact",
+        Byte(0x28),
+        0,
+        MAX_BEFORE_STAR,
+    ),
+    (
+        "charge_contact",
+        "Charge contact",
+        Byte(0x29),
+        0,
+        MAX_BEFORE_STAR,
+    ),
+    ("slap_power", "Slap power", Byte(0x2a), 0, MAX_BEFORE_STAR),
+    (
+        "charge_power",
+        "Charge power",
+        Byte(0x2b),
+        0,
+        MAX_BEFORE_STAR,
+    ),
+    (
+        "bunt_contact",
+        "Bunt contact",
+        Byte(0x2c),
+        0,
+        MAX_BEFORE_STAR,
+    ),
     (
         "trajectory_push_pull",
         "Pull / push trajectory",
@@ -100,10 +126,22 @@ const FIELDS: &[(&str, &str, Storage, u8, u8)] = &[
         SLOWEST_RETAIL_PITCH,
         223,
     ),
-    ("cursed_ball", "Cursed ball strength", Byte(0x02), 0, 255),
-    ("curve", "Curve", Byte(0x03), 0, 255),
-    ("curve_control", "Curve control", Byte(0x04), 0, 255),
-    ("speed", "Running speed", Byte(0x2f), 0, 255),
+    (
+        "cursed_ball",
+        "Cursed ball strength",
+        Byte(0x02),
+        0,
+        MAX_BEFORE_STAR,
+    ),
+    ("curve", "Curve", Byte(0x03), 0, MAX_BEFORE_STAR),
+    (
+        "curve_control",
+        "Curve control",
+        Byte(0x04),
+        0,
+        MAX_BEFORE_STAR,
+    ),
+    ("speed", "Running speed", Byte(0x2f), 0, MAX_BEFORE_STAR),
     ("throwing_arm", "Throwing arm strength", Byte(0x30), 0, 140),
     (
         "throwing_hand",
@@ -141,7 +179,21 @@ const FIELDS: &[(&str, &str, Storage, u8, u8)] = &[
 ];
 
 fn legacy_byte(key: &str) -> bool {
-    matches!(key, "fastball_speed" | "curveball_speed" | "throwing_arm")
+    matches!(
+        key,
+        "fastball_speed"
+            | "curveball_speed"
+            | "throwing_arm"
+            | "slap_contact"
+            | "charge_contact"
+            | "slap_power"
+            | "charge_power"
+            | "bunt_contact"
+            | "speed"
+            | "cursed_ball"
+            | "curve"
+            | "curve_control"
+    )
 }
 
 /// The editable range of a tournament stat before a player selects a disc.
@@ -173,7 +225,7 @@ pub fn validate(edits: &Overrides) -> Result<()> {
     validate_edits(edits, false)
 }
 
-/// Previous team sheets allowed the entire byte for pitch speed and arm. Preserve
+/// Earlier team sheets allowed all byte values for stats affected by character bonuses. Preserve
 /// those edits when opening a sheet so the player can correct them before building.
 pub fn validate_saved(edits: &Overrides) -> Result<()> {
     validate_edits(edits, true)
@@ -200,6 +252,9 @@ fn range_error(key: &str, label: &str, value: u8, min: u8, max: u8) -> Error {
         }
         "curveball_speed" | "fastball_speed" => {
             " Higher speeds can wrap around when Star Player or a charged pitch boosts them."
+        }
+        _ if max == MAX_BEFORE_STAR => {
+            " Star Player adds 50; a higher edit would wrap back to a low value."
         }
         _ => "",
     };
@@ -419,6 +474,15 @@ mod tests {
             ("throwing_arm", 0, 140),
             ("fastball_speed", 110, 223),
             ("curveball_speed", 110, 235),
+            ("slap_contact", 0, 205),
+            ("charge_contact", 0, 205),
+            ("slap_power", 0, 205),
+            ("charge_power", 0, 205),
+            ("bunt_contact", 0, 205),
+            ("speed", 0, 205),
+            ("cursed_ball", 0, 205),
+            ("curve", 0, 205),
+            ("curve_control", 0, 205),
         ] {
             for value in 0..=u8::MAX {
                 let fields = Overrides::from([(key.to_owned(), value)]);

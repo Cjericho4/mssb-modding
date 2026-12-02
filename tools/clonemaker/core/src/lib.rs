@@ -18,6 +18,7 @@ mod goomba;
 pub mod lzss;
 pub mod menu;
 mod release_points;
+mod roster_identity;
 pub mod sound;
 pub mod stats;
 pub mod texture;

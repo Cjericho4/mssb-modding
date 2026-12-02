@@ -158,6 +158,7 @@ pub fn donor_slots(slots: &[String]) -> Result<Vec<usize>> {
 fn assign(clones: &[(usize, Recolour)], srcs: &[usize], sources: &[usize]) -> String {
     sources
         .iter()
+        .filter(|c| srcs.contains(c))
         .map(|c| {
             let group: Vec<_> = clones
                 .iter()
@@ -955,7 +956,7 @@ pub fn clone(
             let done: Vec<_> = clones
                 .iter()
                 .zip(&srcs)
-                .filter(|((s, _), _)| !skipped.contains(s))
+                .filter(|((s, _), _)| !skipped.iter().any(|kept| kept.slot == *s))
                 .map(|((s, rc), c)| ((*s, rc.clone()), *c))
                 .collect();
             if !rows.is_empty() {
@@ -969,19 +970,10 @@ pub fn clone(
                         .join(", ")
                 ));
             }
-            if !skipped.is_empty() {
+            for kept in skipped {
                 lines.push(format!(
-                    "3D select models of {} kept: {}'s model is larger than the select screen's preview buffer (largest model of stat rows 0..52)",
-                    skipped
-                        .iter()
-                        .map(|s| CHAR_NAMES[*s])
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    skipped
-                        .iter()
-                        .map(|s| CHAR_NAMES[srcs[slots.iter().position(|x| x == s).unwrap()]])
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                    "3D select model of {} kept: {}",
+                    CHAR_NAMES[kept.slot], kept.reason
                 ));
             }
         }
@@ -1044,6 +1036,14 @@ pub fn clone(
                     }
                 }
             }
+        }
+        if i == 1 {
+            let mut changed_voice_bank = false;
+            for &slot in &slots {
+                let addr = ADDR_FAMILY + slot as u32 * 6 + 2;
+                changed_voice_bank |= clean.u8(addr)? != dol.u8(addr)?;
+            }
+            crate::roster_identity::patch(&mut rel, &slots, &srcs, changed_voice_bank)?;
         }
         if i == 1 && crate::release_points::patch(&mut rel, &slots, &srcs)? {
             lines.push("matched held-ball and release attachments to the cloned bodies".into());

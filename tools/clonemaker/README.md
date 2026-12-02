@@ -155,7 +155,7 @@ Each blank field inherits its value from the source character or the replaced sl
 Use the stats checkbox in **Advanced options** to select that baseline.
 
 Use **0–140** for throwing arm, **110–223** for fastball speed, and **110–235** for curveball speed.
-These limits leave room for Star Player, charged pitches and Challenge upgrades.
+Star Player adds 50 to several other stats. Use **0–205** for slap and charge contact, slap and charge power, bunt contact, running speed, cursed ball strength, curve and curve control.
 If an older team sheet exceeds a limit, open the named batter’s stats and correct the value before building.
 
 Each clone keeps its own overrides, including clones with painted textures.
@@ -201,7 +201,7 @@ Paint a character any way you like instead of picking a colour.
 
 1. On the character's tab, click **Export Textures** and pick a place to save.
    The app makes a folder (for example *Mario textures*) with one PNG picture per texture and a
-   `README.txt`.
+   `README.txt`. Each export gets a new folder. A second Mario export goes into *Mario textures (2)*, so you can keep painting the first kit.
 2. Paint over the pictures in any paint program. **Keep each picture's size and file name.**
    To leave a texture as it was, don't change its picture (or delete it).
 3. On the clone's tab, click **My textures…** and pick that folder. The stage shows your textures,
@@ -277,7 +277,7 @@ with several characters, each clone follows the character it copies.
   pink patch stays ([#16](https://github.com/Cjericho4/mssb-modding/issues/16)).
 - **On the select screen, the big 3D character behind the team shows the cloned character in
   its own colours**, not the clone's colour (those menu models can't be recoloured yet).
-- In Exhibition, selecting Petey in Luigi’s captain slot with source menus can close the game. Use a Toad slot for Petey.
+- When Petey replaces Luigi, Exhibition uses Luigi’s 3D model on the captain selection screen. The name, portrait and voice belong to Petey. Petey appears on the field.
 - In-game testing covers a subset of characters. Custom stats are experimental. Keep the default stats for normal play.
 - The paired-team workflow targets private **No Game Mode** play. Ranked modes expect the original game.
   A live Rio 2.2.0 test verified all 18 lineup slots and positions on Mac and Linux.

@@ -63,9 +63,9 @@ Jobs, previews and return types derive serde traits. `api::load_game`,
 
 Preview PNG *pixels* match Python; PNG compression bytes are not part of the
 window contract. Before/after atlases use the actual patcher's recolour path.
-Jobs write the reference's adjacent `name.log`, build `name.partial.iso`, then
-rename it to the chosen destination. Scratch extractions are removed unless
-`keep_work` is true. Cancellation preserves the log and removes the partial ISO.
+Jobs write `name.log` beside the destination. Each job builds its ISO in a private work folder on the same filesystem.
+A successful build renames the completed ISO to the destination. A cancelled build preserves any previous ISO and its new log.
+The job removes its scratch extraction unless `keep_work` is true.
 
 ## Verification
 
