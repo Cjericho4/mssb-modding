@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import clone_character as cc  # noqa: E402
+import charid_switches  # noqa: E402
 
 FAILS = []
 
@@ -147,7 +148,7 @@ def check_menu_art(disc, dol, pdisc, pdol, C, slots, ui_source, old_zz, new_zz, 
     return allowed_zz
 
 
-def check_rels(disc, dol, pdisc, pdol, C, slots, ui_source, colour_word, gameplay):
+def check_rels(disc, dol, pdisc, pdol, C, slots, ui_source, colour_word, gameplay, stats=True):
     """menus/game/challenge.rel: aaaa.dat changes only inside the REL slots, menus.rel only at the
     colour-word relocation addends (and moved-descriptor copies), the RELs' descriptor copies of the
     menu files agree with the DOL's."""
@@ -169,12 +170,21 @@ def check_rels(disc, dol, pdisc, pdol, C, slots, ui_source, colour_word, gamepla
             check(all(prel[k:k + 16] == struct.pack(">4I", *new) for k in pos) and bytes(prel).count(struct.pack(">4I", *old)) == 0,
                   "%s: %d descriptor copies of the moved file updated" % (name, len(pos)))
             allowed += [(k, k + 16) for k in pos]
+        if i == 1:
+            # the charID special-case stubs (charid_switches.py): rebuilt here from the retail module
+            # and compared word for word; they grow .text, so .data sits later in the patched module
+            ref = bytearray(rel)
+            charid_switches.patch_rel(ref, [(S, C) for S in donors], stats)
+            moved = len(ref) - len(rel)
+            check(len(prel) == len(ref), "game.rel grew by the special-case stubs only (%d B)" % moved)
         if i == 1 and gameplay:
             base, size = cc.rel_data_section(bytearray(rel))
             for off, rs in [cc.REL_VOICE] + cc.REL_TABLES:
-                allowed += [(base + off + S * rs, base + off + (S + 1) * rs) for S in donors]
-                check(all(prel[base + off + S * rs:base + off + (S + 1) * rs] == rel[base + off + C * rs:base + off + (C + 1) * rs] for S in donors),
+                allowed += [(base + moved + off + S * rs, base + moved + off + (S + 1) * rs) for S in donors]
+                check(all(prel[base + moved + off + S * rs:base + moved + off + (S + 1) * rs] == rel[base + off + C * rs:base + off + (C + 1) * rs] for S in donors),
                       "game.rel table 0x%X: donor rows = the source's" % off)
+        if i == 1:
+            rel = bytes(ref)
         if i == 0:
             entries = cc.colour_word_entries(rel)
             edited = [S for S in donors if ui_source and colour_word == "none" and cc.MENUS_COLOUR_LABEL.get(S, 0)]
@@ -446,6 +456,13 @@ def main():
                     (dol.off(cc.ADDR_JUMPTABLE + S * 4), dol.off(cc.ADDR_JUMPTABLE + S * 4) + 4)]
         for k in range(15):
             allowed.append((dol.off(cc.ADDR_ANIMPARAMS + (k * 54 + S) * 2), dol.off(cc.ADDR_ANIMPARAMS + (k * 54 + S) * 2) + 2))
+    # the charID special cases (charid_switches.py): rebuilt on the retail DOL and compared exactly
+    ref = cc.Dol(bytes(dol.data))
+    charid_switches.patch_dol(ref, [(S, C) for S, _ in slots])
+    special = diff_ranges(dol.data, ref.data)
+    check(all(pdol.data[a:b] == ref.data[a:b] for a, b in special), "charID special-case hooks and slot -> source table as charid_switches.py writes them (%d ranges)" % len(special))
+    allowed += special
+    text_allowed += special
     bad = covered(diff_ranges(dol.data, pdol.data), allowed)
     check(not bad, "main.dol differs only in the intended tables (%d differing ranges)%s" % (len(diff_ranges(dol.data, pdol.data)), "" if not bad else " unexpected: " + ", ".join("0x%X-0x%X" % r for r in bad[:5])))
     text_diffs = [r for r in diff_ranges(dol.data, pdol.data) if r[0] < dol.sections[1][0] + dol.sections[1][2]]
@@ -464,7 +481,7 @@ def main():
         check(all(st[j * 0xA0 + 0x3B + S] == (so[C * 0xA0 + 0x3B + C] if j in clone_cols else so[j * 0xA0 + 0x3B + C]) for j in range(54)),
               "chemistry column %d equals the source's" % S)
 
-    check_rels(disc, dol, pdisc, pdol, C, slots, ui_source, args.colour_word, not args.no_gameplay)
+    check_rels(disc, dol, pdisc, pdol, C, slots, ui_source, args.colour_word, not args.no_gameplay, not getattr(args, "no_stats", False))
     print(" fst.bin / other files")
     fst = (disc.sys / "fst.bin").read_bytes()
     pfst = (pdisc.sys / "fst.bin").read_bytes()

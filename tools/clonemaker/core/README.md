@@ -370,6 +370,19 @@ under the same purchase rule in any slot, and a non-captain's clone in a captain
 the overwrite for clones, would hand every captain clone its star without buying it. With
 `--no-stats` the star byte is the slot's own, so these twelve sites are left retail.
 
+**Limit: actors that wear the slot's own body.** The table says "slot S wears source C", which
+is true in a match. Menus and Challenge also build actors with `_252` = S and call three of the
+patched main.dol functions (module-0 relocations of the retail RELs): `fn_8001FC4C` (menus
+`fn_2_16F78`, `fn_2_8D270`; challenge `fn_1_135C0`), `fn_8004BD6C` (menus `fn_2_8D270`) and the
+Boo fade through `fn_80052634` (menus, challenge). Where such an actor shows the source's model
+(the select screens under the default `--ui source`) the redirect is right. Where it shows the
+slot's own model (`--ui donor`, a select model kept because the source's would not fit, and the
+`menus .data+0x2FA60` scene, which Clone Maker does not redirect) the test now sees C for S's
+body: a Shy Guy, Paratroopa, Paragoomba or Birdo slot loses its extra mirror pairs there, a
+Monty, Petey or Goomba slot gets C's bone and sub-item choice in the `0x2FA60` scene, and a Boo
+slot uses fade row 1. Before this change the same screens were wrong the other way round
+whenever they showed the source's model. Neither case was looked at in Dolphin.
+
 **Limits.** `--anims` does not change the table: B3 follows the body's character, not the
 animation set's. Not redirected: A-section menu and Challenge copies of the setup switch (C1–C3,
 in menus.rel and challenge.rel), the ground-step effect lists (B10), the stat-card icon (B11),
