@@ -294,3 +294,76 @@ patch reads `lbl_800E8558[charID].uniqueIdx` and keeps the Birdo case, so it agr
 0..53, but has **no bounds check or panic**: a charID outside 0..53 reads past the table. All callers
 found pass roster charIDs (mssb-dtk `.agent/character_modding_report.md` §8, Codex reading 2026-10-27).
 
+
+## Tables confirmed against the matched decomp (2026-12)
+
+These loaders now match byte for byte in the decomp (mssb-dtk branch
+`claude/clonemaker-upstream-port`, cross-checked with nlopez99/mssb-decomp). The retail DOL
+(SHA-1 `8a7f951cd701a9db6ed13a0bd59456d7a44b6fbb`) was also run under PowerPC emulation with
+synthetic rosters. The clone code needed no change; this records why it is right and where its
+limits are.
+
+### Bats and gloves (`ADDR_GLOVE`, `ADDR_SUBITEM_FILES`)
+
+* `ADDR_GLOVE` (`lbl_800EEAAC`, 54 × s16) is each character's base row in the six sub-item
+  descriptors at `ADDR_SUBITEM_FILES` (`lbl_800F5D98`), and `charID*6` for all 54 in retail. The
+  loaders (`fn_800145F8`, `fn_80011CA8`, `LoadModel`) read rows `base+k`.
+* The menus' allocator `fn_80014204` instead reads rows `row*6+k`, with `row` counting the
+  characters whose base is non-negative. That count equals the charID while no base is negative.
+* So the clone needs both writes in `clone.rs`: the base copy (`[S] = C*6`, for the loaders)
+  and the six descriptors copied to rows `S*6+k` (for the menu allocator). Never write a negative
+  base. Rio Teams reads a clone's source back as `base/6`.
+* Memory: each sub-item slice is `S = align32(largest of the 54 × 6 sub-items)`, 0xA3C0 in retail
+  (largest 0xA3B0).
+  * A match allocates 26 × S = 0x10A180 (`fn_800145F8`, emulated).
+  * A menu that calls `fn_80014204(count)` allocates `count × 6 × S` (emulated for count 1 to 3).
+  * Clones copy the source's descriptors, so these sizes never change today. A future bat or
+    glove import that grows any sub-item past 0xA3B0 costs 26 × the growth per match and
+    6 × count × the growth per menu, rounded to 32 bytes.
+
+### Fielder animation banks (`ADDR_SUBFILES` tracks 4 and 17)
+
+* Fielders 0 to 8 share one bank buffer per charID. On a miss, `fn_80015468` (track 4) and
+  `fn_80014A18` (track 17) stream `lbl_800F1D78[charID*19 + track]` into the first free of
+  nine buffers.
+* Emulated: nine fielders with five distinct charIDs made five loads, and every fielder of one
+  charID shared a buffer.
+* A clone has its own charID, so a clone and its source on one team load the same bank twice.
+  This stays within the nine buffers. The buffers are carved by `fn_80018DEC`, which is not
+  matched, so their size limit is not verified.
+
+### Star Player (`transferStatsToInMemRoster`, 0x800426DC)
+
+* Turning Star Player on adds the 12 bytes at `lbl_800E86F0` to the live roster row: +50 to
+  slap and charge contact, slap and charge power, bunt, speed, throwing arm, cursed ball, curve
+  and curve control, and +20 to curveball and fastball speed. It also adds +2 to each stat bar,
+  capped at 10. `stats.rs` limits keep every boosted byte within 255.
+* Turning it off re-copies the first 30 bytes of the row from the static stats row
+  (`memcpy` at 0x800429F0). Clone stat edits therefore have to be in the static row, not only
+  the live one. `stats.rs` edits the disc table `stats.0`, which those static rows are most
+  likely loaded from; the load itself is not traced here.
+* The toggle is allowed only when `lbl_80361B20[charID]` (one byte per charID) is set.
+  `orderchange.c` and the game modes test the same byte. A clone uses its slot's charID, so it
+  takes the replaced character's Star Player unlock, not the source's. The menus' save code
+  points at this table, so it is most likely save data; this is inferred, not traced.
+
+### Patch sites for features not built yet
+
+These are recorded only; Clone Maker does not use them.
+
+* **Per-clone skin:** the 30-byte Star Player `memcpy` at 0x800429F0 (DOL file offset 0x3C1F0,
+  instruction `0x4BFC2B05`; r3 = live row, r4 = static row, r5 = 30) overwrites live row
+  `+0x05`. Emulation confirmed that a marker there survives Star Player on and is cleared by
+  Star Player off, on both sides; adjacent slots kept theirs. A skin byte at `+0x05` would
+  need saving around this call.
+* **Skin at model load:** the queue callback `0x800177B4` calls the loader at 0x800177E4
+  (file offset 0x10FE4).
+  * r4 holds the physical model slot.
+  * r5 to r10 hold charID, team, roster player, the `+0x1B` parameter, slot kind and retail
+    variant.
+  * Emulation confirmed the team and player arguments for slot kinds 9 and 10.
+* **Per-cell grid portrait:** `fn_80051D00` binds each character-select cell's portrait with
+  `bl fn_800363D8` at 0x80051E30 (`li r6, 0x19` at 0x80051E2C, charID in r7, charID 0x36
+  substituted at 0x80051E18). `lbl_800FDE84[cell]` is the cell's base charID and
+  `lbl_800FDE60[cell]` the draw order. In retail both equal their initializers.
+  `fn_80051D00` itself is not matched yet.
