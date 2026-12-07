@@ -285,6 +285,96 @@ rules that keep that safe:
 character: every slot's tracks, ARAM body, DOL rows, game.rel rows, stats row and its chemistry
 with non-clones must be the same, plus a shared voice bank and the source-is-a-slot refusal.
 
+## Character special cases follow the cloned body (2026-12)
+
+Retail code special-cases characters by roster ID (`actor->_252`, `g_Batter.charID`,
+`stats.CharID`), and a clone keeps its slot's ID. For every job with a clone that is not in its
+own slot, the core now makes these tests see the source's ID. Jobs without such a clone leave
+both binaries untouched, and IDs above 53 (the game's "no character" values) keep retail behaviour.
+Sites, original words and the audit they come from: [`../docs/decomp-audit-2026-12.md`](../docs/decomp-audit-2026-12.md) section (c).
+
+**Not tested in Dolphin.** Every patched function was run under Unicorn against the retail one
+(`../emu/charid_dol.py`, `../emu/charid_rel.py`): patched code with ID = slot must make the same
+calls and memory writes as retail code with ID = source, for all 54 sources, and unmapped IDs and
+the sentinels 54, 0x7F, 0x80, 0xFF must behave as retail. That proves the redirect, not how it
+looks in play.
+
+`tools/modding/clone_character.py` writes the same bytes (`tools/modding/charid_switches.py`,
+which also carries the hand-mask tables that used to be Rust-only for Goomba clones).
+`difftest.py --grid` cannot show that: it already stops on other differences between the two
+(log lines, challenge.rel) at the commit before this one. `../emu/python_mirror_check.py` runs
+both on seven jobs and compares every executable section of main.dol, the two hand tables, and
+game.rel's header, site words, stub block and relocation streams. The Python reference still has
+no `release_points.rs`, so a Petey, Birdo or Magikoopa attachment job places the stubs 0xC0
+bytes later in Rust than in Python.
+
+### main.dol (`src/goomba.rs`)
+
+One table, `MODEL_IDS` at `0x800F77E0` (54 bytes, slot → source, identity elsewhere; inside the
+retired hand-mask jump table `0x800F77A8`), and one routine, `TRANSLATE` at `0x80024CC4`
+(`r0` = ID in; `r0` = source ID, `r12` = the same sign-extended, CR0 = `r12` against 0; uses no
+stack). It used to be written for Goomba clones only.
+
+| Site | Retail word | Now | What it switches |
+|---|---|---|---|
+| `0x800114B0`, `0x8001D358` | `7C040774` `extsb r4,r0` (+ `3804FFFA` → `380CFFFA`) | `bl TRANSLATE` | A1: per-frame hooks `fn_80011468` / `fn_8001D2D4` (Boo fade, Bowser Jr, Petey, Monty, Goombas, `+0x99` byte) |
+| `0x80017C3C` | `7C000774` `extsb r0,r0` | `bl TRANSLATE` | A3: setup hook `fn_80017814` (the jump-table case is still copied as well) |
+| `0x80017F50` | `7C000774` | `bl TRANSLATE` | A2: second setup hook `fn_80017DBC` |
+| `0x8004B818`, `0x8004BD88`, `0x8004BB3C` | `7C000774` | `bl TRANSLATE` | A4: re-tests in `fn_8004B7F4`, `fn_8004BD6C`, `fn_8004BAEC` (the last one is new: Petey row 0 / Monty row 3 of `lbl_800FC388`) |
+| `0x80024CA4`, `0x80024CE8` | `88030252 7C030774 …` (jump tables) | byte-table lookups | A6: hand masks of `fn_80024C6C`, now for every clone |
+| `0x8004AD04` | `7C000774` | `bl TRANSLATE` | B1: `fn_8004ACF4`, the Dry Bones animation event that arms the hit-by-pitch bone pile |
+| `0x8004AF1C`, `0x8004AFEC`, `0x8004B0D8` | `7C000774` | `bl TRANSLATE` | B8: Boo and King Boo skip the bone 30/34 effects (`fn_8004AE18`, `fn_8004AFA8`) |
+| `0x8004AC20`, `0x8004AC24`, `0x8004ACA4` | `88C30252`, `7CC00775`, `7CC00774` | `lbz r0,0x252(r3)`, `bl TRANSLATE`, `mr r0,r12` | B8: Mario and Monty animation-event effects (`fn_8004AC00`) |
+| `0x80052248`, `0x80052470` | `881F0252` `lbz r0,0x252(r31)` | `bl 0x80024D08` (`lbz r0,0x252(r31); b TRANSLATE`) | B9: Boo fade key row (Boo row 0, anyone else row 1) in `fn_800521B0` / `fn_8005240C` |
+| `0x8001FD20`, `0x8001FD24` | `7C050774`, `3805FFF0` | `b 0x80024D10`, `subi r0,r12,16` | A5: extra mirror bone pairs in `fn_8001FC4C` (a leaf, so the stub `mflr r5; bl TRANSLATE; mtlr r5; b 0x8001FD24` keeps LR in the dead r5) |
+
+The two stubs use six of the seven words freed between the same-hand lookup and its retail
+fallback (`0x80024D08..0x80024D20`). Any site whose word is not the retail one refuses the job
+before anything is written.
+
+### game.rel (`src/charid_switches.rs`)
+
+Each site is the instruction that loads the ID. It becomes `b stub`; the stub is appended to the
+executable section with the appender `release_points.rs` already used (section-relative
+addresses and relocation records stay valid), and is:
+
+```
+<the retail load>          ; e.g. lbz r4, 0x252(r24)
+cmplwi reg, 53
+bgt    +16                 ; sentinels keep the loaded value
+lis    scratch, 0x800F
+addi   scratch, scratch, 0x77E0   ; MODEL_IDS in main.dol (fixed address, so no relocation)
+lbzx   reg, scratch, reg
+b      site + 4
+```
+
+No LR, no stack; scratch is r12 except in `fn_3_6EF1C` (r12 is live there, r22 is free). Every
+site compares again before reading CR0. A site word that is not retail, or that a relocation
+record would rewrite, refuses the job. Offsets are section-relative (`fn_3_…` numbering).
+
+| Site | Retail word | What it switches |
+|---|---|---|
+| `0x6C6D8`, `0x6C730` | `88980252`, `88780252` | B1: hit by pitch, `fn_3_6C4D0`. 0x26 → Petey path; 0x30–0x33 → Dry Bones (model off, `fn_3_6A2A4(id)`). The second load is that call's argument: it indexes elements by `id − 0x1F`, so it must be a Dry Bones ID |
+| `0xE18E8`, `0xE1928` | `889F0252`, `887F0252` | B1: the Toy Field copy, `fn_3_E1478` |
+| `0x6A350` | `88050252` | B1: `fn_3_6A300` picks the bone-pile marker by Dry Bones colour |
+| `0x65264`, `0x654A0` | `889C0252` | B3: pitcher follow-up `fn_3_64BDC` (no wind-up for 0xB / 0x1B; clip 0x3F for 3, 0xE, 0x25, 0x26 and unique index 0x17, now read from the source's family row) |
+| `0x8D628` | `A87F0062` | B5: contact sound `fn_3_8CD74` (DK 0x1AF, Petey 0x1B0) |
+| `0x6AAAC` | `A8030062` | B6: batter effect `fn_3_6AA98` (skipped for DK, Diddy, Yoshi) |
+| `0x6F2F4 + 0x28·k`, k = 0..11 | `AAE30024` `lha r23,0x24(r3)` | B2: Challenge captain star, `fn_3_6EF1C` |
+
+**Captain star (B2).** Outside Exhibition the game overwrites `CaptainStarHitPitch` of each
+human-team player whose `stats.CharID` is one of the 12 captains: that captain's star if it was
+bought, else 0. The tests now see the source's ID, so a captain's clone gets its source's star
+under the same purchase rule in any slot, and a non-captain's clone in a captain slot keeps the
+0 of its copied stat row instead of the slot's star on a foreign body. The alternative, skipping
+the overwrite for clones, would hand every captain clone its star without buying it. With
+`--no-stats` the star byte is the slot's own, so these twelve sites are left retail.
+
+**Limits.** `--anims` does not change the table: B3 follows the body's character, not the
+animation set's. Not redirected: A-section menu and Challenge copies of the setup switch (C1–C3,
+in menus.rel and challenge.rel), the ground-step effect lists (B10), the stat-card icon (B11),
+the two minor Challenge tests (B12) and the DK/Bowser runner stage (B7).
+
 ## FINDCHAR patch vs retail (`fn_800698F8`)
 
 With `ui_source`, `FINDCHAR_PATCH` replaces retail `fn_800698F8` (charID -> menu grid index). Retail

@@ -983,6 +983,8 @@ def multi_case(cli, work, disc, label, opts, groups, expect_error=None, voice_li
                 assert dm.desc(cc.ADDR_MASTER, 432 + s) == ds.desc(cc.ADDR_MASTER, 432 + s), (label, s, "master[432+s]")
                 for k in range(6):
                     assert dm.desc(cc.ADDR_SUBITEM_FILES, s * 6 + k) == ds.desc(cc.ADDR_SUBITEM_FILES, s * 6 + k), (label, s, "sub-item", k)
+                # slot -> source table that the charID special cases read (goomba.rs MODEL_IDS)
+                assert dm.read(0x800F77E0 + s, 1) == ds.read(0x800F77E0 + s, 1) == bytes([cc.parse_char(c)]), (label, s, "MODEL_IDS")
                 for table, size in REL_ROWS:
                     assert gm[bm + table + s * size:][:size] == gs[bs + table + s * size:][:size], (label, s, "game.rel 0x%X" % table)
                 row = MENU_CHAR_A + s * 16

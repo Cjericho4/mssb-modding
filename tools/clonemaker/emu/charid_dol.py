@@ -1,4 +1,5 @@
-"""Differential check of the charID translation hooks: patched DOL with _252 = S against retail DOL with _252 = C."""
+"""Differential check of the charID translation hooks: patched DOL with _252 = S against retail DOL with _252 = C.
+usage: PYTHONPATH=<unicorn 2.1 for PowerPC> charid_dol.py RETAIL_main.dol PATCHED_main.dol   (any Clone Maker output)."""
 import struct, sys, random, hashlib
 from unicorn import UC_HOOK_MEM_UNMAPPED, Uc, UC_ARCH_PPC, UC_MODE_PPC32, UC_MODE_BIG_ENDIAN, UC_HOOK_CODE, UC_HOOK_MEM_WRITE
 from unicorn import ppc_const as R
