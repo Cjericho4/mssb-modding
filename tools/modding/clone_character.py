@@ -2359,6 +2359,10 @@ def clone(args, log=print, progress=None):
                 dol.write(ADDR_ANIMPARAMS + (k * NUM_CHARS + S) * 2, dol.read(ADDR_ANIMPARAMS + (k * NUM_CHARS + C) * 2, 2))
         report.append((S, rc))
 
+    # --- character special cases (setup/frame hooks, hit by pitch, captain star, ...) follow the body
+    import charid_switches
+    charid_switches.patch_dol(dol, [(S, C) for S, _ in report])
+
     if patch_step:
         patch_step(2, 4)
     # --- blob relocation
@@ -2394,6 +2398,11 @@ def clone(args, log=print, progress=None):
                     rel[dst:dst + count] = frames
             return "copied voice/hitbox/timing tables"
         rel_edits[1].append(("gameplay tables", gameplay_tables))
+    def special_cases(rel):
+        changed = charid_switches.patch_rel(rel, [(S, C) for S, _ in report], not args.no_stats)
+        return "character special cases follow the cloned bodies" if changed else "no character special cases to redirect"
+    if any(S != C for S, _ in report):
+        rel_edits[1].append(("special cases", special_cases))
     for label, addr, old, new in desc_moves:
         for i in range(3):
             def move(rel, label=label, addr=addr, old=old, new=new, i=i):
