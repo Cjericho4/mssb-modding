@@ -7,6 +7,7 @@ pub mod api;
 mod asset_verification;
 pub mod binary;
 mod challenge_catalog;
+mod charid_switches;
 pub mod cli;
 pub mod clone;
 pub mod colour;

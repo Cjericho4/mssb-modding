@@ -411,7 +411,10 @@ def check_voice_tree(a, b, disc, plan, label):
     ga, gb = cc.load_rel(pa, da, 1), cc.load_rel(pb, db, 1)
     # .data located on the clean game.rel (its signature rows may be clone rows now)
     od = cc.Disc(disc)
-    base, _ = cc.rel_data_section(bytearray(cc.load_rel(od, cc.Dol((od.sys / "main.dol").read_bytes()), 1)))
+    clean_rel = cc.load_rel(od, cc.Dol((od.sys / "main.dol").read_bytes()), 1)
+    base, _ = cc.rel_data_section(bytearray(clean_rel))
+    # the charID special-case stubs grow .text, which moves .data (the reference writes them too)
+    base += struct.unpack_from(">I", gb, 0x58)[0] - struct.unpack_from(">I", clean_rel, 0x58)[0]
     src_base = struct.unpack_from(">H", gb, base + VOICE_BASE + plan["source"] * 2)[0]
     for s in plan["slots"]:
         assert struct.unpack_from(">H", gb, base + VOICE_BASE + s * 2)[0] == src_base, (label, "0x8168 slot", s)
@@ -894,10 +897,14 @@ def anim_case(cli, work, disc, label, opts, anims, expect_error=None, same=False
         ga, gb = bytearray(cc.load_rel(pa, da, 1)), cc.load_rel(pb, db, 1)
         orig = cc.load_rel(cc.Disc(disc), od, 1)
         base_off, _ = cc.rel_data_section(bytearray(orig))
+        # the charID special-case stubs grow .text, which moves .data in both outputs equally
+        grown = struct.unpack_from(">I", gb, 0x58)[0] - struct.unpack_from(">I", orig, 0x58)[0]
+        assert grown >= 0 and struct.unpack_from(">I", ga, 0x58)[0] == struct.unpack_from(">I", gb, 0x58)[0], (label, "game.rel text size")
+        out_off = base_off + grown
         default_anims = cc.parse_char(opts[opts.index("--source") + 1])
         for s, a in rel_rows:
             for table, stride, start, end in ANIM_REL_ROWS:
-                dst = base_off + table + s * stride
+                dst = out_off + table + s * stride
                 plain_src = base_off + table + (s if no_gameplay else default_anims) * stride
                 assert ga[dst + start:dst + end] == orig[plain_src + start:plain_src + end], (label, "default timing", s)
                 src = base_off + table + a * stride
@@ -1001,6 +1008,8 @@ def multi_case(cli, work, disc, label, opts, groups, expect_error=None, voice_li
                 assert dm.desc(cc.ADDR_MASTER, 432 + s) == ds.desc(cc.ADDR_MASTER, 432 + s), (label, s, "master[432+s]")
                 for k in range(6):
                     assert dm.desc(cc.ADDR_SUBITEM_FILES, s * 6 + k) == ds.desc(cc.ADDR_SUBITEM_FILES, s * 6 + k), (label, s, "sub-item", k)
+                # slot -> source table that the charID special cases read (goomba.rs MODEL_IDS)
+                assert dm.read(0x800F77E0 + s, 1) == ds.read(0x800F77E0 + s, 1) == bytes([cc.parse_char(c)]), (label, s, "MODEL_IDS")
                 for table, size in REL_ROWS:
                     assert gm[bm + table + s * size:][:size] == gs[bs + table + s * size:][:size], (label, s, "game.rel 0x%X" % table)
                 for table, name in ((MENU_CHAR_A, "menu_char_a row"), (0x98080 + MENU_MODELS_C, "menu_char_c row")):

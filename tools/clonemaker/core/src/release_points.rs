@@ -41,26 +41,8 @@ pub(crate) fn patch(rel: &mut Vec<u8>, slots: &[usize], sources: &[usize]) -> Re
         return Ok(false);
     }
 
-    // Append to executable section 1 so OSLink flushes the new instructions. Keep all existing
-    // section-relative addresses, relocation records and section alignments intact.
-    let section_table = u32_at(rel, 0x10)? as usize;
-    let sections = u32_at(rel, 0x0c)? as usize;
-    let text_entry = section_table + 8;
-    let text_start = (u32_at(rel, text_entry)? & !1) as usize;
-    let text_len = u32_at(rel, text_entry + 4)? as usize;
-    let end = text_start + text_len;
-    let imports = u32_at(rel, 0x28)? as usize;
-    let import_size = u32_at(rel, 0x2c)? as usize;
-    if u32_at(rel, 0)? != 3
-        || u32_at(rel, 0x1c)? != 3
-        || section_table != 0x4c
-        || sections != 17
-        || text_start != 0xd4
-        || text_len != RETAIL_TEXT_SIZE
-        || end > imports
-        || imports + import_size > rel.len()
-        || import_size != 16
-    {
+    let (text_start, text_len) = text_section(rel)?;
+    if text_len != RETAIL_TEXT_SIZE {
         return Err(unexpected());
     }
     for &(site, load, _) in &READS {
@@ -94,20 +76,58 @@ pub(crate) fn patch(rel: &mut Vec<u8>, slots: &[usize], sources: &[usize]) -> Re
         }
         put_u32(rel, text_start + site, branch(site, entry))?;
     }
+    append_text(rel, extra)?;
+    Ok(true)
+}
+
+/// File offset and size of game.rel's executable section, after checking the retail layout the
+/// appended stubs rely on.
+pub(crate) fn text_section(rel: &[u8]) -> Result<(usize, usize)> {
+    let section_table = u32_at(rel, 0x10)? as usize;
+    let text_entry = section_table + 8;
+    let text_start = (u32_at(rel, text_entry)? & !1) as usize;
+    let text_len = u32_at(rel, text_entry + 4)? as usize;
+    let imports = u32_at(rel, 0x28)? as usize;
+    let import_size = u32_at(rel, 0x2c)? as usize;
+    if u32_at(rel, 0)? != 3
+        || u32_at(rel, 0x1c)? != 3
+        || section_table != 0x4c
+        || u32_at(rel, 0x0c)? != 17
+        || text_start != 0xd4
+        || text_len < RETAIL_TEXT_SIZE
+        || !text_len.is_multiple_of(4)
+        || text_start + text_len > imports
+        || imports + import_size > rel.len()
+        || import_size != 16
+    {
+        return Err(unexpected());
+    }
+    Ok((text_start, text_len))
+}
+
+/// Append to executable section 1 so OSLink flushes the new instructions. Keep all existing
+/// section-relative addresses, relocation records and section alignments intact.
+pub(crate) fn append_text(rel: &mut Vec<u8>, mut extra: Vec<u8>) -> Result<()> {
+    let (text_start, text_len) = text_section(rel)?;
+    let section_table = 0x4c;
+    let text_entry = section_table + 8;
+    let end = text_start + text_len;
+    let imports = u32_at(rel, 0x28)? as usize;
     extra.resize(extra.len().next_multiple_of(32), 0);
     let growth = extra.len() as u32;
     // Shift file offsets only. Section-relative relocation sites and addends stay valid.
-    for index in 2..sections {
+    let mut fields = Vec::new();
+    for index in 2..17 {
         let field = section_table + index * 8;
         let old = u32_at(rel, field)?;
         if old != 0 {
             if ((old & !1) as usize) < end {
                 return Err(unexpected());
             }
-            put_u32(rel, field, old + growth)?;
+            fields.push((field, old));
         }
     }
-    for field in (imports + 4..imports + import_size)
+    for field in (imports + 4..imports + 16)
         .step_by(8)
         .chain([0x24, 0x28, 0x48])
     {
@@ -115,11 +135,14 @@ pub(crate) fn patch(rel: &mut Vec<u8>, slots: &[usize], sources: &[usize]) -> Re
         if (old as usize) < end || (old as usize) > rel.len() {
             return Err(unexpected());
         }
+        fields.push((field, old));
+    }
+    for (field, old) in fields {
         put_u32(rel, field, old + growth)?;
     }
     put_u32(rel, text_entry + 4, text_len as u32 + growth)?;
     rel.splice(end..end, extra);
-    Ok(true)
+    Ok(())
 }
 
 #[cfg(test)]
