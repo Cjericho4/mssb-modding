@@ -314,8 +314,10 @@ rules that keep that safe:
 * With one character the log and the output are unchanged (difftest's frozen cases).
 
 `python tools/clonemaker/difftest.py --multi` checks mixed jobs against one-character jobs of each
-character: every slot's tracks, ARAM body, DOL rows, game.rel rows, stats row and its chemistry
-with non-clones must be the same, plus a shared voice bank and the source-is-a-slot refusal.
+character: every slot's tracks, ARAM body, DOL rows, game.rel rows, both menu model rows
+(`menu_char_a`, `menu_char_c`), stats row and its chemistry and matchups with non-clones must be
+the same, and two clones of different characters must meet with those characters' retail matchup,
+plus a shared voice bank and the source-is-a-slot refusal.
 
 ## Body, camera and matchup tables (2026-12)
 
