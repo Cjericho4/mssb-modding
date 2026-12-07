@@ -1038,10 +1038,11 @@ def multi_case(cli, work, disc, label, opts, groups, expect_error=None, voice_li
             # clones of different characters meet with their characters' retail matchup
             od = cc.Disc(disc)
             go = cc.load_rel(od, cc.Dol((od.sys / "main.dol").read_bytes()), 1)
+            bo, _ = cc.rel_data_section(bytearray(go))  # the stubs move .data in the patched rel
             src = {cc.parse_char(x.split(":")[0]): cc.parse_char(c) for c, sl in groups for x in sl}
             for a in src:
                 for b in src:
-                    assert gm[bm + MATCHUPS + a * 55 + b] == go[bm + MATCHUPS + src[a] * 55 + src[b]], (label, "matchup of clones", a, b)
+                    assert gm[bm + MATCHUPS + a * 55 + b] == go[bo + MATCHUPS + src[a] * 55 + src[b]], (label, "matchup of clones", a, b)
         print("PASS multi %s: %d clones of %d characters match their one-character jobs" % (label, len(mine), len(groups)), flush=True)
     finally:
         for p in [mixed, *singles]:
