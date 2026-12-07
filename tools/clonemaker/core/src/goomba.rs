@@ -9,7 +9,7 @@ const OPPOSITE_HAND: u32 = 0x800f77a8;
 const SAME_HAND: u32 = 0x800f7720;
 // Each retail hand-mask table is 34 words. The replacement needs just 54 signed bytes.
 // The first table also holds the 54 model IDs, without extending any DOL section.
-const MODEL_IDS: u32 = OPPOSITE_HAND + 56;
+pub(crate) const MODEL_IDS: u32 = OPPOSITE_HAND + 56;
 const TRANSLATE: u32 = 0x80024cc4;
 const OPPOSITE_LOOKUP: u32 = 0x80024ca4;
 const SAME_LOOKUP: u32 = 0x80024ce8;

@@ -1048,6 +1048,9 @@ pub fn clone(
         if i == 1 && crate::release_points::patch(&mut rel, &slots, &srcs)? {
             lines.push("matched held-ball and release attachments to the cloned bodies".into());
         }
+        if i == 1 && crate::charid_switches::patch(&mut rel, &slots, &srcs, !args.no_stats)? {
+            lines.push("character special cases follow the cloned bodies".into());
+        }
         if i == 2 {
             catalog.patch(&mut rel, &choices, &clean, &dol)?;
             lines.push("updated both Challenge preview banks and each clone's extra file".into());
