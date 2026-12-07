@@ -175,6 +175,12 @@ def check_rels(disc, dol, pdisc, pdol, C, slots, ui_source, colour_word, gamepla
                 allowed += [(base + off + S * rs, base + off + (S + 1) * rs) for S in donors]
                 check(all(prel[base + off + S * rs:base + off + (S + 1) * rs] == rel[base + off + C * rs:base + off + (C + 1) * rs] for S in donors),
                       "game.rel table 0x%X: donor rows = the source's" % off)
+            # matchup matrix [batter][pitcher]: donor rows and columns = the source's, 54 x 54 only
+            m = base + cc.REL_MATCHUPS
+            src = lambda k: C if k in donors else k
+            allowed += [(m + S * 55, m + S * 55 + 54) for S in donors] + [(m + j * 55 + S, m + j * 55 + S + 1) for S in donors for j in range(54)]
+            check(all(prel[m + j * 55 + k] == rel[m + src(j) * 55 + src(k)] for j in range(54) for k in range(54)),
+                  "game.rel matchup matrix 0x%X: donor rows and columns = the source's" % cc.REL_MATCHUPS)
         if i == 0:
             entries = cc.colour_word_entries(rel)
             edited = [S for S in donors if ui_source and colour_word == "none" and cc.MENUS_COLOUR_LABEL.get(S, 0)]

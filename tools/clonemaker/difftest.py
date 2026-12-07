@@ -927,7 +927,11 @@ def anim_checks(cli, work, disc):
 # exactly the rows and files a one-character job of its own character gives it.
 CHARSIZE = 0x800E8300       # main.dol: u8[54][8] model scale rows
 MENU_CHAR_A = 0x98080 + 0x241C  # retail menus.rel file offset of menu_char_a (54 x 16-byte descriptors)
-REL_ROWS = [(0x8168, 2), (0x6EF8, 0x24), (0x7690, 2), (0x7870, 6), (0x7E34, 4), (0x17000, 4), (0x79B4, 0x10), (0x7F10, 2)]
+REL_ROWS = [(0x8168, 2), (0x6EF8, 0x24), (0x7690, 2), (0x7870, 6), (0x7E34, 4), (0x17000, 4), (0x79B4, 0x10), (0x7F10, 2),
+            # the body tables (clone.rs BODY_ROWS)
+            (0x111C8, 8), (0x172EC, 8), (0x27ED8, 1), (0x285A8, 4), (0x1F1F0, 4), (0x1F2C8, 4), (0x37AC, 4), (0x3888, 4),
+            (0x3964, 4), (0x3A40, 4), (0x3B4C, 4), (0x6940, 1), (0x7760, 5)]
+MATCHUPS = 0x2BD8           # game.rel .data: u8[55][55] [batter charID][pitcher charID]
 
 
 def multi_case(cli, work, disc, label, opts, groups, expect_error=None, voice_line=None):
@@ -999,6 +1003,14 @@ def multi_case(cli, work, disc, label, opts, groups, expect_error=None, voice_li
                     if j not in clones:
                         assert stats_m[j * 0xA0 + 0x3B + s] == stats_s[j * 0xA0 + 0x3B + s], (label, s, "chemistry", j)
             shutil.rmtree(single)
+        if "--no-gameplay" not in opts:
+            # clones of different characters meet with their characters' retail matchup
+            od = cc.Disc(disc)
+            go = cc.load_rel(od, cc.Dol((od.sys / "main.dol").read_bytes()), 1)
+            src = {cc.parse_char(x.split(":")[0]): cc.parse_char(c) for c, sl in groups for x in sl}
+            for a in src:
+                for b in src:
+                    assert gm[bm + MATCHUPS + a * 55 + b] == go[bm + MATCHUPS + src[a] * 55 + src[b]], (label, "matchup of clones", a, b)
         print("PASS multi %s: %d clones of %d characters match their one-character jobs" % (label, len(mine), len(groups)), flush=True)
     finally:
         for p in [mixed, *singles]:

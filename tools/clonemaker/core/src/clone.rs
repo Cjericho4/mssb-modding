@@ -995,18 +995,12 @@ pub fn clone(
                 ]
             };
             let clean_rel = rel.clone();
-            for &(off, rs) in tables {
-                if off + 54 * rs > size {
-                    return Err(Error::new(format!(
-                        "game.rel table at 0x{off:X} is outside .data"
-                    )));
-                }
-                for (s, c) in slots.iter().zip(&srcs) {
-                    rel.copy_within(
-                        base + off + c * rs..base + off + (c + 1) * rs,
-                        base + off + s * rs,
-                    );
-                }
+            copy_char_rows(&mut rel, base, size, tables, &slots, &srcs)?;
+            if !args.no_gameplay {
+                // Before the timing rows: 0x7760 columns 2 and 4 are overwritten from the
+                // animations' character below.
+                copy_char_rows(&mut rel, base, size, BODY_ROWS, &slots, &srcs)?;
+                copy_matchups(&mut rel, base, size, &slots, &srcs)?;
             }
             lines.push(if args.no_gameplay {
                 "copied the voice table (SFX base; --no-gameplay keeps the other tables)".into()
@@ -1014,18 +1008,8 @@ pub fn clone(
                 "copied voice/hitbox/timing tables".into()
             });
             if !args.no_gameplay {
-                for &(off, stride, len) in TIMING_ROWS {
-                    if off + 53 * stride + len > size {
-                        return Err(Error::new(format!(
-                            "game.rel animation timing at 0x{off:X} is outside .data"
-                        )));
-                    }
-                    for plan in &anim_plan {
-                        let src = base + off + plan.anims * stride;
-                        let dst = base + off + plan.slot * stride;
-                        rel[dst..dst + len].copy_from_slice(&clean_rel[src..src + len]);
-                    }
-                }
+                let timing: Vec<_> = anim_plan.iter().map(|p| (p.slot, p.anims)).collect();
+                copy_timing_rows(&mut rel, &clean_rel, base, size, &timing)?;
                 for (&slot, &source) in slots.iter().zip(&srcs) {
                     let a = plan_of(slot).anims;
                     if a != source {
@@ -1236,7 +1220,8 @@ pub fn clone(
 ///   are equal within every bank-sharing family, except Red Toad's skid window and Red Shy Guy's
 ///   fielder-dive window against their colour variants.
 /// * 0x7760 u8[5]: columns 2/4 select the starting frames of slide clips 0x32/0x34
-///   in `fn_3_631AC`. Other columns control the action window and recovery.
+///   in `fn_3_631AC`. Columns 0, 1 and 3 (slide window and the countdown after it) are gameplay
+///   and come from the source (`BODY_ROWS`).
 /// * 0x7D24 u8[5]: columns 0..=2 are release ticks for throw clips 0x1D..=0x1F
 ///   in `fn_3_61228`.
 /// * 0x7870 s16[3]: [1] is the frame lead-off clip 0x35 resumes at, [2] the entry frame of runner
@@ -1248,8 +1233,8 @@ pub fn clone(
 ///
 /// Kept with the source (body/gameplay): hitbox 0x6EF8, charge frames 0x7690 (a batter constant
 /// with no traced link to a clip frame), foot height 0x17000 (foot bones 0x1E/0x22 against the
-/// actor: body proportions), fielder hitbox/height 0x79B4/0x7F10, voice 0x8168, model scale,
-/// attachment-bone list and model script (DOL).
+/// actor: body proportions), fielder hitbox/height 0x79B4/0x7F10, voice 0x8168, the `BODY_ROWS`
+/// tables and the matchup matrix, model scale, attachment-bone list and model script (DOL).
 const TIMING_ROWS: &[(usize, usize, usize)] = &[
     (0x7760 + 2, 5, 1),
     (0x7760 + 4, 5, 1),
@@ -1257,6 +1242,144 @@ const TIMING_ROWS: &[(usize, usize, usize)] = &[
     (0x7d24, 5, 3),
     (0x7e34, 4, 2),
 ];
+/// Copy each animation timing row (`TIMING_ROWS`) of `clean` from the animations' character to
+/// its clone; `clones` are (slot, animations' charID).
+fn copy_timing_rows(
+    rel: &mut [u8],
+    clean: &[u8],
+    base: usize,
+    size: usize,
+    clones: &[(usize, usize)],
+) -> Result<()> {
+    for &(off, stride, len) in TIMING_ROWS {
+        if off + 53 * stride + len > size {
+            return Err(Error::new(format!(
+                "game.rel animation timing at 0x{off:X} is outside .data"
+            )));
+        }
+        for &(slot, anims) in clones {
+            let src = base + off + anims * stride;
+            let dst = base + off + slot * stride;
+            rel[dst..dst + len].copy_from_slice(&clean[src..src + len]);
+        }
+    }
+    Ok(())
+}
+
+/// game.rel `.data` tables indexed by charID that describe the cloned **body** (its size on
+/// screen, the bone and scripts the camera uses for it, its effect colour), as (offset, row size).
+/// They are copied from the source with the other gameplay tables and stay the slot's under
+/// `--no-gameplay`. Addresses, sizes and row counts were checked against the symbols and readers
+/// of nlopez99/mssb-decomp (`config/GYQE01/game/symbols.txt`, `src/game/`) and the retail
+/// game.rel; the meaning of each value on screen is inferred and none was tested in Dolphin.
+/// Rows 0..53 only: the 55-row tables end in a "no character" row that is never a clone.
+/// * 0x111C8 f32[54][2]: width and height `fn_3_BF070` / `fn_3_BF6C0` pass to `fn_8003A6B0` for
+///   each actor's `_252` (most likely the ground shadow; 0.5 for the babies up to 1.5 for DK and
+///   Bowser). The audit lists 55 rows; the symbol is 0x1B0 bytes, 54 rows.
+/// * 0x172EC s32[54][2]: effect height by `actor->_252` in `fn_3_C1770` (/100000; 0.5 to 1.5,
+///   following body height).
+/// * 0x27ED8 u8[54]: marker size class (0 small, 1 normal, 2 big), a row of 0x27EC0, by
+///   `player->_252` in `fn_3_15FB84`.
+/// * 0x285A8 s32[54]: y offset of an object drawn at the player in `fn_3_168704` /
+///   `fn_3_168DFC` (/100000; -1.5 to -3.5).
+/// * 0x1F1F0, 0x1F2C8 f32[54]: camera move rate and a second camera value by `model->_252`,
+///   opcodes 0x63 and 0x66 of the camera script reader `fn_3_FDB30` (0x1F2C8 is 7.0 for Peach
+///   and 0 for everyone else).
+/// * 0x37AC, 0x3888, 0x3964, 0x3A40 s32[55]: camera script ids by `g_Runners[0].charID`,
+///   opcodes 0x51..0x54 of `fn_3_FDB30` (0x37AC has one id per character family; the other three
+///   differ only for Mario and Wario).
+/// * 0x3B4C s32[54]: the bone the camera follows, by fielder `_17A` or runner charID
+///   (`fn_3_106270`, `fn_3_FDB30` opcodes 0x3F and 0x57 store it in `_0938`, which is the bone
+///   argument of `getAnimRelatedCoordinates`): 9, Bowser 78, Petey 52. A bone of the body's own
+///   skeleton, so it follows the body and not "Animations from".
+/// * 0x6940 u8[54]: which texture `fn_3_67620` uses for effect types 10 (by the pitcher's
+///   charID) and 11 (the batter's), entry `value + 33` of a loaded file list. It is a colour:
+///   retail values run in step with the colour variants (Toads red, blue, yellow, green, purple
+///   = 0, 1, 2, 3, 4; Shy Guys red, blue, yellow, green, black = 0, 1, 2, 3, 6; Magikoopas blue,
+///   red, green, yellow = 1, 0, 3, 2; Boo, King Boo and Gray Dry Bones 5). The clone takes its
+///   source's value, the colour that character has in retail; it is not matched to the clone's
+///   recolour.
+/// * 0x7760 u8[54][5], whole row: columns 2 and 4 are then replaced from the animations'
+///   character (`TIMING_ROWS`). Columns 0, 1 and 3 are gameplay, not clip frames: 0 and 1 bound
+///   the number of frames left before the base at which a slide may start (`fn_3_7F494`, a value
+///   computed from the runner's distance and speed), and 3 is the countdown of the state after
+///   the slide reaches the base (`fn_3_823B4`, action stage 2). Neither is passed to
+///   `AnimateCharacter`. Retail has 16, 22 and 25 for all 54 characters while the clip frames in
+///   columns 2 and 4 vary from 29 to 53, so they are rules rather than clip data, like bytes 2-3
+///   of 0x7E34.
+const BODY_ROWS: &[(usize, usize)] = &[
+    (0x111c8, 8),
+    (0x172ec, 8),
+    (0x27ed8, 1),
+    (0x285a8, 4),
+    (0x1f1f0, 4),
+    (0x1f2c8, 4),
+    (0x37ac, 4),
+    (0x3888, 4),
+    (0x3964, 4),
+    (0x3a40, 4),
+    (0x3b4c, 4),
+    (0x6940, 1),
+    (0x7760, 5),
+];
+/// Copy the source's row to each clone in game.rel `.data` tables of (offset, row size) with one
+/// row per charID. Sources are never clone slots, so their rows are still the clean ones.
+fn copy_char_rows(
+    rel: &mut [u8],
+    base: usize,
+    size: usize,
+    tables: &[(usize, usize)],
+    slots: &[usize],
+    srcs: &[usize],
+) -> Result<()> {
+    for &(off, rs) in tables {
+        if off + 54 * rs > size {
+            return Err(Error::new(format!(
+                "game.rel table at 0x{off:X} is outside .data"
+            )));
+        }
+        for (s, c) in slots.iter().zip(srcs) {
+            rel.copy_within(
+                base + off + c * rs..base + off + (c + 1) * rs,
+                base + off + s * rs,
+            );
+        }
+    }
+    Ok(())
+}
+/// game.rel `.data` offset of the matchup matrix, u8[55][55] indexed `[batter charID][pitcher
+/// charID]` (`lbl_3_data_2BD8`). `fn_3_21F14` reads it to allow or forbid rows of the at-bat
+/// event table `lbl_3_data_2398` that ask for a listed pair (Mario against Luigi, DK, Bowser or
+/// Wario, Yoshi and the babies, Boo and King Boo, ...; not symmetric, and no colour variant has
+/// a pair in retail).
+const MATCHUPS: usize = 0x2bd8;
+/// Give each clone its source's matchups as batter (row) and as pitcher (column), the same shape
+/// as the chemistry copy in `stats::patch`: all rows first, then the columns in place, so two
+/// clones of different characters get those characters' matchup with each other. Row and column
+/// 54 ("no character") are left alone.
+fn copy_matchups(
+    rel: &mut [u8],
+    base: usize,
+    size: usize,
+    slots: &[usize],
+    srcs: &[usize],
+) -> Result<()> {
+    if MATCHUPS + 55 * 55 > size {
+        return Err(Error::new(format!(
+            "game.rel table at 0x{MATCHUPS:X} is outside .data"
+        )));
+    }
+    let table = base + MATCHUPS;
+    for (s, c) in slots.iter().zip(srcs) {
+        rel.copy_within(table + c * 55..table + c * 55 + 54, table + s * 55);
+    }
+    for (s, c) in slots.iter().zip(srcs) {
+        for row in 0..54 {
+            rel[table + row * 55 + s] = rel[table + row * 55 + c];
+        }
+    }
+    Ok(())
+}
 
 /// Log one clone's "Animations from" (nothing when it plays the source's own).
 fn log_animations(plan: &anims::Choice, c: usize, no_gameplay: bool, log: &mut dyn FnMut(&str)) {
@@ -1477,6 +1600,134 @@ fn canonical(path: &Path) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A synthetic game.rel `.data` (at `BASE`) in which every byte of every charID row differs.
+    const BASE: usize = 0x40;
+    const SIZE: usize = 0x2a4a8;
+    fn synthetic_rel() -> Vec<u8> {
+        let mut rel = vec![0u8; BASE + SIZE];
+        for (i, b) in rel.iter_mut().enumerate() {
+            *b = (i * 7 + i / 251) as u8;
+        }
+        rel
+    }
+    fn row(rel: &[u8], off: usize, rs: usize, id: usize) -> &[u8] {
+        &rel[BASE + off + id * rs..BASE + off + (id + 1) * rs]
+    }
+    #[test]
+    fn body_rows_follow_each_clone_source() {
+        let clean = synthetic_rel();
+        let mut rel = clean.clone();
+        // two clones of Bowser and one of Peach
+        let (slots, srcs) = ([29, 30, 44], [9, 9, 4]);
+        copy_char_rows(&mut rel, BASE, SIZE, BODY_ROWS, &slots, &srcs).unwrap();
+        for &(off, rs) in BODY_ROWS {
+            for (s, c) in slots.iter().zip(&srcs) {
+                assert_eq!(
+                    row(&rel, off, rs, *s),
+                    row(&clean, off, rs, *c),
+                    "0x{off:X}"
+                );
+                assert_ne!(
+                    row(&clean, off, rs, *s),
+                    row(&clean, off, rs, *c),
+                    "0x{off:X}"
+                );
+            }
+            // every other row, the 55th of the camera tables and the bytes after it are untouched
+            for id in (0..56).filter(|id| !slots.contains(id)) {
+                assert_eq!(
+                    row(&rel, off, rs, id),
+                    row(&clean, off, rs, id),
+                    "0x{off:X}"
+                );
+            }
+        }
+        let mut expected = clean.clone();
+        for &(off, rs) in BODY_ROWS {
+            for (s, c) in slots.iter().zip(&srcs) {
+                let from = row(&clean, off, rs, *c).to_vec();
+                expected[BASE + off + s * rs..BASE + off + (s + 1) * rs].copy_from_slice(&from);
+            }
+        }
+        assert_eq!(rel, expected);
+        // tables do not overlap each other or the matchup matrix
+        let mut spans: Vec<_> = BODY_ROWS.iter().map(|&(o, rs)| (o, o + 54 * rs)).collect();
+        spans.push((MATCHUPS, MATCHUPS + 55 * 55));
+        spans.sort();
+        assert!(spans.windows(2).all(|w| w[0].1 <= w[1].0));
+        assert!(
+            copy_char_rows(
+                &mut rel,
+                BASE,
+                0x7760 + 54 * 5 - 1,
+                &[(0x7760, 5)],
+                &slots,
+                &srcs
+            )
+            .err()
+            .unwrap()
+            .message
+            .contains("0x7760 is outside .data")
+        );
+    }
+    #[test]
+    fn slide_row_is_the_sources_with_the_animations_clip_frames() {
+        let clean = synthetic_rel();
+        let mut rel = clean.clone();
+        // slot 29 is Mario with Luigi's animations, slot 30 Mario with his own
+        copy_char_rows(&mut rel, BASE, SIZE, BODY_ROWS, &[29, 30], &[0, 0]).unwrap();
+        copy_timing_rows(&mut rel, &clean, BASE, SIZE, &[(29, 1), (30, 0)]).unwrap();
+        let (mario, luigi) = (row(&clean, 0x7760, 5, 0), row(&clean, 0x7760, 5, 1));
+        assert_eq!(
+            row(&rel, 0x7760, 5, 29),
+            [mario[0], mario[1], luigi[2], mario[3], luigi[4]]
+        );
+        assert_eq!(row(&rel, 0x7760, 5, 30), mario);
+        assert_eq!(row(&rel, 0x7760, 5, 31), row(&clean, 0x7760, 5, 31));
+        // the other timing rows still come from the animations' character
+        assert_eq!(row(&rel, 0x7870, 6, 29), row(&clean, 0x7870, 6, 1));
+        assert_eq!(
+            row(&rel, 0x7d24, 5, 29)[..3],
+            row(&clean, 0x7d24, 5, 1)[..3]
+        );
+        assert_eq!(
+            row(&rel, 0x7d24, 5, 29)[3..],
+            row(&clean, 0x7d24, 5, 29)[3..]
+        );
+    }
+    #[test]
+    fn matchups_copy_row_and_column() {
+        let clean = synthetic_rel();
+        let at = |rel: &[u8], batter: usize, pitcher: usize| {
+            rel[BASE + MATCHUPS + batter * 55 + pitcher]
+        };
+        let mut rel = clean.clone();
+        // 29 and 30 are Mario, 44 is Luigi
+        let (slots, srcs) = ([29, 30, 44], [0, 0, 1]);
+        copy_matchups(&mut rel, BASE, SIZE, &slots, &srcs).unwrap();
+        let source = |id: usize| slots.iter().position(|s| *s == id).map_or(id, |k| srcs[k]);
+        for batter in 0..54 {
+            for pitcher in 0..54 {
+                assert_eq!(
+                    at(&rel, batter, pitcher),
+                    at(&clean, source(batter), source(pitcher)),
+                    "{batter} against {pitcher}"
+                );
+            }
+        }
+        // a Mario clone against a Luigi clone is Mario against Luigi, both ways round
+        assert_eq!(at(&rel, 29, 44), at(&clean, 0, 1));
+        assert_eq!(at(&rel, 44, 30), at(&clean, 1, 0));
+        // row 54, column 54 and everything outside the matrix are untouched
+        for k in 0..55 {
+            assert_eq!(at(&rel, 54, k), at(&clean, 54, k));
+            assert_eq!(at(&rel, k, 54), at(&clean, k, 54));
+        }
+        let table = BASE + MATCHUPS..BASE + MATCHUPS + 55 * 55;
+        assert_eq!(rel[..table.start], clean[..table.start]);
+        assert_eq!(rel[table.end..], clean[table.end..]);
+        assert!(copy_matchups(&mut rel, BASE, MATCHUPS + 55 * 55 - 1, &slots, &srcs).is_err());
+    }
     #[test]
     fn resolves_missing_components_and_parents() {
         let temp = tempfile::tempdir().unwrap();
