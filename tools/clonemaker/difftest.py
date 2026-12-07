@@ -136,13 +136,18 @@ def voice_plan(disc, opts):
 # --- #19 select-screen 3D models: with --ui source the core points each donor's menu_char_a row
 # (menus .data+0x241C, 54 x 16-byte descriptors read by fn_2_18148) at the source's row; the
 # reference leaves the table alone. menus.rel is then always re-packed with --ui source.
+# The second per-character model table (menus .data+0x2FA60, read by fn_2_8E6A4) gets the same
+# rows; a Red Pianta source uses row 21 (retail row 22 names Red Paratroopa's file).
+MENU_MODELS_C = 0x2FA60
+
+
 def menus_rel_layout(disc, dol):
     import clone_character as cc
     rel = bytearray(cc.load_rel(cc.Disc(disc), dol, 0))
     _, secs, _ = cc.rel_header(rel)
     off = dol.desc(cc.ADDR_REL_DESCS[0], 0)[2]
     ends = sorted(dol.desc(x, 0)[2] for x in cc.ADDR_REL_DESCS) + [(Path(disc) / "files/aaaa.dat").stat().st_size]
-    return {"models_table": secs[5][0] + 0x241C, "menus_rel_at": off, "menus_rel_room": min(e for e in ends if e > off) - off}
+    return {"models_table": secs[5][0] + 0x241C, "models_c_table": secs[5][0] + MENU_MODELS_C, "menus_rel_at": off, "menus_rel_room": min(e for e in ends if e > off) - off}
 
 
 # --- #19 name box: the intended difference in menus.rel ------------------------------------------
@@ -203,6 +208,10 @@ def colour_word_log(text, plan):
                 ", ".join("0x%X" % (plan["models_table"] + s * 16) for s in slots)))
         if len(slots) != len(plan["slots"]):
             models.append("3D select model of Luigi kept: Petey's select model cannot be used in Luigi's captain slot")
+        if slots:
+            models.append("second menu models (menu_char_c) of %s := %s's (rows at %s)" % (
+                ", ".join(cc.CHAR_NAMES[s] for s in slots), cc.CHAR_NAMES[plan["source"]],
+                ", ".join("0x%X" % (plan["models_c_table"] + s * 16) for s in slots)))
     repack = "re-packed in place at aaaa.dat+0x%08X (N B, room %d B)" % (plan["menus_rel_at"], plan["menus_rel_room"])
     out = []
     seen = False
@@ -267,6 +276,11 @@ def check_colour_word(ma, mb, plan, label):
             model = s if (s, c) == (1, 38) else c
             expected[t + s * 16:t + s * 16 + 16] = ma[t + model * 16:t + model * 16 + 16]
             assert mb[t + s * 16:t + s * 16 + 16] == expected[t + s * 16:t + s * 16 + 16], (label, "menu_char_a row", s)
+        t = plan["models_c_table"]
+        for s in plan["slots"]:
+            model = s if (s, c) == (1, 38) else 21 if c == 22 else c
+            expected[t + s * 16:t + s * 16 + 16] = ma[t + model * 16:t + model * 16 + 16]
+            assert mb[t + s * 16:t + s * 16 + 16] == expected[t + s * 16:t + s * 16 + 16], (label, "menu_char_c row", s)
     assert bytes(expected) == bytes(mb), label + ": menus.rel differs outside the planned name-box entries and model rows"
 
 
@@ -989,9 +1003,17 @@ def multi_case(cli, work, disc, label, opts, groups, expect_error=None, voice_li
                     assert dm.desc(cc.ADDR_SUBITEM_FILES, s * 6 + k) == ds.desc(cc.ADDR_SUBITEM_FILES, s * 6 + k), (label, s, "sub-item", k)
                 for table, size in REL_ROWS:
                     assert gm[bm + table + s * size:][:size] == gs[bs + table + s * size:][:size], (label, s, "game.rel 0x%X" % table)
-                row = MENU_CHAR_A + s * 16
-                assert mm[row:row + 16] == ms[row:row + 16], (label, s, "menu_char_a row")
+                for table, name in ((MENU_CHAR_A, "menu_char_a row"), (0x98080 + MENU_MODELS_C, "menu_char_c row")):
+                    row = table + s * 16
+                    assert mm[row:row + 16] == ms[row:row + 16], (label, s, name)
             clones = [cc.parse_char(x.split(":")[0]) for _, sl in groups for x in sl]
+            for spec in slots if "--no-gameplay" not in opts else []:
+                s = cc.parse_char(spec.split(":")[0])
+                # matchups with non-clones, as batter (row) and as pitcher (column), like chemistry
+                for j in range(55):
+                    if j not in clones:
+                        for a, b in ((s, j), (j, s)):
+                            assert gm[bm + MATCHUPS + a * 55 + b] == gs[bs + MATCHUPS + a * 55 + b], (label, s, "matchup", j)
             for spec in slots if "--no-stats" not in opts else []:
                 s = cc.parse_char(spec.split(":")[0])
                 # the row except chemistry with other clones, and every non-clone's chemistry with s

@@ -953,14 +953,13 @@ pub fn clone(
             }
             let pairs: Vec<_> = slots.iter().copied().zip(srcs.iter().copied()).collect();
             let (rows, skipped) = patch_menu_models(&mut rel, &pairs, &stat_ids)?;
-            let done: Vec<_> = clones
+            let (dc, ds): (Vec<_>, Vec<_>) = clones
                 .iter()
                 .zip(&srcs)
                 .filter(|((s, _), _)| !skipped.iter().any(|kept| kept.slot == *s))
                 .map(|((s, rc), c)| ((*s, rc.clone()), *c))
-                .collect();
+                .unzip();
             if !rows.is_empty() {
-                let (dc, ds): (Vec<_>, Vec<_>) = done.into_iter().unzip();
                 lines.push(format!(
                     "3D select models (menu_char_a) of {} (rows at {})",
                     assign(&dc, &ds, &sources),
@@ -970,10 +969,23 @@ pub fn clone(
                         .join(", ")
                 ));
             }
-            for kept in skipped {
+            for kept in &skipped {
                 lines.push(format!(
                     "3D select model of {} kept: {}",
                     CHAR_NAMES[kept.slot], kept.reason
+                ));
+            }
+            // The second per-character model table, for the same slots (menu.rs).
+            let again: Vec<_> = dc.iter().map(|p| p.0).zip(ds.iter().copied()).collect();
+            let rows = patch_menu_models_c(&mut rel, &again)?;
+            if !rows.is_empty() {
+                lines.push(format!(
+                    "second menu models (menu_char_c) of {} (rows at {})",
+                    assign(&dc, &ds, &sources),
+                    rows.iter()
+                        .map(|o| format!("0x{o:X}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ));
             }
         }

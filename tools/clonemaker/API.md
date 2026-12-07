@@ -27,6 +27,8 @@ hovering or picking a clone shows the source's model (in its own colours: no rec
 reference leaves the table alone. `difftest.py` checks exactly those rows in the decompressed
 menus.rel, adds the `3D select models` part to the reference's menus.rel log line and masks only
 that line's packed size.
+The same slots' rows of the second model table (`menu_char_c`, menus.rel `.data+0x2FA60`, read by
+`fn_2_8E6A4`) are redirected too, and checked and logged (`second menu models`) the same way.
 
 Types: `colour` is a preset name (`red orange yellow green cyan blue purple pink`) or `"#rrggbb"`
 (custom). Paths are strings. Errors are `{ "error": "<friendly message>" }` (see `friendly_error`).
