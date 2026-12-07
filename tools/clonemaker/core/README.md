@@ -122,9 +122,40 @@ model keeps the source's own colours. The preview buffer stride
 recomputes it on the patched table and stat charIDs, and a donor whose new model
 would not fit keeps its own row (logged). With retail stats every row 0..52
 names its own charID, so the source's row is always scanned and the redirect
-always fits; the check guards non-retail stat charIDs (and slot 53). `menu_char_b` (`.data+0x12EC0`) is left
-alone: retail already points most colour-variant rows at Mario's file, and its
-only traced readers (`fn_2_47540`, `fn_2_478F4`, `fn_2_481F4`) size buffers.
+always fits; the check guards non-retail stat charIDs (and slot 53).
+
+The second per-character model table (`menu_char_c`, `lbl_2_data_2FA60`, menus.rel `.data+0x2FA60`,
+54 descriptors of larger files) gets the same redirect for the same slots
+(`menu::patch_menu_models_c`). `fn_2_8E6A4` loads row `lbl_2_data_2FDC0[unique index]`, one of the
+32 base charIDs, for the character picked on a 32-character grid (`fn_2_5A224`; the screen was not
+identified), and `fn_2_8D9DC` / `fn_2_8D270` then set the model up from the main.dol tables of that
+charID, which are the source's after cloning. Notes:
+
+* Only a clone in a base slot (Luigi, Boo, ...) is affected; rows of colour-variant charIDs are
+  written too but never read.
+* No size check: `ARAMTransfer` gets a null destination and allocates the file's own size
+  (`dvdsys.c`). Retail row 1 (0x62C34 B) is already larger than the slot `fn_2_8DCD8` sizes from
+  the 13 scene models at 0x2F990.
+* Retail row 22 (Red Pianta) names Red Paratroopa's file, the same descriptor as row 20. A Red
+  Pianta clone therefore gets row 21, the Pianta file retail shows. Every other row holds a model
+  of its own family (compared with the `menu_char_a` files).
+* Petey in Luigi's slot keeps Luigi's row here too, like `menu_char_a`. Whether this scene has the
+  captain screen's problem was not tested.
+* The model keeps the source's own colours, and the text on that screen still comes from the
+  unique index. Not tested in Dolphin.
+
+`menu_char_b` (`.data+0x12EC0`) is left alone, and nothing live reads it:
+
+* The only code that references it is `fn_2_47540`, `fn_2_477C0` and their inlined copies in
+  `fn_2_478F4` and `fn_2_481F4` (four sites, found from the relocations of the retail menus.rel).
+  Nothing in menus.rel calls `fn_2_481F4` or takes its address, so the chain is unreachable.
+* The loops do not read it as 54 rows. Retail `fn_2_477C0` steps 0x130 bytes (19 rows) 54 times,
+  the shape of main.dol's `lbl_800F1D78[charID*19 + track]`, so from the fourth step it reads past
+  the table: the first word out of bounds is a disc offset (`lbl_2_data_1324C+8`), which would
+  make the buffer 0x8ED7000 B. `fn_2_47540` does the same with rows `i*19 + 2..5`.
+* `fn_2_481F4` would load that scene's models through main.dol's `fn_80016710`, not from this
+  table.
+* Retail points rows 24-26, 29-47 and 52-53 at Mario's file and 49-51 at Gray Dry Bones'.
 
 `--grid` runs the sampled matrix and option switches. `--full-grid` additionally
 compares every source with every preset, grouping the eight presets into eight
@@ -249,7 +280,8 @@ Equal bone counts don't matter. `0xFFFF` is skipped (several unrelated bones sha
 Timing that belongs to the clips follows the animations (`TIMING_ROWS` in `src/clone.rs`, with the
 evidence): the 15 DOL frame-event windows (`lbl_800FB798`), game.rel `0x7870` (runner clip frames)
 and bytes 0-1 of `0x7E34` (body-check clip frames). Hitboxes, charge frames `0x7690`, foot height
-`0x17000`, size, voice, attachment bones and model script stay the source's. `--no-gameplay` leaves
+`0x17000`, the slide window and countdown (`0x7760` columns 0, 1, 3), the body, camera and matchup
+tables below, size, voice, attachment bones and model script stay the source's. `--no-gameplay` leaves
 all of them as the slot's own. The log says which were taken from where.
 
 Read-only roster matrix (exact / warned / refused for every body and animation set), the window's
@@ -284,6 +316,50 @@ rules that keep that safe:
 `python tools/clonemaker/difftest.py --multi` checks mixed jobs against one-character jobs of each
 character: every slot's tracks, ARAM body, DOL rows, game.rel rows, stats row and its chemistry
 with non-clones must be the same, plus a shared voice bank and the source-is-a-slot refusal.
+
+## Body, camera and matchup tables (2026-12)
+
+More game.rel `.data` tables indexed by charID follow the source (`BODY_ROWS` and
+`copy_matchups` in `src/clone.rs`, with the reader of each). They were found by the audit in
+[`../docs/decomp-audit-2026-12.md`](../docs/decomp-audit-2026-12.md); every address, row size and
+row count was checked against nlopez99/mssb-decomp (`config/GYQE01/game/symbols.txt` and the
+readers in `src/game/`) and the retail game.rel. What each value looks like in play is inferred,
+and **none of this was tested in Dolphin**.
+
+| Table | Shape | Reader | What it is |
+|---|---|---|---|
+| 0x2BD8 | u8[55][55] `[batter][pitcher]` | `fn_3_21F14` | Matchup pairs that allow or forbid at-bat event rows (`lbl_3_data_2398`) |
+| 0x111C8 | f32[54][2] | `fn_3_BF070`, `fn_3_BF6C0` | Per-actor texture size, most likely the shadow |
+| 0x172EC | s32[54][2] | `fn_3_C1770` | Effect height |
+| 0x27ED8 | u8[54] | `fn_3_15FB84` | Marker size class |
+| 0x285A8 | s32[54] | `fn_3_168704`, `fn_3_168DFC` | Object y offset |
+| 0x1F1F0, 0x1F2C8 | f32[54] | `fn_3_FDB30` (0x63, 0x66) | Camera move rate and value |
+| 0x37AC, 0x3888, 0x3964, 0x3A40 | s32[55] | `fn_3_FDB30` (0x51 to 0x54) | Camera script ids |
+| 0x3B4C | s32[54] | `fn_3_106270`, `fn_3_FDB30` | Bone the camera follows |
+| 0x6940 | u8[54] | `fn_3_67620` | Texture of effect types 10 and 11 |
+| 0x7760 columns 0, 1, 3 | u8[54][5] | `fn_3_7F494`, `fn_3_823B4` | Slide window and the countdown after it |
+
+* All are copied from the source (the body), not from the "Animations from" character, and all
+  stay the slot's under `--no-gameplay`, like the hitbox and foot-height tables.
+* **Matchups** are copied as a row and as a column, the way chemistry is: rows first, then columns
+  in place, so a Mario clone against a Luigi clone is Mario against Luigi. Row and column 54
+  ("no character") are left alone, as is row 54 of the 55-row camera tables.
+* **0x111C8 has 54 rows**, not the 55 the audit lists (symbol size 0x1B0, declared `[0x36]`).
+* **0x3B4C** is passed to `getAnimRelatedCoordinates` as a bone id (9 for most, Bowser 78,
+  Petey 52), so it belongs to the body's skeleton.
+* **0x6940 is a colour.** Retail values run with the colour variants (Toads red, blue, yellow,
+  green, purple = 0 to 4; Shy Guys red, blue, yellow, green, black = 0, 1, 2, 3, 6). The clone
+  takes its source's value, so a recoloured clone shows its source's retail colour there. Picking
+  the value from the recolour hue, as the name box does, is not done.
+* **0x7760 columns 0, 1 and 3 are gameplay, not clip frames.** Columns 0 and 1 bound the frames
+  left before the base at which a slide may start (computed from distance and speed), and column 3
+  is the countdown of the state after the slide. Neither goes to `AnimateCharacter`; columns 2 and
+  4 do, and still follow the animations. Retail has 16, 22 and 25 for every character, so on a
+  clean disc this copy changes no byte.
+* On a clean disc 0x1F2C8, 0x3888, 0x3964, 0x3A40 and 0x3B4C only change for a few characters
+  (Peach; Mario and Wario; Bowser and Petey).
+* The Python reference makes the same copies (`REL_TABLES`, `REL_MATCHUPS`), so the outputs stay
+  byte-identical; `test_clone.py` and `difftest.py --multi` check them.
 
 ## FINDCHAR patch vs retail (`fn_800698F8`)
 
