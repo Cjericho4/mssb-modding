@@ -97,6 +97,12 @@ FAMILY_SITES = [(0x70358, 0x1C640006, 4), (0x7212C, 0x1C640006, 4), (0x27568, 0x
                 (0x240C0, 0x1C030006, 3), (0x2455C, 0x1C030006, 3), (0x23098, 0x1C030006, 3)]
 
 
+def attachment(id):
+    if 33 <= id <= 36:
+        return 33
+    return id if id in (17, 38) else 0
+
+
 def patch_rel(rel, pairs, captain_star, donor_ui_gameplay=False):
     """rel: bytearray of the decompressed game.rel, edited in place.  Returns True if it changed."""
     if all(s == c for s, c in pairs):
@@ -137,6 +143,22 @@ def patch_rel(rel, pairs, captain_star, donor_ui_gameplay=False):
         if u32(text_start + site) != op or site in relocated:
             raise bad
     extra = bytearray()
+    if any(attachment(s) != attachment(c) for s, c in pairs):
+        reads = [(0x0B9B4, 0xA8BF017A, 5), (0x69D3C, 0xA803017A, 0),
+                 (0x7335C, 0xA804011A, 0), (0x144760, 0xA81B017A, 0)]
+        if text_len != RETAIL_TEXT_SIZE or any(u32(text_start + site) != load or site in relocated
+                                              for site, load, reg in reads):
+            raise bad
+        models = dict(pairs)
+        extra.extend(models.get(i, i) for i in range(54))
+        extra.extend(b"\0\0")
+        for site, load, reg in reads:
+            entry = text_len + len(extra)
+            extra += struct.pack(">8I", load, RANGE_CHECK | reg << 16, 0x41810014, 0x48000005,
+                                 0x7D8802A6, 0x398C0000 | ((text_len - entry - 16) & 0xFFFF),
+                                 0x7C0C00AE | reg << 21 | reg << 11, _b(entry + 28, site + 4))
+            struct.pack_into(">I", rel, text_start + site, _b(site, entry))
+        extra += b"\0" * (-len(extra) % 32)
     for site, load, reg, scratch in sites:
         entry = text_len + len(extra)
         extra += struct.pack(">7I", load, RANGE_CHECK | reg << 16, 0x41810010,

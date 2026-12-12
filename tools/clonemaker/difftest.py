@@ -310,6 +310,16 @@ def colour_word_log(text, plan):
     return "".join(out)
 
 
+RUST_ONLY_LOG = ("challenge.rel: ", "Verified the finished game's ")
+
+
+def rust_only_log_dropped(text):
+    """The core's Challenge preview rows (challenge_catalog.rs) and its check of the finished disc
+    (asset_verification.rs) have no counterpart in the reference, so their log lines are dropped;
+    the challenge.rel bytes are compared separately (compare_rust_tree)."""
+    return "".join(line for line in text.splitlines(True) if not line.startswith(RUST_ONLY_LOG))
+
+
 def menus_rel_size_masked(text):
     import re
     return re.sub(r"^(menus\.rel: .*re-packed in place at aaaa\.dat\+0x[0-9A-F]+ \()\d+ B", r"\1N B", text, flags=re.M)
@@ -452,7 +462,9 @@ def check_voice_tree(a, b, disc, plan, label):
     da = cc.Dol((pa.sys / "main.dol").read_bytes())
     db = cc.Dol((pb.sys / "main.dol").read_bytes())
     rows = plan["rows"]
-    rel_changed = [True, bool(rows)]  # game.rel (0x8168 and #38 fielding rows), challenge.rel
+    # game.rel (0x8168 and #38 fielding rows); challenge.rel (the core's Challenge preview rows,
+    # check_challenge_catalog, and the voice rows' descriptor copies)
+    rel_changed = [True, True]
     # main.dol: only the merged rows' sound descriptors and the re-packed RELs' descriptors
     allowed = [(da.off(SOUND_GROUPS + r * 16, 16), da.off(SOUND_GROUPS + r * 16, 16) + 16) for r in rows]
     allowed += [(da.off(cc.ADDR_REL_DESCS[1 + i], 16), da.off(cc.ADDR_REL_DESCS[1 + i], 16) + 16)
@@ -487,7 +499,7 @@ def check_voice_tree(a, b, disc, plan, label):
     od = cc.Disc(disc)
     clean_rel = cc.load_rel(od, cc.Dol((od.sys / "main.dol").read_bytes()), 1)
     base, _ = cc.rel_data_section(bytearray(clean_rel))
-    # the charID special-case stubs grow .text, which moves .data (the reference writes them too)
+    assert cc.rel_header(ga)[1] == cc.rel_header(gb)[1], (label, "game.rel section offsets or sizes")
     base += struct.unpack_from(">I", gb, 0x58)[0] - struct.unpack_from(">I", clean_rel, 0x58)[0]
     src_base = struct.unpack_from(">H", gb, base + VOICE_BASE + plan["source"] * 2)[0]
     for s in plan["slots"]:
@@ -511,7 +523,8 @@ def check_voice_tree(a, b, disc, plan, label):
         assert old != new and new[0] == 0 and new[1] == new[3] and new[2] % 0x800 == 0, (label, "sound.%d descriptor" % r)
         assert cc.replace_desc(ca, old, new) >= 1, (label, "challenge.rel copy of sound.%d" % r)
         zz.append((new[2], new[2] + new[3]))
-    assert bytes(ca) == bytes(cb), label + ": challenge.rel differs outside the sound descriptors"
+    check_challenge_catalog(ca, cb, da, db, plan, label)
+    assert bytes(ca) == bytes(cb), label + ": challenge.rel differs outside the sound descriptors and preview rows"
     # ZZZZ.dat: the reference bytes plus the merged banks appended after the reference's data
     za, zb = pa.zzzz_size(), pb.zzzz_size()
     used = max([za] + [e for _, e in zz])
@@ -540,6 +553,47 @@ def check_voice_tree(a, b, disc, plan, label):
         check_voice_group(pb.read_zzzz(s, e - s), pa.read_zzzz(dd[2], dd[3]),
                           [(pa.read_zzzz(sd_[2], sd_[3]), src_base)], "%s sound.%d" % (label, r))
     return len(rows)
+
+
+CHALLENGE_TABLE = 0x2398  # challenge.rel .data: 2 banks x 54 characters x 19 tracks, 16-byte descriptors
+CHALLENGE_EXTRA = CHALLENGE_TABLE + (2 * 54 * 19 + 32) * 16  # one extra file per character
+
+
+def check_challenge_catalog(ca, cb, da, db, plan, label):
+    """Rebuild the expected default animation rows and DVD path relocations in both banks."""
+    import struct
+    import clone_character as cc
+    base = cc.rel_header(ca)[1][5][0]
+    paths = {off: (p, addend) for p, sec, off, kind, ts, addend in cc.rel_self_relocs(ca)
+             if sec == 5 and kind == 1 and ts == 4}
+    assert len(ca) == len(cb), label + ": challenge.rel size"
+    source = plan["source"]
+    original = bytes(ca)
+    for s in plan["slots"]:
+        for bank in range(2):
+            for track in range(19):
+                src = source * 19 + track
+                row = CHALLENGE_TABLE + ((bank * 54 + s) * 19 + track) * 16
+                reloc, _ = paths[row]
+                origin = row + (source - s) * 19 * 16
+                alt = CHALLENGE_TABLE + (54 * 19 + src) * 16
+                desc = struct.unpack_from(">4I", original, base + origin)
+                retail = da.desc(cc.ADDR_SUBFILES, src)
+                if track < 2:
+                    desc = db.desc(cc.ADDR_SUBFILES, s * 19 + track)
+                    ca[reloc + 2] = 201
+                elif (desc[1::2] == tuple(retail[1::2]) and paths[origin][1] == paths[alt][1]
+                      and desc == struct.unpack_from(">4I", original, base + alt)):
+                    desc = retail
+                    ca[reloc + 2] = 201
+                else:
+                    struct.pack_into(">I", ca, reloc + 4, paths[origin][1])
+                struct.pack_into(">4I", ca, base + row, *desc)
+                assert ca[base + row:base + row + 16] == cb[base + row:base + row + 16], (label, "Challenge", s, bank, track)
+                assert ca[reloc:reloc + 8] == cb[reloc:reloc + 8], (label, "Challenge path", s, bank, track)
+        pos = base + CHALLENGE_EXTRA + s * 16
+        src = base + CHALLENGE_EXTRA + source * 16
+        ca[pos:pos + 16] = original[src:src + 16]
 
 
 def voice_log(text, plan):
@@ -750,7 +804,7 @@ def cli_checks(cli, probe, work, disc):
         if "--dry-run" in args and expected[0]==0:
             expected=(expected[0],colour_word_log(expected[1],voice_plan(disc,args)),expected[2])
         actual=command([cli,*args])
-        actual=(actual[0],menus_rel_size_masked(actual[1]),actual[2])
+        actual=(actual[0],rust_only_log_dropped(menus_rel_size_masked(actual[1])),actual[2])
         assert expected==actual,(i,args,expected,actual)
     print("PASS CLI: %d help/usage/error/dry-run/listing comparisons" % len(cases),flush=True)
     base={"game":str(disc),"output":str(work/"output.iso"),"source":0,"clones":[{"slot":29,"colour":"blue"}],"keeplum":0.5,"regions":[0],"ui_source":True,"copy_stats":True,"keep_colour_word":False,"keep_work":False}
@@ -871,7 +925,7 @@ def gui_jobs(probe, work, disc):
                 normalized_rs=log.replace(rs_work,"WORK").replace(str(rs_out),"ISO")
                 if keep:
                     if voice_changes(plan):
-                        normalized_py,normalized_rs=voice_log(colour_word_log(normalized_py,plan),plan),voice_log(menus_rel_size_masked(normalized_rs),plan)
+                        normalized_py,normalized_rs=voice_log(colour_word_log(normalized_py,plan),plan),voice_log(rust_only_log_dropped(menus_rel_size_masked(normalized_rs)),plan)
                     assert normalized_py==normalized_rs, "GUI log mismatch"
                 assert not list(folder.glob("*.partial.iso"))
                 print("PASS GUI job %s: ISO bytes, kept/removed work, log, progress, hint" % label,flush=True)
@@ -1053,7 +1107,7 @@ def multi_case(cli, work, disc, label, opts, groups, expect_error=None, voice_li
         pm = cc.Disc(mixed)
         dm = cc.Dol((pm.sys / "main.dol").read_bytes())
         gm = cc.load_rel(pm, dm, 1)
-        bm, _ = cc.rel_data_section(bytearray(gm))
+        bm, _ = cc.rel_header(gm)[1][5]
         mm = cc.load_rel(pm, dm, 0)
         _, mixed_sections, _ = cc.rel_header(mm)
         src = {cc.parse_char(x.split(":")[0]): cc.parse_char(c) for c, sl in groups for x in sl}
@@ -1071,7 +1125,7 @@ def multi_case(cli, work, disc, label, opts, groups, expect_error=None, voice_li
             ps = cc.Disc(single)
             ds = cc.Dol((ps.sys / "main.dol").read_bytes())
             gs = cc.load_rel(ps, ds, 1)
-            bs, _ = cc.rel_data_section(bytearray(gs))
+            bs, _ = cc.rel_header(gs)[1][5]
             ms = cc.load_rel(ps, ds, 0)
             single_sections = cc.rel_header(ms)[1]
             stats_s = ps.read_zzzz(cc.ZZZZ_STATS_OFFSET, 54 * 0xA0)
@@ -1121,7 +1175,7 @@ def multi_case(cli, work, disc, label, opts, groups, expect_error=None, voice_li
         if "--no-gameplay" not in opts:
             # clones of different characters meet with their characters' retail matchup
             go = cc.load_rel(od, retail_dol, 1)
-            bo, _ = cc.rel_data_section(bytearray(go))  # the stubs move .data in the patched rel
+            bo, _ = cc.rel_header(go)[1][5]  # the stubs move .data in the patched rel
             for a in src:
                 for b in src:
                     assert gm[bm + MATCHUPS + a * 55 + b] == go[bo + MATCHUPS + src[a] * 55 + src[b]], (label, "matchup of clones", a, b)
@@ -1134,6 +1188,7 @@ def multi_case(cli, work, disc, label, opts, groups, expect_error=None, voice_li
 
 def multi_checks(cli, work, disc):
     multi_case(cli, work, disc, "mario-luigi", [], [("mario", ["29:blue", "30:green"]), ("luigi", ["44:purple"])])
+    multi_case(cli, work, disc, "early-slot", [], [("petey", ["luigi"]), ("dk", ["34"])])
     # two characters' voices into one family bank (both clones on Toad colours, donor menus)
     multi_case(cli, work, disc, "shared-bank", ["--ui", "donor"], [("mario", ["29:blue"]), ("luigi", ["30:green"])],
                voice_line=("Mario's", "Luigi's"))
@@ -1229,7 +1284,7 @@ def clone_case_in(cli, work, disc, label, opts):
         py_out, rs_out = normalize(py.stdout,a,ai), normalize(rs.stdout,b,bi)
         # The reference never logs "voice: " lines (a family that already shares the source's
         # bank logs one without any other change).
-        py_out, rs_out = voice_log(colour_word_log(py_out, plan), plan), voice_log(menus_rel_size_masked(rs_out), plan)
+        py_out, rs_out = voice_log(colour_word_log(py_out, plan), plan), voice_log(rust_only_log_dropped(menus_rel_size_masked(rs_out)), plan)
         if py.returncode == 0:
             assert sum(line.startswith("voice: ") and "-> ZZZZ.dat+" in line for line in rs.stdout.splitlines()) == len(plan["rows"]), (label, "voice log")
         assert py_out==rs_out,(label,"stdout",py.stdout,rs.stdout)

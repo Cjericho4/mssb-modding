@@ -190,6 +190,11 @@ def check_rels(disc, dol, pdisc, pdol, C, slots, ui_source, colour_word, gamepla
             allowed += [(pm + S * 55, pm + S * 55 + 54) for S in donors] + [(pm + j * 55 + S, pm + j * 55 + S + 1) for S in donors for j in range(54)]
             check(all(prel[pm + j * 55 + k] == rel[m + src(j) * 55 + src(k)] for j in range(54) for k in range(54)),
                   "game.rel matchup matrix 0x%X: donor rows and columns = the source's" % cc.REL_MATCHUPS)
+            # throw release ticks, u8[54][5]: the patcher copies columns 0..2 with the clips
+            t = base + 0x7D24
+            allowed += [(t + moved + S * 5, t + moved + S * 5 + 3) for S in donors]
+            check(all(prel[t + moved + S * 5:t + moved + S * 5 + 3] == rel[t + C * 5:t + C * 5 + 3] for S in donors),
+                  "game.rel throw release ticks 0x7D24: donor columns 0-2 = the source's")
         if i == 1:
             rel = bytes(ref)
         if i == 0:
