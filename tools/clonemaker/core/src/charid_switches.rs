@@ -98,49 +98,97 @@ fn model_lookup(entry: usize, site: usize, load: u32, reg: u32, scratch: u32) ->
 }
 
 const PREVIEW_LOAD: usize = 0x14018;
-const PREVIEW_SWITCH: [u32; 4] = [
-    0x881f0252, // lbz r0,actor.character(r31)
-    0x7c000774, // extsb r0,r0
-    0x2800002f, // cmplwi r0,47
-    0x418106c8, // bgt default
+// The actor switch, hand selectors and Mario event check consume the body ID.
+// The file selectors and actor stores still consume the original roster ID.
+const PREVIEW_STUB_BYTES: usize = 7 * 4;
+const PREVIEW_SITES: &[(usize, u32, &[u32])] = &[
+    (
+        PREVIEW_LOAD,
+        0x881f0252,
+        &[0x7c000774, 0x2800002f, 0x418106c8],
+    ),
+    // fn_1_CDC8 and fn_1_D13C select a pair at .data+0xf4e8. Neither switch
+    // defines its index for an ordinary slot. Petey also takes the second pass when the flag is clear.
+    (0xce68, 0x88030040, &[0x2c000027, 0x4182004c]),
+    (0xd07c, 0x7c0300ae, &[0x28000026, 0x4082000c]),
+    (0xd1c4, 0x88030040, &[0x2c000027, 0x4182004c]),
+    (0x1413c, 0x7c1b18ae, &[0x2c000027, 0x4182004c]),
+    (0x14428, 0x7c1b18ae, &[0x2c000027, 0x4182004c]),
+    (
+        0x17244,
+        0x88050040,
+        &[0x7ca63a14, 0x2c000000, 0x7cba512e, 0x41820008],
+    ),
 ];
 
 fn preview_error() -> Error {
-    Error::new("Unrecognized Challenge preview character switch.".into())
+    Error::new("Unrecognized Challenge preview character or hand selector.".into())
 }
 
-/// fn_1_135C0 sets up the model from the Challenge banks. Translate only its switch
-/// input. The actor and the Challenge records still identify the selected roster slot.
-pub(super) fn patch_challenge(rel: &mut Vec<u8>) -> Result<()> {
+fn preview_code() -> Vec<u8> {
+    let mut code = Vec::new();
+    for &(site, load, _) in PREVIEW_SITES {
+        let entry = CHALLENGE_TEXT.retail_size + code.len();
+        code.extend(
+            model_lookup(entry, site, load, 0, 12)
+                .into_iter()
+                .flat_map(u32::to_be_bytes),
+        );
+    }
+    code
+}
+
+fn check_preview(rel: &[u8], patched: bool) -> Result<usize> {
     let (start, len) = CHALLENGE_TEXT.bounds(rel)?;
-    if len != CHALLENGE_TEXT.retail_size || relocated_text_words(rel)?.contains(&PREVIEW_LOAD) {
+    let original = CHALLENGE_TEXT.retail_size;
+    let relocated = relocated_text_words(rel)?;
+    let code = preview_code();
+    let growth = if patched {
+        code.len().next_multiple_of(32)
+    } else {
+        0
+    };
+    if len != original + growth
+        || (patched
+            && (rel[start + original..start + original + code.len()] != code
+                || relocated.range(original..len).next().is_some()))
+    {
         return Err(preview_error());
     }
-    for (i, word) in PREVIEW_SWITCH.iter().enumerate() {
-        if u32_at(rel, start + PREVIEW_LOAD + 4 * i)? != *word {
-            return Err(preview_error());
+    for (i, &(site, load, following)) in PREVIEW_SITES.iter().enumerate() {
+        let first = if patched {
+            branch(site, original + i * PREVIEW_STUB_BYTES)
+        } else {
+            load
+        };
+        for (j, expected) in std::iter::once(first)
+            .chain(following.iter().copied())
+            .enumerate()
+        {
+            let offset = site + j * 4;
+            if relocated.contains(&offset) || u32_at(rel, start + offset)? != expected {
+                return Err(preview_error());
+            }
         }
     }
-    let stub = model_lookup(len, PREVIEW_LOAD, PREVIEW_SWITCH[0], 0, 12);
-    CHALLENGE_TEXT.append(rel, stub.into_iter().flat_map(u32::to_be_bytes).collect())?;
-    put_u32(rel, start + PREVIEW_LOAD, branch(PREVIEW_LOAD, len))
+    Ok(start)
+}
+
+pub(super) fn patch_challenge(rel: &mut Vec<u8>) -> Result<()> {
+    let start = check_preview(rel, false)?;
+    CHALLENGE_TEXT.append(rel, preview_code())?;
+    for (i, &(site, _, _)) in PREVIEW_SITES.iter().enumerate() {
+        put_u32(
+            rel,
+            start + site,
+            branch(site, CHALLENGE_TEXT.retail_size + i * PREVIEW_STUB_BYTES),
+        )?;
+    }
+    Ok(())
 }
 
 pub(super) fn verify_challenge(rel: &[u8]) -> Result<()> {
-    let (start, len) = CHALLENGE_TEXT.bounds(rel)?;
-    let stub = CHALLENGE_TEXT.retail_size;
-    if len != stub + 32 || u32_at(rel, start + PREVIEW_LOAD)? != branch(PREVIEW_LOAD, stub) {
-        return Err(preview_error());
-    }
-    for (i, word) in model_lookup(stub, PREVIEW_LOAD, PREVIEW_SWITCH[0], 0, 12)
-        .iter()
-        .enumerate()
-    {
-        if u32_at(rel, start + stub + i * 4)? != *word {
-            return Err(preview_error());
-        }
-    }
-    Ok(())
+    check_preview(rel, true).map(|_| ())
 }
 
 fn unexpected() -> Error {
@@ -227,7 +275,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn challenge_preview_only_patches_the_known_dispatch_and_checks_the_finished_stub() {
+    fn challenge_preview_guards_dispatch_and_hand_selectors_before_and_after_patching() {
         let len = CHALLENGE_TEXT.retail_size;
         let start = 0xd4;
         let imports = start + len + 0x40;
@@ -254,13 +302,16 @@ mod tests {
         ] {
             put_u32(&mut clean, field, value as u32).unwrap();
         }
-        for (i, &word) in PREVIEW_SWITCH.iter().enumerate() {
-            put_u32(&mut clean, start + PREVIEW_LOAD + 4 * i, word).unwrap();
+        for &(site, load, following) in PREVIEW_SITES {
+            put_u32(&mut clean, start + site, load).unwrap();
+            for (i, &word) in following.iter().enumerate() {
+                put_u32(&mut clean, start + site + 4 * (i + 1), word).unwrap();
+            }
         }
         let mut rel = clean.clone();
         patch_challenge(&mut rel).unwrap();
         verify_challenge(&rel).unwrap();
-        assert_eq!(rel.len(), clean.len() + 32);
+        assert_eq!(rel.len(), clean.len() + 224);
         assert_eq!(
             u32_at(&rel, start + PREVIEW_LOAD).unwrap(),
             branch(PREVIEW_LOAD, len)
@@ -269,14 +320,21 @@ mod tests {
             u32_at(&rel, start + len + 24).unwrap(),
             branch(len + 24, PREVIEW_LOAD + 4)
         );
-        rel[start + len + 20] ^= 1;
-        assert!(verify_challenge(&rel).is_err());
-        for index in 0..PREVIEW_SWITCH.len() {
-            let mut bad = clean.clone();
-            bad[start + PREVIEW_LOAD + 4 * index] ^= 1;
-            let before = bad.clone();
-            assert!(patch_challenge(&mut bad).is_err());
-            assert_eq!(before, bad);
+        for (i, &(site, _, following)) in PREVIEW_SITES.iter().enumerate() {
+            let mut wrong_lookup = rel.clone();
+            wrong_lookup[start + len + i * PREVIEW_STUB_BYTES + 20] ^= 1;
+            assert!(verify_challenge(&wrong_lookup).is_err());
+            for j in 0..=following.len() {
+                let offset = start + site + j * 4;
+                let mut bad = clean.clone();
+                bad[offset] ^= 1;
+                let before = bad.clone();
+                assert!(patch_challenge(&mut bad).is_err());
+                assert_eq!(before, bad);
+                let mut bad = rel.clone();
+                bad[offset] ^= 1;
+                assert!(verify_challenge(&bad).is_err());
+            }
         }
         put_u32(&mut clean, imports + 24, 0xffff_c900).unwrap();
         put_u32(

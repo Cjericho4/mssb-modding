@@ -460,8 +460,11 @@ batter. For example, Bowser Jr.'s group starts with Dry Bones in preset 0.
 These presets are separate from the Rio batting order and field positions.
 
 At `challenge.rel` text offset `0x14018`, use the body for the setup switch.
-Leave the actor ID at `+0x252` unchanged. Check the switch branch and the
-appended instructions again when reading the finished ISO.
+Leave the actor ID at `+0x252` unchanged. Use the body for the four hand
+selectors and for the Petey and Mario checks in the model viewer. The
+hand table at data offset `0xF4E8` gives Petey parts 20 and 26, Goomba and
+Paragoomba parts 60 and 61, and Monty Mole parts 74 and 75. Read the
+finished ISO to check each branch, comparison and lookup again.
 
 Read every edited REL back from the finished game through its DOL descriptor.
 Compare the unpacked size and digest with the prepared module. This check

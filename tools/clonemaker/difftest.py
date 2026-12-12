@@ -195,12 +195,17 @@ def add_challenge_switch(rel):
     module, sections, _ = cc.rel_header(rel)
     start, size = sections[1]
     assert (module, start, size) == (1, 0xD4, 0x29C5C)
-    site = 0x14018
-    assert struct.unpack_from(">I", rel, start + site)[0] == 0x881F0252
-    struct.pack_into(">I", rel, start + site, 0x48000000 | (size - site))
-    stub = struct.pack(">7I", 0x881F0252, 0x28000035, 0x41810010, 0x3D80800F, 0x398C77E0,
-                       0x7C0C00AE, 0x48000000 | ((site + 4 - size - 24) & 0x03FFFFFC))
-    append_preview_code(rel, stub, 32)
+    code = bytearray()
+    sites = [(0x14018, 0x881F0252), (0xCE68, 0x88030040), (0xD07C, 0x7C0300AE),
+             (0xD1C4, 0x88030040), (0x1413C, 0x7C1B18AE), (0x14428, 0x7C1B18AE),
+             (0x17244, 0x88050040)]
+    for site, load in sites:
+        entry = size + len(code)
+        assert struct.unpack_from(">I", rel, start + site)[0] == load
+        struct.pack_into(">I", rel, start + site, 0x48000000 | (entry - site))
+        code.extend(struct.pack(">7I", load, 0x28000035, 0x41810010, 0x3D80800F, 0x398C77E0,
+                                0x7C0C00AE, 0x48000000 | ((site + 4 - entry - 24) & 0x03FFFFFC)))
+    append_preview_code(rel, code, 224)
 
 
 def menu_preview_checks(cli, work, disc):

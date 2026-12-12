@@ -22,9 +22,20 @@ The live pitch loop and the second menu loader still have partial matches.
 | Practice | `game/practice/practice_simulation.c`, `practice_relatedToSettingCharacters` | Free Play requests and releases the selected player's bank with Source menus. |
 | Minigames | `game/minigame/minigame_fielder_anim.c`, `minigameUpdateResultsScene` at `+0xE1144` | Petey uses the winning pose depth for his body. |
 
-The LittleCoaks build does not split Challenge. For C3, use
-[nlopez99/mssb-decomp revision 50bf44570](https://github.com/nlopez99/mssb-decomp/commit/50bf4457063409fe3d245d59a8fd3a8bd36a392d)
-as a guide. The test relocates the retail module and uses its jump table.
+LittleCoaks calls module 1 `debug`. Its [preview code](https://github.com/LittleCoaks/mssb-dtk/blob/b01975e8a4113b995c7475d4ba38e2c8f427a77e/src/debug/rep_0610.c)
+and [nlopez99/mssb-decomp revision 50bf44570](https://github.com/nlopez99/mssb-decomp/commit/50bf4457063409fe3d245d59a8fd3a8bd36a392d)
+describe the same module as the retail `challenge.rel`. Its SHA-1 is
+`1078bab4fa28a1ca4df173267205559de3fc0cb8`. These checks cover the
+model viewer. They do not establish when normal Challenge play uses it.
+
+The dispatch selects a body. Four hand switches then load the character
+again. An ordinary slot can leave the hand index undefined. Check the
+callback at `+0xCE68`, the helper at `+0xD1C4` and the two inline copies at
+`+0x1413C` and `+0x14428`. Each must read the same body. Verify the resulting
+part numbers from `.data+0xF4E8`. Test the second pass for Petey at `+0xD07C`
+and the Mario pose event at `+0x17244`. Keep the file indexes unchanged.
+The test executes the relocated branches and pair loads. It stops before
+the graphics calls.
 
 The [Challenge roster recovery](https://github.com/nlopez99/mssb-decomp/commit/cc2d23975d8805a2048d5d85524f584b231029a8)
 and the follow-up LittleCoaks work at `afdc57787` identify a separate captain table.
