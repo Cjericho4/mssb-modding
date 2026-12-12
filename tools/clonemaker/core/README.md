@@ -372,26 +372,46 @@ and **none of this was tested in Dolphin**.
 
 ## Character special cases follow the cloned body (2026-12)
 
-Retail code special-cases characters by roster ID (`actor->_252`, `g_Batter.charID`,
-`stats.CharID`), and a clone keeps its slot's ID. For every job with a clone that is not in its
-own slot, the core now makes these tests see the source's ID. Jobs without such a clone leave
-both binaries untouched, and IDs above 53 (the game's "no character" values) keep retail behaviour.
-Sites, original words and the audit they come from: [`../docs/decomp-audit-2026-12.md`](../docs/decomp-audit-2026-12.md) section (c).
+The roster ID selects a player. The body ID selects that player's model and
+its hooks. Preserve the roster ID for lineups and saves. Read the body ID
+for a character-specific animation or effect. Keep invalid IDs unchanged.
+See the [site audit](../docs/decomp-audit-2026-12.md) for the source files.
 
-**Not tested in Dolphin.** Every patched function was run under Unicorn against the retail one
-(`../emu/charid_dol.py`, `../emu/charid_rel.py`): patched code with ID = slot must make the same
-calls and memory writes as retail code with ID = source, for all 54 sources, and unmapped IDs and
-the sentinels 54, 0x7F, 0x80, 0xFF must behave as retail. That proves the redirect, not how it
-looks in play.
+Slots 49, 50, 51 and 53 can take bodies with special setup code. Translate
+the ID before the 48-case dispatch in both DOL setup functions. Only write
+the jump table for slots 0 through 47. Slots 48 and 52 share model storage
+on the retail disc. Exclude them from the app's list of replacements.
 
-`tools/modding/clone_character.py` writes the same bytes (`tools/modding/charid_switches.py`,
-which also carries the hand-mask tables that used to be Rust-only for Goomba clones).
-`difftest.py --grid` cannot show that: it already stops on other differences between the two
-(log lines, challenge.rel) at the commit before this one. `../emu/python_mirror_check.py` runs
-both on seven jobs and compares every executable section of main.dol, the two hand tables, and
-game.rel's header, site words, stub block and relocation streams. The Python reference still has
-no `release_points.rs`, so a Petey, Birdo or Magikoopa attachment job places the stubs 0xC0
-bytes later in Rust than in Python.
+### How to check a build
+
+Use an extracted GYQE01 disc for the comparison tests. Run these commands
+from the repository root.
+
+```sh
+python3 tools/clonemaker/difftest.py --full-grid --menu-previews --multi --roster-identity
+python3 tools/clonemaker/emu/python_mirror_check.py
+```
+
+The grid checks the Python and Rust outputs. It accounts for the documented
+[menu and sound differences](../API.md). The mirror check compares nine jobs.
+It checks DOL code, the hand masks and the game.rel patches. Both tools
+account for the 192-byte attachment code when the attachment class changes.
+
+Use Unicorn for the PowerPC checks in `../emu/`. Start with `charid_dol.py`
+and `charid_rel.py`. For the examples below, extract a finished Source ISO
+with DK in slots 29 and 34 and Blue Magikoopa in slot 30. Set `OUT` to
+the extracted directory.
+
+```sh
+python3 tools/clonemaker/emu/field_effects.py "$OUT" 29:2 34:2 30:33
+python3 tools/clonemaker/emu/challenge_preview.py "$OUT" 29:2 34:2 30:33
+python3 tools/clonemaker/emu/menu_identity.py orig/GYQE01 "$OUT" 29:2 34:2 30:33
+python3 tools/clonemaker/emu/family_lookups.py "$OUT"
+python3 tools/clonemaker/emu/practice_voices.py "$OUT"
+```
+
+These checks exercise instructions and data. Check rendering, audio and
+network play separately in the game.
 
 ### main.dol (`src/goomba.rs`)
 
@@ -416,6 +436,22 @@ stack). It used to be written for Goomba clones only.
 The two stubs use six of the seven words freed between the same-hand lookup and its retail
 fallback (`0x80024D08..0x80024D20`). Any site whose word is not the retail one refuses the job
 before anything is written.
+
+### Field effects and player cards
+
+`fn_800639BC` reads the model ID for the 11 splash checks and the Toad depth
+check. `fn_80064918` reads the card frame from a 54-byte table at `0x80109124`.
+Source menus use the body's frame. Donor menus use the slot's frame.
+The original switch has 52 cases. Preserve the default frame for the last
+two IDs before mapping the table. The two effect helpers fit in the old
+case bodies.
+
+### Challenge previews
+
+Check the two banks of 19 descriptors and the extra file for each player.
+At `challenge.rel` text offset `0x14018`, use the body for the setup switch.
+Leave the actor ID at `+0x252` unchanged. Check the switch branch and the
+appended instructions again when reading the finished ISO.
 
 ### game.rel (`src/charid_switches.rs`)
 
@@ -478,12 +514,12 @@ menus with `--no-gameplay` retain the original family lookups.
 
 ### Limits
 
-The DOL hooks use the match body map. A retained preview or a Challenge
-actor can still use the original model. In that case a shared DOL hook can
-choose the clone's mirrors, sub-items or fade behavior. The menu actor map
-only controls the three stores listed above. Challenge mode and the two
-other modes of the second menu loader keep their original actor stores.
-The `--anims` option does not change character-specific body tests.
+Shared DOL hooks use the match body map. A retained menu model can
+still get the clone's mirror, sub-item or fade logic from a shared hook.
+The menu map covers only the three actor stores described above.
+The other two modes of the second menu loader keep their original stores.
+Challenge has its own setup switch. The `--anims` option does not change
+the body ID.
 
 ### Practice voice banks
 

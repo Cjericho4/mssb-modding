@@ -260,7 +260,8 @@ with several characters, each clone follows the character it copies.
 - **Show clones as … (recommended):** the roster screen, select grid, lineup and in-match card show
   the cloned character's name and a picture in the clone's colour, and the announcer says that name.
   Untick it if a menu shows something odd; clones then keep the replaced character's name and
-  picture in menus.
+  picture in menus. The player card follows that choice. The field effects
+  still follow the character you cloned.
   - **Keep the donor's name-box colour (e.g. Purple Toad's purple):** off by default. On the roster
     screen a colour variant's name sits on a coloured box; normally a clone's box takes the colour
     closest to the clone's (red, blue, yellow, green or purple). Tick it to keep the replaced

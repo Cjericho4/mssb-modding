@@ -21,6 +21,10 @@ the reference with the new jump-table addends and preview changes. It adjusts th
 `menus.rel: colour word:` log line and `--colour-word` help the same way.
 
 The core also uses the source character's 3D models when `ui_source` is true (#19).
+Use the slots from `source_info` for both manual and automatic selection.
+Slots 49, 50, 51 and 53 have private model storage. They can take a character
+with a special setup routine. The app omits shared slots 48 and 52.
+
 Both preview tables in `menus.rel` use 54 descriptors of 16 bytes each.
 The captain and teammate screens use `menu_char_a` at `.data+0x241C`.
 The second preview loader uses `menu_char_c` at `.data+0x2FA60`.

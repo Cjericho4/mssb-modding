@@ -1,6 +1,38 @@
 # Clone Maker audit against nlopez99/mssb-decomp
 
-Read-only audit, 2026-12-06. Nothing was built, edited or committed.
+## Follow-up against LittleCoaks, 2026-12-12
+
+Use this table for the current status. The original findings below describe
+the earlier build. The IDs in the first column refer to section (c).
+
+I checked the [LittleCoaks source tree and local ports](https://github.com/Cjericho4/mssb-dtk/tree/b563b656ebf0de21e7d912fa463e1c18a681b54c/src)
+against the USA revision 0 disc. REL offsets start at the executable section.
+Check the instruction in the disc image even when a function matches.
+The live pitch loop and the second menu loader still have partial matches.
+
+| Area | Source or retail site | Current behavior |
+|---|---|---|
+| A2, A3 | `Unknown/model.c`, `fn_80017814` and `fn_80017DBC` | Both setup switches see the body ID. The app can offer private slots 49, 50, 51 and 53 for special bodies. |
+| B4 | `game/animation/animation_dispatch.c`, `fielding/fielder.c`, `pitching/pitcher.c`, `match_setup/versus_screens.c` | Nine family lookups use the source for copied gameplay with Donor menus. Keep the slot's clip timing and audio caller ID. |
+| B7 | `game/hud/runner_items.c`, `fn_3_21AA8` at `+0x21B04` | DK and Bowser enter the extra runner stage in any slot. |
+| B10, B11 | `Unknown/File_0x800639bc.c`, `Unknown/mb_subfunc.c` | The field effects follow the body. The player card frame follows the menu choice. |
+| C1, C2 | `menus/captain_select/captain_model_load.c`, `menus/rep_0F60.c` | Only an actual preview redirect changes the actor ID. The three stores use the same map. |
+| C3 | `challenge.rel` at `+0x14018` | The setup switch uses the body. The actor keeps the roster ID. The 54 selectors at data offset `0xA978` already select the corresponding extra files at `0xA5D8`. |
+| D1 | `game/ball/ball_visuals.c`, `ballAnimations` at `+0x69D3C` | The existing release patch covers the separate wand sprite. Retail loads the fielder ID at `+0x17A`, indexes a six-byte record and compares byte 1 to 33. |
+| Practice | `game/practice/practice_simulation.c`, `practice_relatedToSettingCharacters` | Free Play requests and releases the selected player's bank with Source menus. |
+| Minigames | `game/minigame/minigame_fielder_anim.c`, `minigameUpdateResultsScene` at `+0xE1144` | Petey uses the winning pose depth for his body. |
+
+The LittleCoaks build does not split Challenge. For C3, use
+[nlopez99/mssb-decomp revision 50bf44570](https://github.com/nlopez99/mssb-decomp/commit/50bf4457063409fe3d245d59a8fd3a8bd36a392d)
+as a guide. The test relocates the retail module and uses its jump table.
+
+Keep mission and opponent selection rules (B12), save data and unlocks tied
+to the original player. This pass does not change those rules. See the
+[core checks and limits](../core/README.md#how-to-check-a-build).
+
+## Original audit, 2026-12-06
+
+This was a read-only comparison.
 
 **Sources**
 - Nino's decomp: `/home/plex/repos/mssb-decomp-nlopez`, checkout `port/rep_AC8-stuck-partials` (b459ff27). File:line citations are for that checkout.
