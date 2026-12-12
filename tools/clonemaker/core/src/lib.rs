@@ -18,6 +18,7 @@ pub mod gltf;
 mod goomba;
 pub mod lzss;
 pub mod menu;
+mod menu_identity;
 mod rel_text;
 mod release_points;
 mod roster_identity;

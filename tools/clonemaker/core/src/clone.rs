@@ -905,40 +905,6 @@ pub fn clone(
             disc.load_rel(&dol, i)?
         };
         let mut lines = Vec::new();
-        if i == 0 && args.colour_word == ColourWord::None && !colour_word.is_empty() {
-            let offsets = patch_colour_word(&mut rel, &colour_word)?;
-            lines.push(format!(
-                "colour word: label 0 for charIDs {slots:?} (relocation addends at {})",
-                if offsets.is_empty() {
-                    "none needed".into()
-                } else {
-                    offsets
-                        .iter()
-                        .map(|o| format!("0x{o:X}"))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                }
-            ));
-        } else if i == 0 && !colour_word.is_empty() {
-            let offsets = patch_colour_word(&mut rel, &colour_word)?;
-            lines.push(format!(
-                "colour word: {} (relocation addends at {})",
-                colour_word
-                    .iter()
-                    .map(|(s, l)| format!(
-                        "{} name box {} (label {l})",
-                        CHAR_NAMES[*s],
-                        label_name(*l)
-                    ))
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                offsets
-                    .iter()
-                    .map(|o| format!("0x{o:X}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
-        }
         if i == 0 && args.ui_source {
             // The preview stride scans the stat rows' charIDs (+0x24); the stats step below
             // keeps row s's CharID = s, so the clean block's IDs are the patched ones.
@@ -959,12 +925,17 @@ pub fn clone(
                 .filter(|((s, _), _)| !skipped.iter().any(|kept| kept.slot == *s))
                 .map(|((s, rc), c)| ((*s, rc.clone()), *c))
                 .unzip();
+            let again: Vec<_> = dc.iter().map(|p| p.0).zip(ds.iter().copied()).collect();
+            let other_rows = patch_menu_models_c(&mut rel, &again)?;
+            let original_size = rel.len();
+            crate::menu_identity::patch(&mut rel, &again)?;
+            let shift = rel.len() - original_size;
             if !rows.is_empty() {
                 lines.push(format!(
                     "3D select models (menu_char_a) of {} (rows at {})",
                     assign(&dc, &ds, &sources),
                     rows.iter()
-                        .map(|o| format!("0x{o:X}"))
+                        .map(|o| format!("0x{:X}", o + shift))
                         .collect::<Vec<_>>()
                         .join(", ")
                 ));
@@ -975,19 +946,57 @@ pub fn clone(
                     CHAR_NAMES[kept.slot], kept.reason
                 ));
             }
-            // The second per-character model table, for the same slots (menu.rs).
-            let again: Vec<_> = dc.iter().map(|p| p.0).zip(ds.iter().copied()).collect();
-            let rows = patch_menu_models_c(&mut rel, &again)?;
-            if !rows.is_empty() {
+            if !other_rows.is_empty() {
                 lines.push(format!(
                     "second menu models (menu_char_c) of {} (rows at {})",
                     assign(&dc, &ds, &sources),
-                    rows.iter()
-                        .map(|o| format!("0x{o:X}"))
+                    other_rows
+                        .iter()
+                        .map(|o| format!("0x{:X}", o + shift))
                         .collect::<Vec<_>>()
                         .join(", ")
                 ));
             }
+        }
+        if i == 0 && args.colour_word == ColourWord::None && !colour_word.is_empty() {
+            let offsets = patch_colour_word(&mut rel, &colour_word)?;
+            lines.insert(
+                0,
+                format!(
+                    "colour word: label 0 for charIDs {slots:?} (relocation addends at {})",
+                    if offsets.is_empty() {
+                        "none needed".into()
+                    } else {
+                        offsets
+                            .iter()
+                            .map(|o| format!("0x{o:X}"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    }
+                ),
+            );
+        } else if i == 0 && !colour_word.is_empty() {
+            let offsets = patch_colour_word(&mut rel, &colour_word)?;
+            lines.insert(
+                0,
+                format!(
+                    "colour word: {} (relocation addends at {})",
+                    colour_word
+                        .iter()
+                        .map(|(s, l)| format!(
+                            "{} name box {} (label {l})",
+                            CHAR_NAMES[*s],
+                            label_name(*l)
+                        ))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    offsets
+                        .iter()
+                        .map(|o| format!("0x{o:X}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            );
         }
         if i == 1 {
             let (base, size) = rel_data_section(&rel)?;
