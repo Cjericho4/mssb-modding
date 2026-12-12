@@ -159,10 +159,9 @@ def add_preview_stores(rel, pairs):
     import clone_character as cc
     if not pairs:
         return
-    module, sections, imports = cc.rel_header(rel)
+    module, sections, _ = cc.rel_header(rel)
     start, size = sections[1]
     assert (module, start, size) == (2, 0xD4, 0x96D94)
-    u32 = lambda off: struct.unpack_from(">I", rel, off)[0]
     put = lambda off, value: struct.pack_into(">I", rel, off, value)
     jump = lambda delta: 0x48000000 | (delta & 0x03FFFFFC)
     extra = bytearray(pairs.get(i, i) for i in range(256))
@@ -171,12 +170,37 @@ def add_preview_stores(rel, pairs):
         put(start + site, jump(entry - site))
         extra.extend(struct.pack(">6I", 0x48000005, 0x7D8802A6, 0x398C0000 | ((size - entry - 4) & 0xFFFF),
                                  read, store, jump(site + 4 - entry - 20)))
+    append_preview_code(rel, extra, PREVIEW_GROWTH)
+
+
+def append_preview_code(rel, extra, growth):
+    import struct
+    import clone_character as cc
+    _, sections, imports = cc.rel_header(rel)
+    start, size = sections[1]
+    u32 = lambda off: struct.unpack_from(">I", rel, off)[0]
+    put = lambda off, value: struct.pack_into(">I", rel, off, value)
+    assert growth == (len(extra) + 31) & ~31
     fields = [0x24, 0x28, 0x48, 0x58]
     fields += [0x4C + i * 8 for i, (off, _) in enumerate(sections) if i > 1 and off]
     fields += [u32(0x28) + i * 8 + 4 for i in range(len(imports))]
     for field in fields:
-        put(field, u32(field) + PREVIEW_GROWTH)
-    rel[start + size:start + size] = extra.ljust(PREVIEW_GROWTH, b"\0")
+        put(field, u32(field) + growth)
+    rel[start + size:start + size] = extra.ljust(growth, b"\0")
+
+
+def add_challenge_switch(rel):
+    import struct
+    import clone_character as cc
+    module, sections, _ = cc.rel_header(rel)
+    start, size = sections[1]
+    assert (module, start, size) == (1, 0xD4, 0x29C5C)
+    site = 0x14018
+    assert struct.unpack_from(">I", rel, start + site)[0] == 0x881F0252
+    struct.pack_into(">I", rel, start + site, 0x48000000 | (size - site))
+    stub = struct.pack(">7I", 0x881F0252, 0x28000035, 0x41810010, 0x3D80800F, 0x398C77E0,
+                       0x7C0C00AE, 0x48000000 | ((site + 4 - size - 24) & 0x03FFFFFC))
+    append_preview_code(rel, stub, 32)
 
 
 def menu_preview_checks(cli, work, disc):
@@ -523,6 +547,7 @@ def check_voice_tree(a, b, disc, plan, label):
         assert old != new and new[0] == 0 and new[1] == new[3] and new[2] % 0x800 == 0, (label, "sound.%d descriptor" % r)
         assert cc.replace_desc(ca, old, new) >= 1, (label, "challenge.rel copy of sound.%d" % r)
         zz.append((new[2], new[2] + new[3]))
+    add_challenge_switch(ca)
     check_challenge_catalog(ca, cb, da, db, plan, label)
     assert bytes(ca) == bytes(cb), label + ": challenge.rel differs outside the sound descriptors and preview rows"
     # ZZZZ.dat: the reference bytes plus the merged banks appended after the reference's data
@@ -1011,7 +1036,8 @@ def anim_case(cli, work, disc, label, opts, anims, expect_error=None, same=False
         # clean animation bank. Only those entries and their DVD path relocations may differ.
         ca = bytearray(cc.load_rel(pa, da, 2))
         cb = cc.load_rel(pb, db, 2)
-        original = cc.load_rel(cc.Disc(disc), od, 2)
+        original = bytearray(cc.load_rel(cc.Disc(disc), od, 2))
+        add_challenge_switch(original)
         data, _ = cc.rel_header(ca)[1][5]
         entries = {0x2398 + 16 * ((bank * 54 + slot) * 19 + track)
                    for slot, _ in rel_rows for bank in range(2) for track in range(2, 19)}

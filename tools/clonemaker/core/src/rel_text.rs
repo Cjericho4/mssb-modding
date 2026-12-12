@@ -42,6 +42,11 @@ pub(crate) const GAME_TEXT: RelText = RelText {
     retail_size: 0x16e3a4,
 };
 
+pub(crate) const CHALLENGE_TEXT: RelText = RelText {
+    module: 1,
+    retail_size: 0x29c5c,
+};
+
 pub(crate) const MENUS_TEXT: RelText = RelText {
     module: 2,
     retail_size: 0x96d94,

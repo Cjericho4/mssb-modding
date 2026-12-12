@@ -196,7 +196,18 @@ pub(super) fn verify(
             }
         }
     }
-    let written = Catalog::read(&disc.load_rel(&dol, 2)?)?;
+    let challenge = disc.load_rel(&dol, 2)?;
+    if choices.iter().any(|row| row.slot != row.body) {
+        crate::charid_switches::verify_challenge(&challenge)?;
+        let mut models: [u8; CHARACTERS] = std::array::from_fn(|i| i as u8);
+        for row in choices {
+            models[row.slot] = row.body as u8;
+        }
+        if dol.read(crate::goomba::MODEL_IDS, CHARACTERS)? != models {
+            return Err(Error::new("Wrong character model map in main.dol.".into()));
+        }
+    }
+    let written = Catalog::read(&challenge)?;
     catalog.verify(&written, choices, clean, &dol)?;
     written.verify_payloads(source_disc, disc)
 }

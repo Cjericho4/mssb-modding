@@ -1066,6 +1066,9 @@ pub fn clone(
         }
         if i == 2 {
             catalog.patch(&mut rel, &choices, &clean, &dol)?;
+            if choices.iter().any(|row| row.slot != row.body) {
+                crate::charid_switches::patch_challenge(&mut rel)?;
+            }
             lines.push("updated both Challenge preview banks and each clone's extra file".into());
             for (row, old, new) in &sound_moves {
                 let n = replace_desc(&mut rel, *old, *new);

@@ -1,4 +1,4 @@
-//! game.rel code that special-cases a character by roster ID. A clone keeps its slot's ID but
+//! game.rel and challenge.rel code that special-cases a character by roster ID. A clone keeps its slot's ID but
 //! wears its source's body, voice and (by default) stat row, so these tests must see the source.
 //!
 //! A direct ID test starts at the instruction that loads the ID. It becomes a branch to a stub appended to the
@@ -8,7 +8,7 @@
 //! reading CR0. IDs above 53 (sentinels) keep the loaded value.
 use crate::binary::{put_u32, u32_at};
 use crate::goomba::MODEL_IDS;
-use crate::rel_text::{GAME_TEXT, branch, relocated_text_words};
+use crate::rel_text::{CHALLENGE_TEXT, GAME_TEXT, branch, relocated_text_words};
 use crate::{Error, Result};
 
 const COUNT: usize = 54;
@@ -85,6 +85,64 @@ fn family_lookup(entry: usize, site: usize, original: u32, id: u32) -> [u32; 10]
     ]
 }
 
+fn model_lookup(entry: usize, site: usize, load: u32, reg: u32, scratch: u32) -> [u32; 7] {
+    [
+        load,
+        0x28000035 | (reg << 16),                         // cmplwi reg, 53
+        0x41810010,                                       // bgt return
+        0x3c000000 | (scratch << 21) | (MODEL_IDS >> 16), // lis scratch, MODEL_IDS@ha
+        0x38000000 | (scratch << 21) | (scratch << 16) | (MODEL_IDS & 0xffff), // addi
+        0x7c0000ae | (reg << 21) | (scratch << 16) | (reg << 11), // lbzx reg, scratch, reg
+        branch(entry + 24, site + 4),
+    ]
+}
+
+const PREVIEW_LOAD: usize = 0x14018;
+const PREVIEW_SWITCH: [u32; 4] = [
+    0x881f0252, // lbz r0,actor.character(r31)
+    0x7c000774, // extsb r0,r0
+    0x2800002f, // cmplwi r0,47
+    0x418106c8, // bgt default
+];
+
+fn preview_error() -> Error {
+    Error::new("Unrecognized Challenge preview character switch.".into())
+}
+
+/// fn_1_135C0 sets up the model from the Challenge banks. Translate only its switch
+/// input. The actor and the Challenge records still identify the selected roster slot.
+pub(super) fn patch_challenge(rel: &mut Vec<u8>) -> Result<()> {
+    let (start, len) = CHALLENGE_TEXT.bounds(rel)?;
+    if len != CHALLENGE_TEXT.retail_size || relocated_text_words(rel)?.contains(&PREVIEW_LOAD) {
+        return Err(preview_error());
+    }
+    for (i, word) in PREVIEW_SWITCH.iter().enumerate() {
+        if u32_at(rel, start + PREVIEW_LOAD + 4 * i)? != *word {
+            return Err(preview_error());
+        }
+    }
+    let stub = model_lookup(len, PREVIEW_LOAD, PREVIEW_SWITCH[0], 0, 12);
+    CHALLENGE_TEXT.append(rel, stub.into_iter().flat_map(u32::to_be_bytes).collect())?;
+    put_u32(rel, start + PREVIEW_LOAD, branch(PREVIEW_LOAD, len))
+}
+
+pub(super) fn verify_challenge(rel: &[u8]) -> Result<()> {
+    let (start, len) = CHALLENGE_TEXT.bounds(rel)?;
+    let stub = CHALLENGE_TEXT.retail_size;
+    if len != stub + 32 || u32_at(rel, start + PREVIEW_LOAD)? != branch(PREVIEW_LOAD, stub) {
+        return Err(preview_error());
+    }
+    for (i, word) in model_lookup(stub, PREVIEW_LOAD, PREVIEW_SWITCH[0], 0, 12)
+        .iter()
+        .enumerate()
+    {
+        if u32_at(rel, start + stub + i * 4)? != *word {
+            return Err(preview_error());
+        }
+    }
+    Ok(())
+}
+
 fn unexpected() -> Error {
     Error::new("Unrecognized GYQE01 character special-case instructions in game.rel.".into())
 }
@@ -147,15 +205,7 @@ pub(crate) fn patch(
     let mut extra = Vec::new();
     for &(site, load, reg, scratch) in &sites {
         let entry = text_len + extra.len();
-        let body = [
-            load,
-            0x28000035 | (reg << 16), // cmplwi reg, 53
-            0x41810010,               // bgt return
-            0x3c000000 | (scratch << 21) | (MODEL_IDS >> 16), // lis scratch, MODEL_IDS@ha
-            0x38000000 | (scratch << 21) | (scratch << 16) | (MODEL_IDS & 0xffff), // addi
-            0x7c0000ae | (reg << 21) | (scratch << 16) | (reg << 11), // lbzx reg, scratch, reg
-            branch(entry + 24, site + 4),
-        ];
+        let body = model_lookup(entry, site, load, reg, scratch);
         for word in body {
             extra.extend_from_slice(&word.to_be_bytes());
         }
@@ -175,6 +225,69 @@ pub(crate) fn patch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn challenge_preview_only_patches_the_known_dispatch_and_checks_the_finished_stub() {
+        let len = CHALLENGE_TEXT.retail_size;
+        let start = 0xd4;
+        let imports = start + len + 0x40;
+        let mut clean = vec![0; imports + 56];
+        for (field, value) in [
+            (0, 1),
+            (0xc, 17),
+            (0x10, 0x4c),
+            (0x1c, 3),
+            (0x24, imports + 16),
+            (0x28, imports),
+            (0x2c, 16),
+            (0x48, imports + 16),
+            (0x54, start + 1),
+            (0x58, len),
+            (0x5c, start + len),
+            (0x60, 0x40),
+            (imports + 4, imports + 16),
+            (imports + 8, 1),
+            (imports + 12, imports + 48),
+            (imports + 16, 0xca01),
+            (imports + 24, 0xcb00),
+            (imports + 48, 0xcb00),
+        ] {
+            put_u32(&mut clean, field, value as u32).unwrap();
+        }
+        for (i, &word) in PREVIEW_SWITCH.iter().enumerate() {
+            put_u32(&mut clean, start + PREVIEW_LOAD + 4 * i, word).unwrap();
+        }
+        let mut rel = clean.clone();
+        patch_challenge(&mut rel).unwrap();
+        verify_challenge(&rel).unwrap();
+        assert_eq!(rel.len(), clean.len() + 32);
+        assert_eq!(
+            u32_at(&rel, start + PREVIEW_LOAD).unwrap(),
+            branch(PREVIEW_LOAD, len)
+        );
+        assert_eq!(
+            u32_at(&rel, start + len + 24).unwrap(),
+            branch(len + 24, PREVIEW_LOAD + 4)
+        );
+        rel[start + len + 20] ^= 1;
+        assert!(verify_challenge(&rel).is_err());
+        for index in 0..PREVIEW_SWITCH.len() {
+            let mut bad = clean.clone();
+            bad[start + PREVIEW_LOAD + 4 * index] ^= 1;
+            let before = bad.clone();
+            assert!(patch_challenge(&mut bad).is_err());
+            assert_eq!(before, bad);
+        }
+        put_u32(&mut clean, imports + 24, 0xffff_c900).unwrap();
+        put_u32(
+            &mut clean,
+            imports + 32,
+            ((PREVIEW_LOAD - 0xffff) as u32) << 16 | 0x0100,
+        )
+        .unwrap();
+        put_u32(&mut clean, imports + 40, 0xcb00).unwrap();
+        assert!(patch_challenge(&mut clean).is_err());
+    }
 
     const RETAIL_TEXT_SIZE: usize = 0x16e3a4;
 
