@@ -56,6 +56,14 @@ and `.data+0x2FE7C`. The setup at `0x800126EC` uses words 5, 6, 9 and 11
 for one part and 7, 8, 10 and 12 for the other. A valid first word does
 not establish that the second part exists. The finished disc check reads
 both archives from ZZZZ.dat and verifies all eight offsets.
+Retail preview A for Blue Shy Guy (44) has two null effect offsets.
+The loader accepts these at words 11 and 12. Identify the archive by its
+clean descriptor. A clone can use it in another slot. Check the packed
+bytes and the six required offsets even when both effects are absent.
+The setup routine at `0x80026010` skips a null header. The active update
+at `0x80025F00` reads the sequence table. A file check cannot establish
+the state of that table. Test a new captain preview first, then switch
+from a smaller preview to Blue Shy Guy in the game.
 
 The model viewer also has a separate tracking path. LittleCoaks work at
 `6125ae7db` matches the first step at `0x80038F08`. The viewer passes zero

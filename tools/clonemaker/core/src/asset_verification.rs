@@ -98,11 +98,25 @@ pub(super) fn compare_packed(
     Ok(())
 }
 
-fn verify_preview_parts(archive: &[u8], indices: &[u8], label: &str) -> Result<()> {
+fn verify_preview_parts(
+    archive: &[u8],
+    indices: &[u8],
+    no_effects: bool,
+    label: &str,
+) -> Result<()> {
     use crate::binary::u32_at;
     // Both viewer paths test only word 5 before binding both four-part records.
     for &index in indices {
         let offset = u32_at(archive, usize::from(index) * 4)? as usize;
+        // actRelated accepts null effect headers. Both are absent in retail preview A[44].
+        if no_effects && matches!(index, 11 | 12) {
+            if offset != 0 {
+                return Err(Error::new(format!(
+                    "{label}: expected null effect at word {index}"
+                )));
+            }
+            continue;
+        }
         if offset < 15 * 4 || offset > archive.len().saturating_sub(4) {
             return Err(Error::new(format!(
                 "{label}: invalid archive word {index} at {offset:#x}"
@@ -112,21 +126,27 @@ fn verify_preview_parts(archive: &[u8], indices: &[u8], label: &str) -> Result<(
     Ok(())
 }
 
-fn verify_menu_archives(
-    source: &Disc,
-    finished: &Disc,
-    rel: &[u8],
-    choices: &[Choice],
-) -> Result<()> {
-    use crate::menu::{MENU_MODELS, MENU_MODELS_C};
+fn menu_data(rel: &[u8]) -> Result<&[u8]> {
     let header = crate::binary::rel_header(rel)?;
     let &(start, size) = header
         .sections
         .get(5)
         .ok_or_else(|| Error::new("menus.rel: missing data section".into()))?;
-    let data = rel
-        .get(start as usize..start as usize + size as usize)
-        .ok_or_else(|| Error::new("menus.rel: truncated data section".into()))?;
+    rel.get(start as usize..start as usize + size as usize)
+        .ok_or_else(|| Error::new("menus.rel: truncated data section".into()))
+}
+
+fn verify_menu_archives(
+    source: &Disc,
+    finished: &Disc,
+    clean: &Dol,
+    rel: &[u8],
+    choices: &[Choice],
+) -> Result<()> {
+    use crate::menu::{MENU_MODELS, MENU_MODELS_C};
+    let clean_menu = source.load_rel(clean, 0)?;
+    let no_effects = Descriptor::parse(menu_data(&clean_menu)?, MENU_MODELS + 44 * 16)?;
+    let data = menu_data(rel)?;
     let mut checked = HashSet::new();
     for (name, table, parts) in [("A", MENU_MODELS, 0x278c), ("C", MENU_MODELS_C, 0x2fe7c)] {
         let indices = data
@@ -136,13 +156,18 @@ fn verify_menu_archives(
         for choice in choices {
             let slot = choice.slot;
             let descriptor = Descriptor::parse(data, table + slot * 16)?;
-            if !checked.insert(descriptor.0) {
+            if !checked.insert((table, descriptor.0)) {
                 continue;
             }
             let label = format!("slot {slot}, menu preview {name}");
             compare_packed(source, finished, descriptor, (0, 0), &label)?;
             let archive = finished.load("ZZZZ.dat", descriptor, 0)?;
-            verify_preview_parts(&archive, indices, &label)?;
+            verify_preview_parts(
+                &archive,
+                indices,
+                table == MENU_MODELS && descriptor == no_effects,
+                &label,
+            )?;
         }
     }
     Ok(())
@@ -341,7 +366,7 @@ pub(super) fn verify(
             )));
         }
         if *index == 0 {
-            verify_menu_archives(source_disc, disc, bytes, choices)?;
+            verify_menu_archives(source_disc, disc, clean, bytes, choices)?;
         }
     }
     Ok(())
@@ -415,6 +440,23 @@ mod tests {
     }
 
     #[test]
+    fn effectless_preview_still_requires_both_layouts_geometry_and_tracks() {
+        let indices = [5, 6, 9, 11, 7, 8, 10, 12];
+        let mut archive = [0u8; 128];
+        for index in 5..=10 {
+            archive[index * 4..index * 4 + 4].copy_from_slice(&64u32.to_be_bytes());
+        }
+        verify_preview_parts(&archive, &indices, true, "A").unwrap();
+        assert!(verify_preview_parts(&archive, &indices, false, "C").is_err());
+        for index in 5..=12 {
+            let mut broken = archive;
+            let invalid = if index < 11 { 0u32 } else { 64 };
+            broken[index * 4..index * 4 + 4].copy_from_slice(&invalid.to_be_bytes());
+            assert!(verify_preview_parts(&broken, &indices, true, "A").is_err());
+        }
+    }
+
+    #[test]
     fn a_valid_first_part_does_not_excuse_a_missing_second_part() {
         let indices = [5, 6, 9, 11, 7, 8, 10, 12];
         let mut archive = [0u8; 128];
@@ -422,10 +464,10 @@ mod tests {
             let start = usize::from(index) * 4;
             archive[start..start + 4].copy_from_slice(&64u32.to_be_bytes());
         }
-        verify_preview_parts(&archive, &indices, "test").unwrap();
+        verify_preview_parts(&archive, &indices, false, "test").unwrap();
         for missing in [0u32, 20, 127, u32::MAX] {
             archive[48..52].copy_from_slice(&missing.to_be_bytes());
-            let error = verify_preview_parts(&archive, &indices, "test").unwrap_err();
+            let error = verify_preview_parts(&archive, &indices, false, "test").unwrap_err();
             assert!(error.message.contains("word 12"), "{error}");
         }
     }

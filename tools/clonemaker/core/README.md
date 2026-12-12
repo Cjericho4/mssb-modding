@@ -478,6 +478,10 @@ support and a clean extraction in `orig/GYQE01`.
 When menus.rel changes, check the two preview archives for each selected slot.
 Compare the packed bytes in the finished game with the clean archive. Check
 the layout, geometry, track and effect offsets for both parts.
+Retail preview A for Blue Shy Guy (44) has two null effect offsets.
+The loader accepts these at words 11 and 12. Identify the archive by its
+clean descriptor. A clone can use it in another slot. Check the packed
+bytes and the six required offsets even when both effects are absent.
 
 Read every edited REL back from the finished game through its DOL descriptor.
 Compare the unpacked size and digest with the prepared module. This check
