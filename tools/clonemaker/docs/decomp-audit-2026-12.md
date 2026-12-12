@@ -50,6 +50,15 @@ Only event IDs 0 through 28 are valid. For disc loads use `0x800F71D8`.
 For ARAM use master entry `486 + event`. Compare the packed bytes at the
 new blob offset. The loader test stops before asynchronous transfers.
 
+The model viewer also has a separate tracking path. LittleCoaks work at
+`6125ae7db` matches the first step at `0x80038F08`. The viewer passes zero
+as the part offset. The record at `0x800F79B8` selects part 25 as the
+source and part 36 as the destination. The actor maps each part to a bone
+through its table at `+0x162`. Keep those part IDs when the body changes.
+Use `hand_tracker.py` to check both disc models and the master model in each
+slot. The test reconstructs the bone table from the actor tree. It checks
+the matrix addresses at the SDK calls. It does not draw or simulate motion.
+
 The [Challenge roster recovery](https://github.com/nlopez99/mssb-decomp/commit/cc2d23975d8805a2048d5d85524f584b231029a8)
 and the follow-up LittleCoaks work at `afdc57787` identify a separate captain table.
 The finished disc check preserves its order and all 48 preset records. The

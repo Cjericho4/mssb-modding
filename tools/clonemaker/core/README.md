@@ -405,6 +405,8 @@ the extracted directory.
 ```sh
 python3 tools/clonemaker/emu/field_effects.py "$OUT" 29:2 34:2 30:33
 python3 tools/clonemaker/emu/challenge_preview.py "$OUT" 29:2 34:2 30:33
+python3 tools/clonemaker/emu/hand_files.py "$OUT" 29:2 34:2 30:33
+python3 tools/clonemaker/emu/hand_tracker.py "$OUT" 29:2 34:2 30:33
 python3 tools/clonemaker/emu/menu_identity.py orig/GYQE01 "$OUT" 29:2 34:2 30:33
 python3 tools/clonemaker/emu/family_lookups.py "$OUT"
 python3 tools/clonemaker/emu/practice_voices.py "$OUT"
