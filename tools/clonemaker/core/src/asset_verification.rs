@@ -207,6 +207,7 @@ pub(super) fn verify(
             return Err(Error::new("Wrong character model map in main.dol.".into()));
         }
     }
+    crate::challenge_catalog::verify_rosters(source_disc, disc, clean, &dol)?;
     let written = Catalog::read(&challenge)?;
     catalog.verify(&written, choices, clean, &dol)?;
     written.verify_payloads(source_disc, disc)

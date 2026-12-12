@@ -449,6 +449,16 @@ case bodies.
 ### Challenge previews
 
 Check the two banks of 19 descriptors and the extra file for each player.
+Verify each 16-bit selector at the data offset `0xA978` before and after the
+build. A wrong selector can point to another player's valid extra file.
+
+Preserve the captain order at `0x80108EC4` and all 48 Challenge presets at
+`ZZZZ.dat + 0x06CFCB80`. Each captain group has four 18-byte presets.
+The first nine bytes hold player IDs. A value of `0xFF` means empty. Compare
+the full 864 bytes with the input. Do not infer the captain from the first
+batter. For example, Bowser Jr.'s group starts with Dry Bones in preset 0.
+These presets are separate from the Rio batting order and field positions.
+
 At `challenge.rel` text offset `0x14018`, use the body for the setup switch.
 Leave the actor ID at `+0x252` unchanged. Check the switch branch and the
 appended instructions again when reading the finished ISO.

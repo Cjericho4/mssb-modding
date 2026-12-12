@@ -26,6 +26,12 @@ The LittleCoaks build does not split Challenge. For C3, use
 [nlopez99/mssb-decomp revision 50bf44570](https://github.com/nlopez99/mssb-decomp/commit/50bf4457063409fe3d245d59a8fd3a8bd36a392d)
 as a guide. The test relocates the retail module and uses its jump table.
 
+The [Challenge roster recovery](https://github.com/nlopez99/mssb-decomp/commit/cc2d23975d8805a2048d5d85524f584b231029a8)
+and the follow-up LittleCoaks work at `afdc57787` identify a separate captain table.
+The finished disc check preserves its order and all 48 preset records. The
+player's saved Challenge lineup has nine six-byte records at `0x80365D08`.
+Its fields include batting order and fielding position. The presets do not.
+
 Keep mission and opponent selection rules (B12), save data and unlocks tied
 to the original player. This pass does not change those rules. See the
 [core checks and limits](../core/README.md#how-to-check-a-build).

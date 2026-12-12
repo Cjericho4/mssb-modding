@@ -1,6 +1,6 @@
 //! Challenge's actor-preview loader indexes two banks by (character × 19 + track).
 //! GYQE01 challenge.rel .data+0x2398, as identified in mssb-dtk's rep_0610_assets.inc.
-use crate::binary::{Descriptor, Dol, put_u32, rel_header, rel_self_relocs};
+use crate::binary::{Descriptor, Dol, put_u32, rel_header, rel_self_relocs, u16_at};
 use crate::constants::ADDR_SUBFILES;
 use crate::{Error, Result};
 
@@ -11,6 +11,13 @@ const ROWS: usize = 2 * BANK_SIZE;
 const TABLE: usize = 0x2398;
 const FIXED: usize = 32; // actor archive, secondary file, auxiliary file and files 3..31
 const EXTRA: usize = TABLE + (ROWS + FIXED) * 16;
+const EXTRA_SELECTOR: usize = 0xa978;
+const CAPTAIN_ORDER: u32 = 0x80108ec4;
+const GROUPS: usize = 12;
+const PRESETS: u64 = crate::stats::OFFSET + 0x4380;
+const PRESETS_PER_GROUP: usize = 4;
+const PRESET_BYTES: usize = 18;
+const ROSTER_BYTES: usize = GROUPS * PRESETS_PER_GROUP * PRESET_BYTES;
 const DATA: u8 = 5;
 const RODATA: u8 = 4;
 
@@ -36,6 +43,51 @@ pub(super) struct Choice {
     pub anims: usize,
 }
 
+// A correct extra-file descriptor still selects the wrong file if this index moves.
+fn verify_extra_selectors(data: &[u8]) -> Result<()> {
+    for slot in 0..CHARACTERS {
+        if usize::from(u16_at(data, EXTRA_SELECTOR + slot * 2)?) != slot {
+            return Err(Error::new(format!(
+                "Challenge slot {slot}: wrong extra file selector"
+            )));
+        }
+    }
+    Ok(())
+}
+
+// The first player can differ from the captain. Preserve both the group order
+// and every preset byte, including empty slots and the nine trailing bytes.
+pub(super) fn verify_rosters(
+    source: &crate::disc::Disc,
+    finished: &crate::disc::Disc,
+    clean: &Dol,
+    patched: &Dol,
+) -> Result<()> {
+    if clean.read(CAPTAIN_ORDER, GROUPS)? != patched.read(CAPTAIN_ORDER, GROUPS)? {
+        return Err(Error::new("Challenge captain order changed".into()));
+    }
+    verify_presets(
+        &source.read("ZZZZ.dat", PRESETS, ROSTER_BYTES)?,
+        &finished.read("ZZZZ.dat", PRESETS, ROSTER_BYTES)?,
+    )
+}
+
+fn verify_presets(expected: &[u8], actual: &[u8]) -> Result<()> {
+    if expected.len() != ROSTER_BYTES || actual.len() != ROSTER_BYTES {
+        return Err(Error::new("Truncated Challenge roster table".into()));
+    }
+    if let Some(i) = expected.iter().zip(actual).position(|(a, b)| a != b) {
+        let preset = i / PRESET_BYTES;
+        return Err(Error::new(format!(
+            "Challenge roster changed in group {}, preset {}, byte {}",
+            preset / PRESETS_PER_GROUP,
+            preset % PRESETS_PER_GROUP,
+            i % PRESET_BYTES
+        )));
+    }
+    Ok(())
+}
+
 impl Catalog {
     pub fn read(rel: &[u8]) -> Result<Self> {
         let hdr = rel_header(rel)?;
@@ -53,6 +105,7 @@ impl Catalog {
         if hdr.module != 1 || data.len() < EXTRA + 16 * CHARACTERS {
             return Err(err());
         }
+        verify_extra_selectors(data)?;
         let mut reloc_entries = vec![None; ROWS];
         let mut files = (0..ROWS)
             .map(|i| {
@@ -228,6 +281,36 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     #[test]
+    fn checks_every_preset_byte_even_in_empty_rows() {
+        let original = [0xff; ROSTER_BYTES];
+        verify_presets(&original, &original).unwrap();
+        let short = &original[..ROSTER_BYTES - 1];
+        assert!(verify_presets(&original, short).is_err());
+        assert!(verify_presets(short, &original).is_err());
+        let mut changed = original;
+        changed[ROSTER_BYTES - 1] = 0;
+        let err = verify_presets(&original, &changed).unwrap_err();
+        assert!(err.message.contains("group 11, preset 3, byte 17"));
+    }
+
+    #[test]
+    fn rejects_missing_or_redirected_extra_file_selectors() {
+        let mut data = vec![0; EXTRA_SELECTOR];
+        for id in 0..CHARACTERS {
+            data.extend_from_slice(&(id as u16).to_be_bytes());
+        }
+        verify_extra_selectors(&data).unwrap();
+        assert!(verify_extra_selectors(&data[..data.len() - 1]).is_err());
+        for slot in [0, 29, 53] {
+            let low = EXTRA_SELECTOR + 2 * slot + 1;
+            data[low] ^= 1;
+            let err = verify_extra_selectors(&data).unwrap_err();
+            assert!(err.message.contains(&format!("slot {slot}:")));
+            data[low] ^= 1;
+        }
+    }
+
+    #[test]
     fn preserves_the_full_size_bank_when_retail_uses_other_animations() {
         // A tiny DOL section and synthetic assets keep this check independent of game data.
         let mut bytes = vec![0; 0x100 + 4 * TRACKS * 16];
@@ -308,6 +391,52 @@ mod tests {
         file.seek(SeekFrom::Start(len_pos))?;
         file.write_all(&(packed.len() as u32).to_be_bytes())?;
         Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires the owner's extracted GYQE01 at MSSB_RETAIL_DISC"]
+    fn finished_iso_rejects_an_altered_challenge_preset() {
+        let tmp = tempfile::tempdir().unwrap();
+        let iso = tmp.path().join("preset.iso");
+        let opts = CloneArgs {
+            disc: PathBuf::from(std::env::var_os("MSSB_RETAIL_DISC").unwrap()),
+            out: tmp.path().join("disc"),
+            iso: Some(iso.clone()),
+            source: "DK".into(),
+            slots: vec!["49".into()],
+            ..Default::default()
+        };
+        let mut progress = |_, label: &str| {
+            if label == "Checking finished clone assets" {
+                let disc = Disc::iso(&iso)?;
+                let mut dol = Dol::new(disc.system("main.dol")?)?;
+                let original = Disc::folder(&opts.disc)?;
+                let clean = Dol::new(original.system("main.dol")?)?;
+                verify_rosters(&original, &disc, &clean, &dol)?;
+                dol.write(CAPTAIN_ORDER, &[0xff])?;
+                assert!(
+                    verify_rosters(&original, &disc, &clean, &dol)
+                        .unwrap_err()
+                        .message
+                        .contains("captain order")
+                );
+                let files = fst_paths(&disc.system("fst.bin")?)?;
+                let archive = files
+                    .iter()
+                    .find(|(_, path)| path == "ZZZZ.dat")
+                    .unwrap()
+                    .0
+                    .offset;
+                let entry = PRESETS + (11 * PRESETS_PER_GROUP * PRESET_BYTES) as u64;
+                assert_eq!(disc.read("ZZZZ.dat", entry, 1)?, [48]);
+                let mut file = OpenOptions::new().write(true).open(&iso)?;
+                file.seek(SeekFrom::Start(u64::from(archive) + entry))?;
+                file.write_all(&[19])?;
+            }
+            Ok(())
+        };
+        let err = clone(&opts, &mut |_| {}, Some(&mut progress)).unwrap_err();
+        assert!(err.message.contains("group 11, preset 0, byte 0"), "{err}");
     }
 
     #[test]
