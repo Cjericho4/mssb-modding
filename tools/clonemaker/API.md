@@ -14,21 +14,30 @@ Intended divergence (#19, mssb-modding): the roster screen's coloured name box (
 `fn_2_74F40` labels 1..6 = red, blue, yellow, green, purple, black). With `ui_source: true` and
 `keep_colour_word: false` each colour-variant donor gets the label of the colour preset nearest its
 clone's hue (red/orange red, yellow, green, cyan/blue blue, purple/pink purple; the donor's own
-without a hue), and only entries that change are written (none changed: menus.rel untouched). The
+without a hue), and only the changed name-box entries are written. The
 reference instead points every donor at the plain box; that is still `--colour-word none` on the
 CLI (not reachable from the window). `difftest.py` checks menus.rel's decompressed bytes against
-the reference with exactly those jump-table addends replaced, and rewrites the reference's
+the reference with the new jump-table addends and preview changes. It adjusts the reference's
 `menus.rel: colour word:` log line and `--colour-word` help the same way.
 
-Intended divergence (#19, select-screen models): with `ui_source: true` the core also points each
-donor's `menu_char_a` row (menus.rel `.data+0x241C`, 54 x 16-byte disc descriptors, read by
-`fn_2_18148` for the big 3D character of the captain/teammate screens) at the source's row, so
-hovering or picking a clone shows the source's model (in its own colours: no recolour path). The
-reference leaves the table alone. `difftest.py` checks exactly those rows in the decompressed
-menus.rel, adds the `3D select models` part to the reference's menus.rel log line and masks only
-that line's packed size.
-The same slots' rows of the second model table (`menu_char_c`, menus.rel `.data+0x2FA60`, read by
-`fn_2_8E6A4`) are redirected too, and checked and logged (`second menu models`) the same way.
+The core also uses the source character's 3D models when `ui_source` is true (#19).
+Both preview tables in `menus.rel` use 54 descriptors of 16 bytes each.
+The captain and teammate screens use `menu_char_a` at `.data+0x241C`.
+The second preview loader uses `menu_char_c` at `.data+0x2FA60`.
+Preview models keep their original colours.
+
+Each redirected preview uses the source ID for hand bones and model setup.
+The selection and the roster keep the slot ID. The second table uses Blue Pianta's
+archive for Red Pianta and retains Red Pianta's ID. Both previews keep the slot model
+if the replacement exceeds the preview buffer or Petey replaces Luigi.
+
+The Python reference leaves these preview tables and instructions unchanged.
+Run `python3 tools/clonemaker/difftest.py --menu-previews --multi` with an extracted
+GYQE01 game in `orig/GYQE01`. The tests compare the menu bytes and logs.
+The offsets in the log refer to the final decompressed module.
+To check actor IDs and hand attachments with Unicorn, run
+`python3 tools/clonemaker/emu/menu_identity.py RETAIL_DIR PATCHED_DIR 2:38 29:38`
+for a build that shows Petey in the DK and Blue Toad slots. List only changed previews.
 
 Types: `colour` is a preset name (`red orange yellow green cyan blue purple pink`) or `"#rrggbb"`
 (custom). Paths are strings. Errors are `{ "error": "<friendly message>" }` (see `friendly_error`).
