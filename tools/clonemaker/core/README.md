@@ -128,8 +128,7 @@ The second per-character model table (`menu_char_c`, `lbl_2_data_2FA60`, menus.r
 54 descriptors of larger files) gets the same redirect for the same slots
 (`menu::patch_menu_models_c`). `fn_2_8E6A4` loads row `lbl_2_data_2FDC0[unique index]`, one of the
 32 base charIDs, for the character picked on a 32-character grid (`fn_2_5A224`; the screen was not
-identified), and `fn_2_8D9DC` / `fn_2_8D270` then set the model up from the main.dol tables of that
-charID, which are the source's after cloning. Notes:
+identified). The setup routines use the preview actor ID for the model hooks and hand bones.
 
 * Only a clone in a base slot (Luigi, Boo, ...) is affected; rows of colour-variant charIDs are
   written too but never read.
@@ -143,6 +142,14 @@ charID, which are the source's after cloning. Notes:
   captain screen's problem was not tested.
 * The model keeps the source's own colours, and the text on that screen still comes from the
   unique index. Not tested in Dolphin.
+
+The preview actor ID at `+0x252` follows the model rows that actually changed.
+The patch covers the captain and teammate store at `0x181CC` and the second
+screen's mode 2 stores at `0x8DAD0` and `0x8E82C`. These offsets start at
+menus.rel `.text`. The three stores use a 256-byte map. It leaves every byte
+outside the roster unchanged. A retained preview such as Luigi for Petey keeps
+its original ID. Donor menus skip this patch. The menu text grows by 352 bytes
+including alignment. Read section offsets from the output REL header.
 
 `menu_char_b` (`.data+0x12EC0`) is left alone, and nothing live reads it:
 
@@ -450,23 +457,33 @@ under the same purchase rule in any slot, and a non-captain's clone in a captain
 the overwrite for clones, would hand every captain clone its star without buying it. With
 `--no-stats` the star byte is the slot's own, so these twelve sites are left retail.
 
-**Limit: actors that wear the slot's own body.** The table says "slot S wears source C", which
-is true in a match. Menus and Challenge also build actors with `_252` = S and call three of the
-patched main.dol functions (module-0 relocations of the retail RELs): `fn_8001FC4C` (menus
-`fn_2_16F78`, `fn_2_8D270`; challenge `fn_1_135C0`), `fn_8004BD6C` (menus `fn_2_8D270`) and the
-Boo fade through `fn_80052634` (menus, challenge). Where such an actor shows the source's model
-(the select screens under the default `--ui source`) the redirect is right. Where it shows the
-slot's own model (`--ui donor`, a select model kept because the source's would not fit, and the
-`menus .data+0x2FA60` scene, which Clone Maker does not redirect) the test now sees C for S's
-body: a Shy Guy, Paratroopa, Paragoomba or Birdo slot loses its extra mirror pairs there, a
-Monty, Petey or Goomba slot gets C's bone and sub-item choice in the `0x2FA60` scene, and a Boo
-slot uses fade row 1. Before this change the same screens were wrong the other way round
-whenever they showed the source's model. Neither case was looked at in Dolphin.
+### Family lookups with Donor menus
 
-**Limits.** `--anims` does not change the table: B3 follows the body's character, not the
-animation set's. Not redirected: A-section menu and Challenge copies of the setup switch (C1–C3,
-in menus.rel and challenge.rel), the ground-step effect lists (B10), the stat-card icon (B11),
-the two minor Challenge tests (B12) and the DK/Bowser runner stage (B7).
+The game uses the third byte of each six-byte character record for both
+menu identity and several in-game decisions. Source menus already update
+that byte. Donor menus keep it for the original player. With Donor menus
+and copied gameplay tables, divert these nine lookups to the body's row.
+
+| game.rel text offsets | Purpose |
+|---|---|
+| `0x70358`, `0x7212C` | Hit-by-pitch bounds in the standalone check and the live pitch loop |
+| `0x27568` | Magikoopa catch effect |
+| `0x6326C`, `0x633A8` | Slide class and Koopa runner animation |
+| `0x65648` | Waluigi pitcher animation |
+| `0x240C0`, `0x2455C`, `0x23098` | Sound cue frames for the home run, replay and championship scenes |
+
+The sound call still receives the roster ID. The slide still uses the
+slot's timing offset in r6. This preserves animation overrides. Donor
+menus with `--no-gameplay` retain the original family lookups.
+
+### Limits
+
+The DOL hooks use the match body map. A retained preview or a Challenge
+actor can still use the original model. In that case a shared DOL hook can
+choose the clone's mirrors, sub-items or fade behavior. The menu actor map
+only controls the three stores listed above. Challenge mode and the two
+other modes of the second menu loader keep their original actor stores.
+The `--anims` option does not change character-specific body tests.
 
 ### Practice voice banks
 

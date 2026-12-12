@@ -91,7 +91,13 @@ CAPTAIN_FIRST, CAPTAIN_STEP, CAPTAIN_LOAD = 0x6F2F4, 0x28, 0xAAE30024
 CAPTAIN_IDS = [0, 1, 2, 3, 4, 5, 6, 17, 10, 11, 9, 19]
 
 
-def patch_rel(rel, pairs, captain_star):
+RUNNER_ADD = 0x7C653214
+FAMILY_SITES = [(0x70358, 0x1C640006, 4), (0x7212C, 0x1C640006, 4), (0x27568, 0x1C000006, 0),
+                (0x6326C, RUNNER_ADD, 3), (0x633A8, 0x1C000006, 0), (0x65648, 0x1C000006, 0),
+                (0x240C0, 0x1C030006, 3), (0x2455C, 0x1C030006, 3), (0x23098, 0x1C030006, 3)]
+
+
+def patch_rel(rel, pairs, captain_star, donor_ui_gameplay=False):
     """rel: bytearray of the decompressed game.rel, edited in place.  Returns True if it changed."""
     if all(s == c for s, c in pairs):
         return False
@@ -126,6 +132,10 @@ def patch_rel(rel, pairs, captain_star):
         for k, cid in enumerate(CAPTAIN_IDS):
             if u32(text_start + CAPTAIN_FIRST + k * CAPTAIN_STEP + 4) != 0x2C170000 | cid:
                 raise bad
+    families = FAMILY_SITES if donor_ui_gameplay else []
+    for site, op, _ in families:
+        if u32(text_start + site) != op or site in relocated:
+            raise bad
     extra = bytearray()
     for site, load, reg, scratch in sites:
         entry = text_len + len(extra)
@@ -133,6 +143,13 @@ def patch_rel(rel, pairs, captain_star):
                              0x3C000000 | scratch << 21 | MODEL_IDS >> 16,
                              0x38000000 | scratch << 21 | scratch << 16 | MODEL_IDS & 0xFFFF,
                              0x7C0000AE | reg << 21 | scratch << 16 | reg << 11, _b(entry + 24, site + 4))
+        struct.pack_into(">I", rel, text_start + site, _b(site, entry))
+    for site, op, reg in families:
+        entry = text_len + len(extra)
+        row = 0x7C656214 if op == RUNNER_ADD else (0x7D836378 if reg == 4 else 0x7D806378)
+        extra += struct.pack(">10I", 0x28000035 | reg << 16, 0x4181001C, 0x3D80800F, 0x398C77E0,
+                             0x7D8C00AE | reg << 11, 0x1D8C0006, row, _b(entry + 28, site + 4),
+                             op, _b(entry + 36, site + 4))
         struct.pack_into(">I", rel, text_start + site, _b(site, entry))
     extra += b"\0" * (-len(extra) % 32)
     growth, end = len(extra), text_start + text_len

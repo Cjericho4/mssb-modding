@@ -2424,7 +2424,8 @@ def clone(args, log=print, progress=None):
             return "copied voice/hitbox/timing tables"
         rel_edits[1].append(("gameplay tables", gameplay_tables))
     def special_cases(rel):
-        changed = charid_switches.patch_rel(rel, [(S, C) for S, _ in report], not args.no_stats)
+        changed = charid_switches.patch_rel(rel, [(S, C) for S, _ in report], not args.no_stats,
+                                            not ui_source and not args.no_gameplay)
         return "character special cases follow the cloned bodies" if changed else "no character special cases to redirect"
     if any(S != C for S, _ in report):
         rel_edits[1].append(("special cases", special_cases))

@@ -1,7 +1,7 @@
 //! game.rel code that special-cases a character by roster ID. A clone keeps its slot's ID but
 //! wears its source's body, voice and (by default) stat row, so these tests must see the source.
 //!
-//! Each site is the instruction that loads the ID. It becomes a branch to a stub appended to the
+//! A direct ID test starts at the instruction that loads the ID. It becomes a branch to a stub appended to the
 //! executable section, which repeats the load and looks the ID up in the slot-to-source table
 //! that `goomba.rs` writes into main.dol (`MODEL_IDS`, a fixed address, so no relocation is
 //! needed). The stubs use no LR, so leaf functions are fine; every site compares again before
@@ -48,6 +48,43 @@ const CAPTAIN_STEP: usize = 0x28;
 const CAPTAIN_LOAD: u32 = 0xaae30024;
 const CAPTAIN_IDS: [u32; 12] = [0, 1, 2, 3, 4, 5, 6, 17, 10, 11, 9, 19];
 
+// These lookups use characterStaticIndexes[id].requirementRow. The original
+// ID stays live for sound playback. The runner also needs the slot's six-byte
+// timing offset in r6 after the family test.
+const RUNNER_ADD: u32 = 0x7c653214;
+const FAMILY_SITES: &[(usize, u32, u32)] = &[
+    (0x70358, 0x1c640006, 4), // Hit-by-pitch bounds
+    (0x7212c, 0x1c640006, 4), // Same test inside pitchInAirFunction
+    (0x27568, 0x1c000006, 0), // Magikoopa catch effect
+    (0x6326c, RUNNER_ADD, 3), // Sliding classes
+    (0x633a8, 0x1c000006, 0), // Koopa runner
+    (0x65648, 0x1c000006, 0), // Waluigi pitcher
+    (0x240c0, 0x1c030006, 3), // Home run sound frame
+    (0x2455c, 0x1c030006, 3), // Replay sound frame
+    (0x23098, 0x1c030006, 3), // Championship sound frame
+];
+
+fn family_lookup(entry: usize, site: usize, original: u32, id: u32) -> [u32; 10] {
+    // r12 is dead at all nine sites. Each path sets CR0 again before use.
+    let row = if original == RUNNER_ADD {
+        0x7c656214 // add r3,r5,r12
+    } else {
+        0x7d806378 | ((original & 0x03e00000) >> 5) // mr destination,r12
+    };
+    [
+        0x28000035 | (id << 16), // cmplwi id,53
+        0x4181001c,              // bgt original
+        0x3d800000 | (MODEL_IDS >> 16),
+        0x398c0000 | (MODEL_IDS & 0xffff),
+        0x7d8c00ae | (id << 11), // lbzx r12,r12,id
+        0x1d8c0006,              // mulli r12,r12,6
+        row,
+        branch(entry + 28, site + 4),
+        original,
+        branch(entry + 36, site + 4),
+    ]
+}
+
 fn unexpected() -> Error {
     Error::new("Unrecognized GYQE01 character special-case instructions in game.rel.".into())
 }
@@ -68,6 +105,7 @@ pub(crate) fn patch(
     slots: &[usize],
     sources: &[usize],
     captain_star: bool,
+    donor_ui_gameplay: bool,
 ) -> Result<bool> {
     if slots
         .iter()
@@ -100,6 +138,12 @@ pub(crate) fn patch(
         }
     }
 
+    let family_sites = if donor_ui_gameplay { FAMILY_SITES } else { &[] };
+    for &(site, word, _) in family_sites {
+        if u32_at(rel, text_start + site)? != word || relocated.contains(&site) {
+            return Err(unexpected());
+        }
+    }
     let mut extra = Vec::new();
     for &(site, load, reg, scratch) in &sites {
         let entry = text_len + extra.len();
@@ -114,6 +158,13 @@ pub(crate) fn patch(
         ];
         for word in body {
             extra.extend_from_slice(&word.to_be_bytes());
+        }
+        put_u32(rel, text_start + site, branch(site, entry))?;
+    }
+    for &(site, word, id) in family_sites {
+        let entry = text_len + extra.len();
+        for op in family_lookup(entry, site, word, id) {
+            extra.extend_from_slice(&op.to_be_bytes());
         }
         put_u32(rel, text_start + site, branch(site, entry))?;
     }
@@ -165,6 +216,9 @@ mod tests {
             .unwrap();
         }
         put_u32(&mut rel, imports + 88, 203 << 8).unwrap();
+        for &(site, word, _) in FAMILY_SITES {
+            put_u32(&mut rel, 0xd4 + site, word).unwrap();
+        }
         for (site, word, _, _) in sites(true) {
             put_u32(&mut rel, 0xd4 + site, word).unwrap();
         }
@@ -182,8 +236,8 @@ mod tests {
     #[test]
     fn own_slots_and_no_clones_keep_the_retail_module() {
         let mut bytes = vec![];
-        assert!(!patch(&mut bytes, &[], &[], true).unwrap());
-        assert!(!patch(&mut bytes, &[29, 2], &[29, 2], true).unwrap());
+        assert!(!patch(&mut bytes, &[], &[], true, false).unwrap());
+        assert!(!patch(&mut bytes, &[29, 2], &[29, 2], true, false).unwrap());
         assert!(bytes.is_empty());
     }
 
@@ -197,7 +251,7 @@ mod tests {
         ] {
             let mut rel = fixture(text_len);
             let original = rel.clone();
-            assert!(patch(&mut rel, &[30], &[48], captain).unwrap());
+            assert!(patch(&mut rel, &[30], &[48], captain, false).unwrap());
             let sites = sites(captain);
             assert_eq!(sites.len(), if captain { 23 } else { 11 });
             let growth = (sites.len() * 28).next_multiple_of(32);
@@ -255,12 +309,36 @@ mod tests {
     }
 
     #[test]
+    fn donor_menu_family_edits_require_the_original_instructions() {
+        let pristine = fixture(RETAIL_TEXT_SIZE);
+        for &(site, _, _) in FAMILY_SITES {
+            let mut bad = pristine.clone();
+            put_u32(&mut bad, 0xd4 + site, 0).unwrap();
+            let before = bad.clone();
+            assert!(patch(&mut bad, &[29], &[2], false, true).is_err());
+            assert_eq!(bad, before);
+        }
+        for donor in [false, true] {
+            let mut rel = pristine.clone();
+            assert!(patch(&mut rel, &[29], &[2], true, donor).unwrap());
+            for &(site, word, _) in FAMILY_SITES {
+                let op = u32_at(&rel, 0xd4 + site).unwrap();
+                if donor {
+                    assert_eq!(op >> 26, 18);
+                } else {
+                    assert_eq!(op, word);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn refuses_changed_or_relocated_sites_without_writing() {
         for &(site, _, _, _) in SITES {
             let mut rel = fixture(RETAIL_TEXT_SIZE);
             put_u32(&mut rel, 0xd4 + site, 0).unwrap();
             let before = rel.clone();
-            assert!(patch(&mut rel, &[30], &[38], false).is_err());
+            assert!(patch(&mut rel, &[30], &[38], false, false).is_err());
             assert_eq!(rel, before);
         }
 
@@ -272,16 +350,16 @@ mod tests {
         )
         .unwrap();
         let before = rel.clone();
-        assert!(patch(&mut rel, &[30], &[38], true).is_err());
+        assert!(patch(&mut rel, &[30], &[38], true, false).is_err());
         assert_eq!(rel, before);
-        assert!(patch(&mut rel, &[30], &[38], false).unwrap());
+        assert!(patch(&mut rel, &[30], &[38], false, false).unwrap());
 
         // A relocation that lands on a site word (here the first hit-by-pitch load).
         let mut rel = fixture(RETAIL_TEXT_SIZE);
         let imports = u32_at(&rel, 0x28).unwrap() as usize;
         put_u32(&mut rel, imports + 16 + 7 * 8, 0xc6de0a00).unwrap();
         let before = rel.clone();
-        assert!(patch(&mut rel, &[30], &[38], true).is_err());
+        assert!(patch(&mut rel, &[30], &[38], true, false).is_err());
         assert_eq!(rel, before);
     }
 }

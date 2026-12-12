@@ -174,7 +174,7 @@ def check_rels(disc, dol, pdisc, pdol, C, slots, ui_source, colour_word, gamepla
             # the charID special-case stubs (charid_switches.py): rebuilt here from the retail module
             # and compared word for word; they grow .text, so .data sits later in the patched module
             ref = bytearray(rel)
-            charid_switches.patch_rel(ref, [(S, C) for S in donors], stats)
+            charid_switches.patch_rel(ref, [(S, C) for S in donors], stats, not ui_source and gameplay)
             moved = len(ref) - len(rel)
             check(len(prel) == len(ref), "game.rel grew by the special-case stubs only (%d B)" % moved)
         if i == 1 and gameplay:

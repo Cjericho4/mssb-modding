@@ -1053,7 +1053,15 @@ pub fn clone(
         if i == 1 && crate::release_points::patch(&mut rel, &slots, &srcs)? {
             lines.push("matched held-ball and release attachments to the cloned bodies".into());
         }
-        if i == 1 && crate::charid_switches::patch(&mut rel, &slots, &srcs, !args.no_stats)? {
+        if i == 1
+            && crate::charid_switches::patch(
+                &mut rel,
+                &slots,
+                &srcs,
+                !args.no_stats,
+                !args.ui_source && !args.no_gameplay,
+            )?
+        {
             lines.push("character special cases follow the cloned bodies".into());
         }
         if i == 2 {

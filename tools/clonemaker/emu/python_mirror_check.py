@@ -7,6 +7,7 @@ D = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else 'orig/GYQE01'); PY = sys.
 retail = (D / 'sys/main.dol').read_bytes(); rd = cc.Dol(retail)
 cases = [('default', []), ('dk', ['--source', 'dk', '--slot', '29:blue', '--slot', '1:green']),
          ('peach-donor', ['--source', 'peach', '--slot', '44:green', '--ui', 'donor']),
+         ('donor-keep', ['--source', 'dk', '--slot', '29', '--ui', 'donor', '--no-gameplay']),
          ('nostats', ['--source', 'luigi', '--slot', '29', '--no-stats']), ('nogameplay', ['--source', 'yoshi', '--slot', '31', '--no-gameplay']),
          ('goomba', ['--source', 'goomba', '--slot', '29']), ('boo-in-captain', ['--source', 'boo', '--slot', 'luigi'])]
 for label, opts in cases:
@@ -37,6 +38,11 @@ for label, opts in cases:
     for k in range(12):
         s = 0xd4 + cs.CAPTAIN_FIRST + k * cs.CAPTAIN_STEP
         assert pr[s:s+4] == xr[s:s+4] and (xr[s] == 0x48) == star, (label, 'captain', k)
+    donor = 'donor' in opts and '--no-gameplay' not in opts
+    for site, word, _ in cs.FAMILY_SITES:
+        offset = 0xd4 + site
+        assert u(pr, offset) == u(xr, offset)
+        assert (u(xr, offset) >> 26 == 18 if donor else u(xr, offset) == word), (label, hex(site))
     for site, *_ in cs.SITES:
         assert pr[0xd4+site:0xd4+site+4] == xr[0xd4+site:0xd4+site+4] and xr[0xd4+site] >> 2 == 18, (label, hex(site))
     imp = u(xr, 0x28); assert pr[imp:] == xr[imp:], (label, 'relocations')
