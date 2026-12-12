@@ -1,6 +1,6 @@
 //! Assemble a complete clone patch using the reference's resource ordering and log messages.
 use crate::anims;
-use crate::asset_verification::{self, SlotAssets};
+use crate::asset_verification::{self, Fingerprint, REL_NAMES, SlotAssets};
 use crate::binary::*;
 use crate::challenge_catalog::{Catalog, Choice};
 use crate::colour::{Recolour, source_regions};
@@ -877,7 +877,7 @@ pub fn clone(
         merge_voice_banks(&disc, &mut dol, &pairs, &voice_bases, &mut appendix, log)?
     };
     let rel_addrs = [0x800e8aa8, 0x800e8ab8, 0x800e8ac8];
-    let rel_names = ["menus.rel", "game.rel", "challenge.rel"];
+    let rel_names = REL_NAMES;
     let mut rel_ends = Vec::new();
     for a in rel_addrs {
         rel_ends.push(dol.desc(a, 0)?.0[2] as u64);
@@ -885,6 +885,7 @@ pub fn clone(
     rel_ends.push(disc.file_size("aaaa.dat")?);
     rel_ends.sort();
     let mut rel_patches = Vec::new();
+    let mut modules = Vec::new();
     for i in 0..3 {
         let edits: Vec<_> = moves.iter().filter(|m| m.counts[i] != 0).collect();
         if i == 0 && !args.ui_source && colour_word.is_empty() && edits.is_empty() {
@@ -1084,6 +1085,7 @@ pub fn clone(
             }
             lines.push(format!("{n} {} descriptor copies updated", m.label));
         }
+        modules.push((i, Fingerprint::of(&rel)));
         let mut comp = compress_checked(&rel, true, &format!(" ({})", rel_names[i]))?;
         let packed = comp.len();
         let room = rel_ends.iter().find(|end| **end > old.0[2] as u64).unwrap() - old.0[2] as u64;
@@ -1203,10 +1205,12 @@ pub fn clone(
     } else {
         Disc::folder(&args.disc)?
     };
-    asset_verification::verify(&original, &finished, &clean, &catalog, &choices, &assets)
-        .map_err(|e| Error::new(format!("Finished game failed verification: {e}")))?;
+    asset_verification::verify(
+        &original, &finished, &clean, &catalog, &choices, &assets, &modules,
+    )
+    .map_err(|e| Error::new(format!("Finished game failed verification: {e}")))?;
     log(
-        "Verified the finished game's clone models, textures, animation tracks, and both Challenge preview banks.",
+        "Verified the finished game's clone models, textures, animation tracks, both Challenge preview banks, and all patched modules.",
     );
     stage(&mut progress, 1.0, "Finished checking clone assets")?;
     log("");

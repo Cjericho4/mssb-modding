@@ -9,12 +9,14 @@ use crate::texture::Gpc;
 use crate::{Error, Result};
 use std::collections::HashSet;
 
-struct Fingerprint {
+pub(super) const REL_NAMES: [&str; 3] = ["menus.rel", "game.rel", "challenge.rel"];
+
+pub(super) struct Fingerprint {
     size: usize,
     digest: md5::Digest,
 }
 impl Fingerprint {
-    fn of(bytes: &[u8]) -> Self {
+    pub(super) fn of(bytes: &[u8]) -> Self {
         Self {
             size: bytes.len(),
             digest: md5::compute(bytes),
@@ -100,6 +102,7 @@ pub(super) fn verify(
     catalog: &Catalog,
     choices: &[Choice],
     assets: &[SlotAssets],
+    modules: &[(usize, Fingerprint)],
 ) -> Result<()> {
     let dol = Dol::new(disc.system("main.dol")?)?;
     let limit = disc.file_size("ZZZZ.dat")?;
@@ -210,5 +213,69 @@ pub(super) fn verify(
     crate::challenge_catalog::verify_rosters(source_disc, disc, clean, &dol)?;
     let written = Catalog::read(&challenge)?;
     catalog.verify(&written, choices, clean, &dol)?;
-    written.verify_payloads(source_disc, disc)
+    written.verify_payloads(source_disc, disc)?;
+    for (index, expected) in modules {
+        let name = REL_NAMES[*index];
+        let loaded;
+        let bytes = if *index == 2 {
+            &challenge
+        } else {
+            loaded = disc.load_rel(&dol, *index).map_err(|e| {
+                Error::new(format!("{name}: cannot reload the finished module: {e}"))
+            })?;
+            &loaded
+        };
+        if !expected.matches(bytes) {
+            return Err(Error::new(format!(
+                "{name}: the finished module differs from the prepared patch"
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::binary::u32_at;
+    use crate::clone::{CloneArgs, clone};
+    use std::fs::OpenOptions;
+    use std::io::{Seek, SeekFrom, Write};
+    use std::path::PathBuf;
+
+    #[test]
+    #[ignore = "requires the owner's extracted GYQE01 at MSSB_RETAIL_DISC"]
+    fn finished_iso_rejects_a_redirected_menu_or_game_module() {
+        for (address, name) in [(0x800e8aa8, "menus.rel"), (0x800e8ab8, "game.rel")] {
+            let tmp = tempfile::tempdir().unwrap();
+            let iso = tmp.path().join("module.iso");
+            let opts = CloneArgs {
+                disc: PathBuf::from(std::env::var_os("MSSB_RETAIL_DISC").unwrap()),
+                out: tmp.path().join("disc"),
+                iso: Some(iso.clone()),
+                source: "Goomba".into(),
+                slots: vec!["29".into()],
+                ..Default::default()
+            };
+            let mut progress = |_, label: &str| {
+                if label == "Checking finished clone assets" {
+                    let disc = Disc::iso(&iso)?;
+                    let dol = Dol::new(disc.system("main.dol")?)?;
+                    let pos = u64::from(u32_at(&disc.system("boot.bin")?, 0x420)?)
+                        + dol.off(address, 16)? as u64;
+                    // The Challenge module decompresses cleanly, but belongs to another slot.
+                    let mut file = OpenOptions::new().write(true).open(&iso)?;
+                    file.seek(SeekFrom::Start(pos))?;
+                    file.write_all(&dol.desc(0x800e8ac8, 0)?.bytes())?;
+                }
+                Ok(())
+            };
+            let err = clone(&opts, &mut |_| {}, Some(&mut progress)).unwrap_err();
+            assert!(
+                err.message
+                    .contains(&format!("{name}: the finished module differs")),
+                "{err}"
+            );
+        }
+    }
 }

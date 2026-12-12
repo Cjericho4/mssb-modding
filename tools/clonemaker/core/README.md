@@ -463,6 +463,10 @@ At `challenge.rel` text offset `0x14018`, use the body for the setup switch.
 Leave the actor ID at `+0x252` unchanged. Check the switch branch and the
 appended instructions again when reading the finished ISO.
 
+Read every edited REL back from the finished game through its DOL descriptor.
+Compare the unpacked size and digest with the prepared module. This check
+covers the instructions, jump tables, data and relocation records.
+
 ### game.rel (`src/charid_switches.rs`)
 
 Each site is the instruction that loads the ID. It becomes `b stub`; the stub is appended to the
