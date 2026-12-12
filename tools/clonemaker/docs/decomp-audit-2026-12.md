@@ -37,6 +37,19 @@ and the Mario pose event at `+0x17244`. Keep the file indexes unchanged.
 The test executes the relocated branches and pair loads. It stops before
 the graphics calls.
 
+The LittleCoaks file loader at `972ed90b7` identifies two more checks.
+`loadCharacterHandItem` at `0x80021CA4` loads one of six disc descriptors
+per slot or a pair from seven ARAM entries per slot. The pair table starts
+at `0x800F7424`. The byte at `0x800F743C + slot` selects the pattern.
+The signed halfword at `0x800EEAAC + 2 * slot` gives the first hand file
+for a body. It does not identify a bone.
+
+`fn_80021ADC` at `0x80021ADC` loads a pose event. The signed halfword at
+`0x800EEB18 + 2 * slot` selects the event. A value of -1 skips the load.
+Only event IDs 0 through 28 are valid. For disc loads use `0x800F71D8`.
+For ARAM use master entry `486 + event`. Compare the packed bytes at the
+new blob offset. The loader test stops before asynchronous transfers.
+
 The [Challenge roster recovery](https://github.com/nlopez99/mssb-decomp/commit/cc2d23975d8805a2048d5d85524f584b231029a8)
 and the follow-up LittleCoaks work at `afdc57787` identify a separate captain table.
 The finished disc check preserves its order and all 48 preset records. The

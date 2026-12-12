@@ -415,8 +415,8 @@ def main():
         check(len(ovdata) == src_body.archive_size, "overlay decompresses to the archive size %d" % len(ovdata))
         eff = cc.Gpc(cc.effective_body(pdisc, pdol, S))
         model_matches(eff, src_body, "ARAM body + overlay")
-        check(pdol.u16(cc.ADDR_GLOVE + S * 2) == dol.u16(cc.ADDR_GLOVE + C * 2), "glove bone-list base")
-        check(pdol.s16(cc.ADDR_MODELMAP + S * 2) == dol.s16(cc.ADDR_MODELMAP + C * 2), "stadium-object model map")
+        check(pdol.u16(cc.ADDR_GLOVE + S * 2) == dol.u16(cc.ADDR_GLOVE + C * 2), "hand file base")
+        check(pdol.s16(cc.ADDR_MODELMAP + S * 2) == dol.s16(cc.ADDR_MODELMAP + C * 2), "hand pose event selector")
         check(pdol.u8(cc.ADDR_ROWKIND + S) == dol.u8(cc.ADDR_ROWKIND + C), "sub-item row kind")
         check(all(pdol.desc(cc.ADDR_SUBITEM_FILES, S * 6 + k) == dol.desc(cc.ADDR_SUBITEM_FILES, C * 6 + k) for k in range(6)), "disc-path sub-item files")
         if S < cc.JUMPTABLE_CASES:

@@ -2,7 +2,10 @@
 use crate::binary::{Descriptor, Dol};
 use crate::challenge_catalog::{CHARACTERS, Catalog, Choice, TRACKS};
 use crate::colour::Recolour;
-use crate::constants::{ADDR_MASTER, ADDR_SUBFILES};
+use crate::constants::{
+    ADDR_GLOVE, ADDR_HAND_EVENTS, ADDR_HAND_PATTERNS, ADDR_MASTER, ADDR_MODELMAP, ADDR_ROWKIND,
+    ADDR_SUBFILES, ADDR_SUBITEM_FILES,
+};
 use crate::custom_textures::Painted;
 use crate::disc::Disc;
 use crate::texture::Gpc;
@@ -95,6 +98,66 @@ pub(super) fn compare_packed(
     Ok(())
 }
 
+fn verify_hand_files(
+    original: &Disc,
+    finished: &Disc,
+    clean: &Dol,
+    dol: &Dol,
+    choice: Choice,
+) -> Result<()> {
+    let Choice { slot, body, .. } = choice;
+    let base = dol.u16(ADDR_GLOVE + 2 * slot as u32)? as usize;
+    let pattern = dol.u8(ADDR_ROWKIND + slot as u32)?;
+    let event = dol.u16(ADDR_MODELMAP + 2 * slot as u32)? as i16;
+    if base != body * 6 || pattern > 1 || pattern != clean.u8(ADDR_ROWKIND + body as u32)? {
+        return Err(Error::new(format!(
+            "slot {slot}: wrong hand file base or part pattern"
+        )));
+    }
+    if !(-1..29).contains(&event) || event != clean.u16(ADDR_MODELMAP + 2 * body as u32)? as i16 {
+        return Err(Error::new(format!(
+            "slot {slot}: wrong hand pose event selector"
+        )));
+    }
+    let aram = (
+        clean.desc(ADDR_MASTER, 515)?.0[2],
+        dol.desc(ADDR_MASTER, 515)?.0[2],
+    );
+    let check = |table, target, source, bases, kind: &str| -> Result<()> {
+        let expected = clean.desc(table, source)?;
+        let label = format!("slot {slot}, {kind} {target}");
+        if dol.desc(table, target)? != expected {
+            return Err(Error::new(format!("{label}: wrong descriptor")));
+        }
+        compare_packed(original, finished, expected, bases, &label)
+    };
+    // loadCharacterHandItem reads slot * 6 on disc and slot * 7 in ARAM.
+    for part in 0..6 {
+        check(
+            ADDR_SUBITEM_FILES,
+            slot * 6 + part,
+            base + part,
+            (0, 0),
+            "disc hand file",
+        )?;
+    }
+    for part in 0..7 {
+        check(
+            ADDR_MASTER,
+            54 + slot * 7 + part,
+            54 + body * 7 + part,
+            aram,
+            "ARAM hand file",
+        )?;
+    }
+    if event >= 0 {
+        let id = event as usize;
+        check(ADDR_HAND_EVENTS, id, id, (0, 0), "disc pose event")?;
+        check(ADDR_MASTER, 486 + id, 486 + id, aram, "ARAM pose event")?;
+    }
+    Ok(())
+}
+
 pub(super) fn verify(
     source_disc: &Disc,
     disc: &Disc,
@@ -106,6 +169,11 @@ pub(super) fn verify(
 ) -> Result<()> {
     let dol = Dol::new(disc.system("main.dol")?)?;
     let limit = disc.file_size("ZZZZ.dat")?;
+    if dol.read(ADDR_HAND_PATTERNS, 24)? != clean.read(ADDR_HAND_PATTERNS, 24)? {
+        return Err(Error::new(
+            "Changed hand item part pairs in main.dol.".into(),
+        ));
+    }
     let mut checked = HashSet::new();
     for slot in 0..CHARACTERS {
         let selection = assets.iter().find(|r| r.choice.slot == slot);
@@ -188,15 +256,7 @@ pub(super) fn verify(
                 ),
                 &format!("slot {slot}, ARAM track 15"),
             )?;
-            for part in 0..7 {
-                if dol.desc(ADDR_MASTER, 54 + slot * 7 + part)?
-                    != clean.desc(ADDR_MASTER, 54 + r.choice.body * 7 + part)?
-                {
-                    return Err(Error::new(format!(
-                        "slot {slot}: wrong ARAM body resource {part}"
-                    )));
-                }
-            }
+            verify_hand_files(source_disc, disc, clean, &dol, r.choice)?;
         }
     }
     let challenge = disc.load_rel(&dol, 2)?;
@@ -237,11 +297,69 @@ pub(super) fn verify(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::binary::u32_at;
+    use crate::binary::{fst_paths, u32_at};
     use crate::clone::{CloneArgs, clone};
     use std::fs::OpenOptions;
     use std::io::{Seek, SeekFrom, Write};
     use std::path::PathBuf;
+
+    #[test]
+    #[ignore = "requires the owner's extracted GYQE01 at MSSB_RETAIL_DISC"]
+    fn finished_iso_rejects_an_altered_aram_hand_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let iso = tmp.path().join("hands.iso");
+        let opts = CloneArgs {
+            disc: PathBuf::from(std::env::var_os("MSSB_RETAIL_DISC").unwrap()),
+            out: tmp.path().join("disc"),
+            iso: Some(iso.clone()),
+            source: "Goomba".into(),
+            slots: vec!["29".into()],
+            ..Default::default()
+        };
+        let mut progress = |_, label: &str| {
+            if label == "Checking finished clone assets" {
+                let original = Disc::folder(&opts.disc)?;
+                let clean = Dol::new(original.system("main.dol")?)?;
+                let disc = Disc::iso(&iso)?;
+                let mut dol = Dol::new(disc.system("main.dol")?)?;
+                let choice = Choice {
+                    slot: 29,
+                    body: 40,
+                    anims: 40,
+                };
+                verify_hand_files(&original, &disc, &clean, &dol, choice)?;
+                let selector = ADDR_MODELMAP + 29 * 2;
+                dol.write(selector, &(-1i16).to_be_bytes())?;
+                let err = verify_hand_files(&original, &disc, &clean, &dol, choice).unwrap_err();
+                assert!(
+                    err.message.contains("wrong hand pose event selector"),
+                    "{err}"
+                );
+
+                let files = fst_paths(&disc.system("fst.bin")?)?;
+                let archive = files
+                    .iter()
+                    .find(|(_, path)| path == "ZZZZ.dat")
+                    .unwrap()
+                    .0
+                    .offset;
+                let base = dol.desc(ADDR_MASTER, 515)?.0[2];
+                let hand = dol.desc(ADDR_MASTER, 54 + 29 * 7)?.0[2];
+                let offset = u64::from(base) + u64::from(hand);
+                let byte = disc.read("ZZZZ.dat", offset, 1)?[0];
+                let mut file = OpenOptions::new().write(true).open(&iso)?;
+                file.seek(SeekFrom::Start(u64::from(archive) + offset))?;
+                file.write_all(&[byte ^ 1])?;
+            }
+            Ok(())
+        };
+        let err = clone(&opts, &mut |_| {}, Some(&mut progress)).unwrap_err();
+        assert!(
+            err.message
+                .contains("slot 29, ARAM hand file 257: packed resource differs"),
+            "{err}"
+        );
+    }
 
     #[test]
     #[ignore = "requires the owner's extracted GYQE01 at MSSB_RETAIL_DISC"]

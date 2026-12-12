@@ -5,14 +5,18 @@ pub const ADDR_SUBFILES: u32 = 0x800F1D78;
 pub const ADDR_MASTER: u32 = 0x800EFD38;
 /// Runtime address of the game table used by the reference patcher.
 pub const ADDR_PAIRS: u32 = 0x800F73B8;
-/// Runtime address of the game table used by the reference patcher.
+/// Two sets of six ARAM part pairs, indexed by the slot's hand pattern.
+pub const ADDR_HAND_PATTERNS: u32 = 0x800F7424;
+/// Hand pattern for each of the 54 roster slots.
 pub const ADDR_ROWKIND: u32 = 0x800F743C;
 /// Runtime address of the game table used by the reference patcher.
 pub const ADDR_SUBITEM_FILES: u32 = 0x800F5D98;
-/// Runtime address of the game table used by the reference patcher.
+/// First of six CharacterHandFiles descriptors for each body.
 pub const ADDR_GLOVE: u32 = 0x800EEAAC;
-/// Runtime address of the game table used by the reference patcher.
+/// Hand pose event file index per character. A signed -1 skips the event file.
 pub const ADDR_MODELMAP: u32 = 0x800EEB18;
+/// fn_80021ADC accepts event IDs 0 through 28.
+pub const ADDR_HAND_EVENTS: u32 = 0x800F71D8;
 /// `charSizeMultipliers`: 54 × {in-game, menu scene} f32 model scale per charID (#38).
 pub const ADDR_CHARSIZE: u32 = 0x800E8300;
 /// Runtime address of the game table used by the reference patcher.

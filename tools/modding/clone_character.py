@@ -25,7 +25,7 @@ How a clone works (all verified against the matched decompilation, see .agent/ch
     and master[O] points at a recoloured archive appended to the blob.  Because other data follows
     the blob on disc, the whole blob is moved to the end of ZZZZ.dat; master[515] (the blob
     descriptor) and the hard-coded ARAM allocation size in fn_800227E4 are updated to match.
-  * lbl_800EEAAC (glove bone list), lbl_800EEB18 (stadium-object model map), lbl_800F743C
+  * lbl_800EEAAC (hand file base), lbl_800EEB18 (hand pose event selector), lbl_800F743C
     (sub-item row kind), lbl_800F5D98 (disc-path sub-item files), jumptable_800EEC40 (per-charID
     setup switch, cases 0..47) and lbl_800FB798 (15 per-character s16 animation parameters) are
     copied from the source.
@@ -94,8 +94,8 @@ ADDR_MASTER = 0x800EFD38         # DiskFileDesc[516] (515 = lbl_800F1D68, the bl
 ADDR_PAIRS = 0x800F73B8          # s8[54][2] {bodyEntry, overlayEntry|-1}
 ADDR_ROWKIND = 0x800F743C        # u8[54]
 ADDR_SUBITEM_FILES = 0x800F5D98  # DiskFileDesc[54*6]
-ADDR_GLOVE = 0x800EEAAC          # u16[54]
-ADDR_MODELMAP = 0x800EEB18       # s16[54]
+ADDR_GLOVE = 0x800EEAAC          # s16[54], first of six hand files
+ADDR_MODELMAP = 0x800EEB18       # s16[54], pose event index or -1
 ADDR_JUMPTABLE = 0x800EEC40      # u32[48]
 ADDR_ANIMPARAMS = 0x800FB798     # s16[15][54]
 ADDR_FAMILY = 0x800E8558         # u8[54][6] {family, baseID, uniqueIdx, isBase, isCaptain, colour}

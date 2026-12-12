@@ -466,6 +466,13 @@ hand table at data offset `0xF4E8` gives Petey parts 20 and 26, Goomba and
 Paragoomba parts 60 and 61, and Monty Mole parts 74 and 75. Read the
 finished ISO to check each branch, comparison and lookup again.
 
+Check the six disc hand files, seven ARAM parts and optional pose event
+for each clone. Read packed bytes at the final archive offsets. To test the
+two loader paths, run `python3 tools/clonemaker/emu/hand_files.py OUTPUT_DIR 29:40`
+from the repository root for a Goomba in slot 29. Pass each additional
+slot and body ID as a separate pair. The test needs Unicorn with PowerPC
+support and a clean extraction in `orig/GYQE01`.
+
 Read every edited REL back from the finished game through its DOL descriptor.
 Compare the unpacked size and digest with the prepared module. This check
 covers the instructions, jump tables, data and relocation records.
