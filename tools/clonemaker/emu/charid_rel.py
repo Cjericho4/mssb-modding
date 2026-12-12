@@ -88,6 +88,8 @@ def batter_addr(u, text):   # fn_3_6AA98: lis r3, g_Batter@ha ... addi r3, r3, g
 bought = lambda seed: {n: random.Random(seed * 7 + n).randrange(2) for n in (9, 10, 11, 12, 24, 25, 26, 27, 28, 29, 30, 31)}
 #  name, start (None = function entry given), regs, where the ID lives, stops, ret values, extra
 CASES = [
+ ('Visual runner stage', 0x21B04, lambda s: {3: ACTOR}, ('actor', 0xE2, '>h'), (0x21BC8,), (0,), {}),
+ ('Visual winner depth', 0xE1144, lambda s: {23: ACTOR}, ('winner', 0x18D0, 'B'), (0xE11B0,), (0,), {}),
  ('B1 fn_3_6C4D0 hit by pitch', 0x6C6D8, lambda s: {24: ACTOR, 23: 0}, ('actor', 0x252, 'B'), (0x6C73C, 0x6C828), (0, 1), {}),
  ('B1 fn_3_E1478 Toy Field',    0xE18E8, lambda s: {31: ACTOR},        ('actor', 0x252, 'B'), (0xE1930,),         (0, 1), {}),
  ('B1 fn_3_6A300 marker',       0x6A350, lambda s: {5: ACTOR},         ('actor', 0x252, 'B'), (),                 (0,), {}),
@@ -103,11 +105,15 @@ def go(dol, rel, table, case, seed, cid, ret):
     text = secs[1]; textlen = struct.unpack_from('>I', rel, 0x58)[0]
     if fmt == 'B': cid &= 0xff
     elif cid > 0x7fff: cid -= 0x10000
-    if where == 'actor': mem = [(ACTOR, actor(seed, cid, off, fmt))]
+    initial = regs(seed)
+    if where == 'winner':
+        initial[30] = secs[5] + 0x18EC4  # resultsFielderRowOffsets
+        mem = [(ACTOR + off, struct.pack(fmt, cid))]
+    elif where == 'actor': mem = [(ACTOR, actor(seed, cid, off, fmt))]
     else:   # g_Batter.charID, and lbl_3_common_bss_32220._A = 3 so that a batter who is not skipped reaches fn_3_C07A0
         hi = struct.unpack('>I', u.mem_read(text + 0x6AACC, 4))[0] & 0xffff; lo = struct.unpack('>h', u.mem_read(text + 0x6AAD2, 2))[0]
         mem = [(batter_addr(u, text) + off, struct.pack(fmt, cid)), ((hi << 16) + lo + 0xA, b'\x03')]
-    return run(u, text, textlen, text + pc, regs(seed), mem, stops, ret, **extra)
+    return run(u, text, textlen, text + pc, initial, mem, stops, ret, **extra)
 u, _ = boot(pdol, prel); job = list(u.mem_read(MODEL_IDS, 54)); slots = {s for s, c in enumerate(job) if s != c}
 print('job table:', {s: job[s] for s in sorted(slots)})
 S = 5; total = 0
@@ -116,7 +122,7 @@ ONLY = sys.argv[5] if len(sys.argv) > 5 else ''
 for case in CASES:
     if ONLY not in case[0]: continue
     seen = set(); n = 0
-    for seed in range(4):
+    for seed in range(1 if case[0].startswith('Visual ') else 4):
         for ret in case[5]:
             base = {c: go(rdol, rrel, None, case, seed, c, ret) for c in ids}
             bad = [t for tr in base.values() for t in tr if t[0] in ('exc', 'runaway')]
@@ -131,6 +137,8 @@ for case in CASES:
                 want = base[job[x]] if x < 54 else base[x]
                 got = go(pdol, prel, job, case, seed, x, ret)
                 assert got == want, (case[0], seed, 'job id', x, got, want); n += 1
+    if case[0].startswith('Visual '):
+        assert len(seen) == 2, (case[0], seen)
     total += n
     print('PASS %-30s %4d comparisons, %2d distinct retail behaviours' % (case[0], n, len(seen)), flush=True)
 print('ALL PASS', total)

@@ -16,7 +16,7 @@ const COUNT: usize = 54;
 /// Section-relative site, retail load, register that receives the ID, free scratch register.
 type Site = (usize, u32, u32, u32);
 
-const SITES: [Site; 9] = [
+const SITES: &[Site] = &[
     // Hit by pitch (fn_3_6C4D0): 0x26 takes the Petey path, 0x30..0x33 the Dry Bones one
     // (model off, bone-pile element fn_3_6A2A4(id), which indexes elements by id - 0x1F).
     (0x6c6d8, 0x88980252, 4, 12), // lbz r4, actor.character(r24)
@@ -34,6 +34,10 @@ const SITES: [Site; 9] = [
     (0x8d628, 0xa87f0062, 3, 12), // lha r3, g_Batter.charID(r31)
     // Batter effect (fn_3_6AA98): skipped for DK, Diddy and Yoshi.
     (0x6aaac, 0xa8030062, 0, 12), // lha r0, g_Batter.charID(r3)
+    // fn_3_21AA8 gives DK and Bowser an extra runner stage in the versus scene.
+    (0x21b04, 0xa80300e2, 0, 12), // lha r0, runner.charID(r3)
+    // minigameUpdateResultsScene keeps Petey at the middle depth in the winning row.
+    (0xe1144, 0x881718d0, 0, 12), // lbz r0, playerSlots.charID[i](r23)
 ];
 
 // Challenge captain star (fn_3_6EF1C): twelve `lha r23, stats.CharID(r3); cmpwi r23, captain`
@@ -224,7 +228,7 @@ mod tests {
             let original = rel.clone();
             assert!(patch(&mut rel, &[30], &[48], captain).unwrap());
             let sites = sites(captain);
-            assert_eq!(sites.len(), if captain { 21 } else { 9 });
+            assert_eq!(sites.len(), if captain { 23 } else { 11 });
             let growth = (sites.len() * 28).next_multiple_of(32);
             assert_eq!(rel.len(), original.len() + growth);
             assert_eq!(u32_at(&rel, 0x58).unwrap() as usize, text_len + growth);
@@ -256,7 +260,7 @@ mod tests {
             );
             if captain {
                 // lha r23; cmplwi r23,53; bgt; lis r22; addi r22; lbzx r23,r22,r23
-                let stub = 0xd4 + text_len + 9 * 28;
+                let stub = 0xd4 + text_len + SITES.len() * 28;
                 let words: Vec<u32> = (0..6)
                     .map(|k| u32_at(&rel, stub + k * 4).unwrap())
                     .collect();
@@ -281,11 +285,13 @@ mod tests {
 
     #[test]
     fn refuses_changed_or_relocated_sites_without_writing() {
-        let mut rel = fixture(RETAIL_TEXT_SIZE);
-        put_u32(&mut rel, 0xd4 + 0x8d628, 0).unwrap();
-        let before = rel.clone();
-        assert!(patch(&mut rel, &[30], &[38], true).is_err());
-        assert_eq!(rel, before);
+        for &(site, _, _, _) in SITES {
+            let mut rel = fixture(RETAIL_TEXT_SIZE);
+            put_u32(&mut rel, 0xd4 + site, 0).unwrap();
+            let before = rel.clone();
+            assert!(patch(&mut rel, &[30], &[38], false).is_err());
+            assert_eq!(rel, before);
+        }
 
         let mut rel = fixture(RETAIL_TEXT_SIZE);
         put_u32(

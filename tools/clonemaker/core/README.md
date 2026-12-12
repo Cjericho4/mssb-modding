@@ -438,6 +438,8 @@ record would rewrite, refuses the job. Offsets are section-relative (`fn_3_…` 
 | `0x65264`, `0x654A0` | `889C0252` | B3: pitcher follow-up `fn_3_64BDC` (no wind-up for 0xB / 0x1B; clip 0x3F for 3, 0xE, 0x25, 0x26 and unique index 0x17, now read from the source's family row) |
 | `0x8D628` | `A87F0062` | B5: contact sound `fn_3_8CD74` (DK 0x1AF, Petey 0x1B0) |
 | `0x6AAAC` | `A8030062` | B6: batter effect `fn_3_6AA98` (skipped for DK, Diddy, Yoshi) |
+| `0x21B04` | `A80300E2` | `fn_3_21AA8` starts DK and Bowser at runner stage 1. Other runners start at stage 3. |
+| `0xE1144` | `881718D0` | `minigameUpdateResultsScene` adds 0 to Petey's depth on the winning team. It adds −1.5 for other winners. |
 | `0x6F2F4 + 0x28·k`, k = 0..11 | `AAE30024` `lha r23,0x24(r3)` | B2: Challenge captain star, `fn_3_6EF1C` |
 
 **Captain star (B2).** Outside Exhibition the game overwrites `CaptainStarHitPitch` of each
