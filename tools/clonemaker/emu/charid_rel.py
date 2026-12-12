@@ -3,8 +3,6 @@ usage: emu_rel.py RETAIL.dol RETAIL_game.rel PATCHED.dol PATCHED_game.rel   (gam
 import struct, sys, random, hashlib
 from unicorn import Uc, UC_ARCH_PPC, UC_MODE_PPC32, UC_MODE_BIG_ENDIAN, UC_HOOK_CODE, UC_HOOK_MEM_WRITE, UC_HOOK_MEM_UNMAPPED
 from unicorn import ppc_const as R
-rdol, rrel, pdol, prel = [open(p, 'rb').read() for p in sys.argv[1:5]]
-assert hashlib.sha1(rdol).hexdigest() == '8a7f951cd701a9db6ed13a0bd59456d7a44b6fbb'
 MODEL_IDS = 0x800f77e0; SENT = 0x81700000; STACK = 0x81600000; ACTOR = 0x81200000; SCR = 0x81300000
 RELBASE = 0x80C00000; BSS = 0x80F00000
 def reg(n): return getattr(R, f'UC_PPC_REG_{n}')
@@ -114,31 +112,36 @@ def go(dol, rel, table, case, seed, cid, ret):
         hi = struct.unpack('>I', u.mem_read(text + 0x6AACC, 4))[0] & 0xffff; lo = struct.unpack('>h', u.mem_read(text + 0x6AAD2, 2))[0]
         mem = [(batter_addr(u, text) + off, struct.pack(fmt, cid)), ((hi << 16) + lo + 0xA, b'\x03')]
     return run(u, text, textlen, text + pc, initial, mem, stops, ret, **extra)
-u, _ = boot(pdol, prel); job = list(u.mem_read(MODEL_IDS, 54)); slots = {s for s, c in enumerate(job) if s != c}
-print('job table:', {s: job[s] for s in sorted(slots)})
-S = 5; total = 0
-ids = list(range(54)) + [54, 0x7F, 0x80, 0xFF]
-ONLY = sys.argv[5] if len(sys.argv) > 5 else ''
-for case in CASES:
-    if ONLY not in case[0]: continue
-    seen = set(); n = 0
-    for seed in range(1 if case[0].startswith('Visual ') else 4):
-        for ret in case[5]:
-            base = {c: go(rdol, rrel, None, case, seed, c, ret) for c in ids}
-            bad = [t for tr in base.values() for t in tr if t[0] in ('exc', 'runaway')]
-            assert not bad, (case[0], bad[:3])
-            seen |= {repr(v) for v in base.values()}
-            for c in range(54):
-                if c in slots: continue
-                table = list(job); table[S] = c
-                got = go(pdol, prel, table, case, seed, S, ret)
-                assert got == base[c], (case[0], seed, 'clone of', c, got, base[c]); n += 1
-            for x in ids:
-                want = base[job[x]] if x < 54 else base[x]
-                got = go(pdol, prel, job, case, seed, x, ret)
-                assert got == want, (case[0], seed, 'job id', x, got, want); n += 1
-    if case[0].startswith('Visual '):
-        assert len(seen) == 2, (case[0], seen)
-    total += n
-    print('PASS %-30s %4d comparisons, %2d distinct retail behaviours' % (case[0], n, len(seen)), flush=True)
-print('ALL PASS', total)
+
+
+if __name__ == "__main__":
+    rdol, rrel, pdol, prel = [open(p, 'rb').read() for p in sys.argv[1:5]]
+    assert hashlib.sha1(rdol).hexdigest() == '8a7f951cd701a9db6ed13a0bd59456d7a44b6fbb'
+    u, _ = boot(pdol, prel); job = list(u.mem_read(MODEL_IDS, 54)); slots = {s for s, c in enumerate(job) if s != c}
+    print('job table:', {s: job[s] for s in sorted(slots)})
+    S = 5; total = 0
+    ids = list(range(54)) + [54, 0x7F, 0x80, 0xFF]
+    ONLY = sys.argv[5] if len(sys.argv) > 5 else ''
+    for case in CASES:
+        if ONLY not in case[0]: continue
+        seen = set(); n = 0
+        for seed in range(1 if case[0].startswith('Visual ') else 4):
+            for ret in case[5]:
+                base = {c: go(rdol, rrel, None, case, seed, c, ret) for c in ids}
+                bad = [t for tr in base.values() for t in tr if t[0] in ('exc', 'runaway')]
+                assert not bad, (case[0], bad[:3])
+                seen |= {repr(v) for v in base.values()}
+                for c in range(54):
+                    if c in slots: continue
+                    table = list(job); table[S] = c
+                    got = go(pdol, prel, table, case, seed, S, ret)
+                    assert got == base[c], (case[0], seed, 'clone of', c, got, base[c]); n += 1
+                for x in ids:
+                    want = base[job[x]] if x < 54 else base[x]
+                    got = go(pdol, prel, job, case, seed, x, ret)
+                    assert got == want, (case[0], seed, 'job id', x, got, want); n += 1
+        if case[0].startswith('Visual '):
+            assert len(seen) == 2, (case[0], seen)
+        total += n
+        print('PASS %-30s %4d comparisons, %2d distinct retail behaviours' % (case[0], n, len(seen)), flush=True)
+    print('ALL PASS', total)

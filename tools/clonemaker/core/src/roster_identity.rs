@@ -1,4 +1,4 @@
-//! game.rel uses roster identity in two places where clones can differ from retail families.
+//! game.rel voice selection and handedness for clones outside their retail families.
 use crate::binary::{put_u32, u32_at};
 use crate::{Error, Result};
 
@@ -54,8 +54,19 @@ const VOICES: &[(usize, u32, u32)] = &[
     (0x90ecc, 0x4200ffac, 0x4200ffa8), // bdnz previous
 ];
 
+// Practice compares voice banks by unique index. Cache the raw ID for both
+// request and release, so findCharacterID sees the same row as the comparison.
+// r29 holds the selection and r7 the old second slot on the single-player path.
+const PRACTICE_VOICES: &[(usize, u32, u32)] = &[
+    (0xb3e78, 0x7c7a00ae, 0x7ce33b78), // mr r3,r7 — release
+    (0xb3e84, 0x7c1a00ae, 0x7fa0eb78), // mr r0,r29 — replace second
+    (0xb3ea8, 0x88030001, 0x7fa0eb78), // mr r0,r29 — fill first
+    (0xb3ec4, 0x88030001, 0x7fa0eb78), // mr r0,r29 — fill second
+    (0xb3edc, 0x88030001, 0x7fa0eb78), // mr r0,r29 — request
+];
+
 fn unexpected() -> Error {
-    Error::new("Unrecognized GYQE01 minigame voice or roster handedness instructions.".into())
+    Error::new("Unrecognized GYQE01 voice or roster handedness instructions.".into())
 }
 
 pub(crate) fn patch(
@@ -80,6 +91,13 @@ pub(crate) fn patch(
     let mut edits = Vec::new();
     if voices {
         edits.extend_from_slice(VOICES);
+        let relocated = crate::rel_text::relocated_text_words(rel)?;
+        for &(site, _, _) in PRACTICE_VOICES {
+            if relocated.contains(&site) {
+                return Err(unexpected());
+            }
+        }
+        edits.extend_from_slice(PRACTICE_VOICES);
     }
     if hands {
         // Game state 9 forces retail Magikoopas to throw right and bat left. Source UI can
@@ -129,11 +147,11 @@ mod tests {
 
     #[test]
     fn reject_unknown_voice_code_without_partial_edits() {
-        let mut rel = vec![0; 0xd4 + 0x91000];
+        let mut rel = vec![0; 0xd4 + 0xb4000];
         for (field, value) in [(0, 3), (0x10, 0x4c), (0x54, 0xd5), (0x58, 0x16e3a4)] {
             put_u32(&mut rel, field, value).unwrap();
         }
-        for &(site, expected, _) in VOICES {
+        for &(site, expected, _) in VOICES.iter().chain(PRACTICE_VOICES) {
             put_u32(&mut rel, 0xd4 + site, expected).unwrap();
         }
         let mut damaged = rel.clone();
@@ -141,7 +159,31 @@ mod tests {
         let before = damaged.clone();
         assert!(patch(&mut damaged, &[29], &[2], true).is_err());
         assert_eq!(damaged, before);
+        for &(site, _, _) in PRACTICE_VOICES {
+            let mut damaged = rel.clone();
+            put_u32(&mut damaged, 0xd4 + site, 0).unwrap();
+            let before = damaged.clone();
+            assert!(patch(&mut damaged, &[29], &[2], true).is_err());
+            assert_eq!(damaged, before);
+        }
+        let mut relocated = rel.clone();
+        let stream = relocated.len();
+        put_u32(&mut relocated, 0x28, 0x80).unwrap();
+        put_u32(&mut relocated, 0x2c, 8).unwrap();
+        put_u32(&mut relocated, 0x84, stream as u32).unwrap();
+        relocated.extend_from_slice(&0xca01_0000_0000u64.to_be_bytes());
+        for _ in 0..11 {
+            relocated.extend_from_slice(&0xffff_c900_0000_0000u64.to_be_bytes());
+        }
+        let last_delta = 0xb3e78u64 - 11 * 0xffff;
+        relocated.extend_from_slice(&((last_delta << 48) | 0x0100_0000_0000).to_be_bytes());
+        relocated.extend_from_slice(&0xcb00_0000_0000u64.to_be_bytes());
+        let before = relocated.clone();
+        assert!(patch(&mut relocated, &[29], &[2], true).is_err());
+        assert_eq!(relocated, before);
         patch(&mut rel, &[29], &[2], true).unwrap();
+        assert_eq!(u32_at(&rel, 0xd4 + 0xb3e78).unwrap(), 0x7ce33b78);
+        assert_eq!(u32_at(&rel, 0xd4 + 0xb3edc).unwrap(), 0x7fa0eb78);
         assert_eq!(u32_at(&rel, 0xd4 + 0x90d78).unwrap(), 0x886818d0);
         assert_eq!(u32_at(&rel, 0xd4 + 0x90e68).unwrap(), 0x88e70002);
     }

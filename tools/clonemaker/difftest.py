@@ -360,6 +360,13 @@ def check_roster_identity(reference, result, plan, label):
         assert fingerprint(result) == "310957e9cf281e4c28575834bca5a21f1ce80d11ba9bc08008659f02fb7f7f04", label
         for a, b in regions:
             reference[text+a:text+b] = result[text+a:text+b]
+        # Practice releases the cached participant in r7 and saves the new ID from r29.
+        for site, load, move in [(0xB3E78, 0x7C7A00AE, 0x7CE33B78), (0xB3E84, 0x7C1A00AE, 0x7FA0EB78),
+                                 (0xB3EA8, 0x88030001, 0x7FA0EB78), (0xB3EC4, 0x88030001, 0x7FA0EB78),
+                                 (0xB3EDC, 0x88030001, 0x7FA0EB78)]:
+            assert struct.unpack_from(">I", reference, text + site)[0] == load, (label, hex(site))
+            assert struct.unpack_from(">I", result, text + site)[0] == move, (label, hex(site))
+            struct.pack_into(">I", reference, text + site, move)
     if set(range(33, 37)).intersection([*plan["sources"], *plan["slots"]]):
         mask = sum(1 << (i-33) for i in range(33, 37) if i not in plan["slots"])
         # Three unrolled copies use different roster offsets. The second and third also

@@ -468,6 +468,22 @@ animation set's. Not redirected: A-section menu and Challenge copies of the setu
 in menus.rel and challenge.rel), the ground-step effect lists (B10), the stat-card icon (B11),
 the two minor Challenge tests (B12) and the DK/Bowser runner stage (B7).
 
+### Practice voice banks
+
+In Free Play, the game compares player slots by voice bank. It then uses a family ID
+to request the bank and release it later. A clone in a variant slot can have a different
+voice from the rest of that family.
+
+With Source menus, a bank change makes the selector at game.rel `0xB3CD4` keep the
+player ID. `0xB3E78` passes the previous ID to the release function. `0xB3E84`,
+`0xB3EA8`, and `0xB3EC4` cache the new ID. `0xB3EDC` passes it to the loader.
+The DOL resolver reads the same unique index as the comparison. Donor menus keep
+the original code and use the merged voice bank.
+
+Run `python tools/clonemaker/emu/practice_voices.py OUTPUT_FOLDER` with Unicorn
+and a finished Source build with DK in Blue Toad’s slot. This check executes the selector and bank resolver.
+It intercepts the audio calls and does not test playback.
+
 ## FINDCHAR patch vs retail (`fn_800698F8`)
 
 With `ui_source`, `FINDCHAR_PATCH` replaces retail `fn_800698F8` (charID -> menu grid index). Retail
