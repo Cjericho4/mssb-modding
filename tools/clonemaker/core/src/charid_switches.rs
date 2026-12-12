@@ -6,9 +6,9 @@
 //! that `goomba.rs` writes into main.dol (`MODEL_IDS`, a fixed address, so no relocation is
 //! needed). The stubs use no LR, so leaf functions are fine; every site compares again before
 //! reading CR0. IDs above 53 (sentinels) keep the loaded value.
-use crate::binary::{put_u32, rel_header, u16_at, u32_at};
+use crate::binary::{put_u32, u32_at};
 use crate::goomba::MODEL_IDS;
-use crate::release_points::{append_text, text_section};
+use crate::rel_text::{GAME_TEXT, branch, relocated_text_words};
 use crate::{Error, Result};
 
 const COUNT: usize = 54;
@@ -52,41 +52,12 @@ fn unexpected() -> Error {
     Error::new("Unrecognized GYQE01 character special-case instructions in game.rel.".into())
 }
 
-fn jump(from: usize, to: usize) -> u32 {
-    0x48000000 | (to.wrapping_sub(from) as u32 & 0x03fffffc)
-}
-
 fn sites(captain_star: bool) -> Vec<Site> {
     let mut all = SITES.to_vec();
     if captain_star {
         all.extend((0..12).map(|k| (CAPTAIN_FIRST + k * CAPTAIN_STEP, CAPTAIN_LOAD, 23, 22)));
     }
     all
-}
-
-/// Every text-section word that OSLink rewrites when it applies any import's relocations.
-fn relocated_text_words(rel: &[u8]) -> Result<std::collections::BTreeSet<usize>> {
-    let mut out = std::collections::BTreeSet::new();
-    for (_, stream) in rel_header(rel)?.imports {
-        let mut p = stream as usize;
-        let (mut section, mut offset) = (0u8, 0usize);
-        loop {
-            let delta = u16_at(rel, p)? as usize;
-            let word = u16_at(rel, p + 2)?;
-            match (word >> 8) as u8 {
-                203 => break,
-                202 => (section, offset) = (word as u8, 0),
-                kind => {
-                    offset += delta;
-                    if kind != 201 && section == 1 {
-                        out.insert(offset & !3);
-                    }
-                }
-            }
-            p += 8;
-        }
-    }
-    Ok(out)
 }
 
 /// Redirect the special-case tests for every clone that is not in its own slot. `captain_star`
@@ -108,7 +79,7 @@ pub(crate) fn patch(
     if slots.iter().chain(sources).any(|&id| id >= COUNT) {
         return Err(unexpected());
     }
-    let (text_start, text_len) = text_section(rel)?;
+    let (text_start, text_len) = GAME_TEXT.bounds(rel)?;
     let sites = sites(captain_star);
     let relocated = relocated_text_words(rel)?;
     for &(site, load, reg, scratch) in &sites {
@@ -139,14 +110,14 @@ pub(crate) fn patch(
             0x3c000000 | (scratch << 21) | (MODEL_IDS >> 16), // lis scratch, MODEL_IDS@ha
             0x38000000 | (scratch << 21) | (scratch << 16) | (MODEL_IDS & 0xffff), // addi
             0x7c0000ae | (reg << 21) | (scratch << 16) | (reg << 11), // lbzx reg, scratch, reg
-            jump(entry + 24, site + 4),
+            branch(entry + 24, site + 4),
         ];
         for word in body {
             extra.extend_from_slice(&word.to_be_bytes());
         }
-        put_u32(rel, text_start + site, jump(site, entry))?;
+        put_u32(rel, text_start + site, branch(site, entry))?;
     }
-    append_text(rel, extra)?;
+    GAME_TEXT.append(rel, extra)?;
     Ok(true)
 }
 
@@ -238,7 +209,7 @@ mod tests {
             );
             for (i, &(site, load, reg, scratch)) in sites.iter().enumerate() {
                 let stub = text_len + i * 28;
-                assert_eq!(u32_at(&rel, 0xd4 + site).unwrap(), jump(site, stub));
+                assert_eq!(u32_at(&rel, 0xd4 + site).unwrap(), branch(site, stub));
                 let word = |k: usize| u32_at(&rel, 0xd4 + stub + k * 4).unwrap();
                 assert_eq!(word(0), load);
                 assert_eq!(word(1) & 0xffe0ffff, 0x28000035);
@@ -246,7 +217,7 @@ mod tests {
                 assert_eq!(word(2), 0x41810010);
                 assert_eq!(word(3), 0x3c00800f | (scratch << 21));
                 assert_eq!(word(4), 0x380077e0 | (scratch << 21) | (scratch << 16));
-                assert_eq!(word(6), jump(stub + 24, site + 4));
+                assert_eq!(word(6), branch(stub + 24, site + 4));
             }
             // The first stub in full: lbz r4; cmplwi r4,53; bgt; lis r12; addi r12; lbzx r4,r12,r4.
             let first: Vec<u32> = (0..6)

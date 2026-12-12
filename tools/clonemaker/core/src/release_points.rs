@@ -1,16 +1,17 @@
 //! Four places in game.rel choose a ball attachment from a roster ID. The skeleton belongs to
 //! the body source, even when the roster slot keeps a different name, voice, or stat row.
 use crate::binary::{put_u32, u32_at};
+use crate::rel_text::{GAME_TEXT, branch};
 use crate::{Error, Result};
 
 const COUNT: usize = 54;
-const RETAIL_TEXT_SIZE: usize = 0x16e3a4;
+const RETAIL_TEXT_SIZE: usize = GAME_TEXT.retail_size;
 // Section-relative instruction, unmodified lha, destination register.
 const READS: [(usize, u32, u32); 4] = [
     (0x0b9b4, 0xa8bf017a, 5),  // held ball, including throws and impact drops
     (0x69d3c, 0xa803017a, 0),  // separate wand-ball sprite
     (0x7335c, 0xa804011a, 0),  // Exhibition pitcher
-    (0x144760, 0xa81b017a, 0), // Wall Ball player
+    (0x144760, 0xa81b017a, 0), // Piranha Panic player
 ];
 
 fn attachment_class(id: usize) -> usize {
@@ -19,11 +20,6 @@ fn attachment_class(id: usize) -> usize {
         33..=36 => 33, // all four Magikoopa wands
         _ => 0,        // ordinary hands
     }
-}
-
-fn branch(from: usize, to: usize) -> u32 {
-    // Every target is in the same <2 MiB text section. Branch without changing LR.
-    0x48000000 | (to.wrapping_sub(from) as u32 & 0x03fffffc)
 }
 
 fn unexpected() -> Error {
@@ -41,7 +37,7 @@ pub(crate) fn patch(rel: &mut Vec<u8>, slots: &[usize], sources: &[usize]) -> Re
         return Ok(false);
     }
 
-    let (text_start, text_len) = text_section(rel)?;
+    let (text_start, text_len) = GAME_TEXT.bounds(rel)?;
     if text_len != RETAIL_TEXT_SIZE {
         return Err(unexpected());
     }
@@ -76,73 +72,8 @@ pub(crate) fn patch(rel: &mut Vec<u8>, slots: &[usize], sources: &[usize]) -> Re
         }
         put_u32(rel, text_start + site, branch(site, entry))?;
     }
-    append_text(rel, extra)?;
+    GAME_TEXT.append(rel, extra)?;
     Ok(true)
-}
-
-/// File offset and size of game.rel's executable section, after checking the retail layout the
-/// appended stubs rely on.
-pub(crate) fn text_section(rel: &[u8]) -> Result<(usize, usize)> {
-    let section_table = u32_at(rel, 0x10)? as usize;
-    let text_entry = section_table + 8;
-    let text_start = (u32_at(rel, text_entry)? & !1) as usize;
-    let text_len = u32_at(rel, text_entry + 4)? as usize;
-    let imports = u32_at(rel, 0x28)? as usize;
-    let import_size = u32_at(rel, 0x2c)? as usize;
-    if u32_at(rel, 0)? != 3
-        || u32_at(rel, 0x1c)? != 3
-        || section_table != 0x4c
-        || u32_at(rel, 0x0c)? != 17
-        || text_start != 0xd4
-        || text_len < RETAIL_TEXT_SIZE
-        || !text_len.is_multiple_of(4)
-        || text_start + text_len > imports
-        || imports + import_size > rel.len()
-        || import_size != 16
-    {
-        return Err(unexpected());
-    }
-    Ok((text_start, text_len))
-}
-
-/// Append to executable section 1 so OSLink flushes the new instructions. Keep all existing
-/// section-relative addresses, relocation records and section alignments intact.
-pub(crate) fn append_text(rel: &mut Vec<u8>, mut extra: Vec<u8>) -> Result<()> {
-    let (text_start, text_len) = text_section(rel)?;
-    let section_table = 0x4c;
-    let text_entry = section_table + 8;
-    let end = text_start + text_len;
-    let imports = u32_at(rel, 0x28)? as usize;
-    extra.resize(extra.len().next_multiple_of(32), 0);
-    let growth = extra.len() as u32;
-    // Shift file offsets only. Section-relative relocation sites and addends stay valid.
-    let mut fields = Vec::new();
-    for index in 2..17 {
-        let field = section_table + index * 8;
-        let old = u32_at(rel, field)?;
-        if old != 0 {
-            if ((old & !1) as usize) < end {
-                return Err(unexpected());
-            }
-            fields.push((field, old));
-        }
-    }
-    for field in (imports + 4..imports + 16)
-        .step_by(8)
-        .chain([0x24, 0x28, 0x48])
-    {
-        let old = u32_at(rel, field)?;
-        if (old as usize) < end || (old as usize) > rel.len() {
-            return Err(unexpected());
-        }
-        fields.push((field, old));
-    }
-    for (field, old) in fields {
-        put_u32(rel, field, old + growth)?;
-    }
-    put_u32(rel, text_entry + 4, text_len as u32 + growth)?;
-    rel.splice(end..end, extra);
-    Ok(())
 }
 
 #[cfg(test)]
