@@ -139,7 +139,97 @@ fn install_lookup(dol: &mut Dol, site: u32, table: u32, fallback: u32, masks: &[
     )
 }
 
-pub(crate) fn patch(dol: &mut Dol, slots: &[usize], sources: &[usize]) -> Result<()> {
+// The player card's secondary frame selector is a local switch with six constant
+// returns. A byte per roster slot fits in its jump table, including IDs 52 and 53
+// which share the retail default. The retired case bodies hold two fielder lookups.
+const CARD: u32 = 0x80064918;
+const FRAMES: u32 = 0x80109124;
+const SWITCH: [u32; 9] = [
+    0x7c600734, 0x28000033, 0x41810044, 0x3c608011, 0x5400103a, 0x38639124, 0x7c03002e, 0x7c0903a6,
+    0x4e800420,
+];
+const FRAME_VALUES: [u8; 6] = [4, 1, 2, 5, 3, 0];
+const SPLASH: [u32; 11] = [
+    0x80063a14, 0x80063a8c, 0x80063ac0, 0x80063ae0, 0x80063b00, 0x80063b20, 0x80063b58, 0x80063b78,
+    0x80063b98, 0x80063bb8, 0x80063bd8,
+];
+const DEPTH: u32 = 0x80063e0c;
+
+fn patch_field_effects(dol: &mut Dol, models: &[u8; COUNT], ui_source: bool) -> Result<()> {
+    for (i, op) in SWITCH.iter().enumerate() {
+        expect(dol, CARD + 4 * i as u32, *op)?;
+    }
+    let cases = CARD + 4 * SWITCH.len() as u32;
+    for (i, &frame) in FRAME_VALUES.iter().enumerate() {
+        let addr = cases + 8 * i as u32;
+        expect(dol, addr, 0x38600000 | u32::from(frame))?;
+        expect(dol, addr + 4, 0x4e800020)?;
+    }
+    let mut frames = [0u8; COUNT];
+    for (i, frame) in frames[..52].iter_mut().enumerate() {
+        let addr = FRAMES + i as u32 * 4;
+        let offset = dol.u32(addr)?.wrapping_sub(cases);
+        if offset % 8 != 0 || offset / 8 >= FRAME_VALUES.len() as u32 {
+            return Err(Error::new(format!(
+                "Unrecognized player card frame at 0x{addr:08X}."
+            )));
+        }
+        *frame = FRAME_VALUES[(offset / 8) as usize];
+    }
+    for site in SPLASH {
+        expect(dol, site, 0x887b0252)?;
+    }
+    expect(dol, DEPTH, 0x88bb0252)?;
+
+    let selected = if ui_source {
+        models.map(|id| frames[id as usize])
+    } else {
+        frames
+    };
+    dol.write(FRAMES, &selected)?;
+    words(
+        dol,
+        CARD,
+        &[
+            0x7c600734, // extsh r0,r3
+            0x38600000, // li r3,0
+            RANGE_CHECK,
+            0x4d810020, // bgtlr
+            0x3c608011, // lis r3,FRAMES@ha
+            0x38639124, // addi r3,r3,FRAMES@l
+            0x7c6300ae, // lbzx r3,r3,r0
+            0x4e800020,
+        ],
+    )?;
+
+    // fn_800639BC saves LR and sets CR0 after each load. Its unrolled scale
+    // loop needs CTR and r0 intact. The Toad depth branch reads r5 twice.
+    for (dst, sites, stub) in [(3, &SPLASH[..], CARD + 32), (5, &[DEPTH][..], CARD + 56)] {
+        words(
+            dol,
+            stub,
+            &[
+                0x881b0252 | (dst << 21), // lbz dst,actor.character(r27)
+                RANGE_CHECK | (dst << 16),
+                0x4d810020,                                      // bgtlr
+                0x3d80800f | (dst << 16),                        // addis r12,dst,MODEL_IDS@ha
+                0x880c0000 | (dst << 21) | (MODEL_IDS & 0xffff), // lbz dst,MODEL_IDS@l(r12)
+                0x4e800020,
+            ],
+        )?;
+        for &site in sites {
+            words(dol, site, &[branch(site, stub)])?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn patch(
+    dol: &mut Dol,
+    slots: &[usize],
+    sources: &[usize],
+    ui_source: bool,
+) -> Result<()> {
     let mut models: [u8; COUNT] = std::array::from_fn(|i| i as u8);
     let mut needed = false;
     for (&slot, &source) in slots.iter().zip(sources) {
@@ -169,6 +259,7 @@ pub(crate) fn patch(dol: &mut Dol, slots: &[usize], sources: &[usize]) -> Result
     let same_end = 0x80024d24;
     let opposite = hand_masks(dol, OPPOSITE_HAND, opposite_end, &models)?;
     let same = hand_masks(dol, SAME_HAND, same_end, &models)?;
+    patch_field_effects(dol, &models, ui_source)?;
     install_lookup(dol, OPPOSITE_LOOKUP, OPPOSITE_HAND, opposite_end, &opposite)?;
     install_lookup(dol, SAME_LOOKUP, SAME_HAND, same_end, &same)?;
     dol.write(MODEL_IDS, &models)?;
@@ -224,11 +315,11 @@ mod tests {
 
     fn retail_fixture() -> Dol {
         let mut dol = Dol {
-            data: vec![0; 0x100000],
+            data: vec![0; 0x110000],
             sections: vec![Section {
                 offset: 0,
                 address: 0x80000000,
-                size: 0x100000,
+                size: 0x110000,
             }],
         };
         for (addr, instruction) in HOOKS {
@@ -253,6 +344,22 @@ mod tests {
                 words(&mut dol, table + 4 * (id - 14), &[target]).unwrap();
             }
         }
+        for &site in &SPLASH {
+            words(&mut dol, site, &[0x887b0252]).unwrap();
+        }
+        words(&mut dol, DEPTH, &[0x88bb0252]).unwrap();
+        words(&mut dol, CARD, &SWITCH).unwrap();
+        for (i, &frame) in FRAME_VALUES.iter().enumerate() {
+            words(
+                &mut dol,
+                CARD + 36 + 8 * i as u32,
+                &[0x38600000 | u32::from(frame), 0x4e800020],
+            )
+            .unwrap();
+        }
+        for id in 0..52 {
+            words(&mut dol, FRAMES + 4 * id, &[CARD + 36 + 8 * (id % 6)]).unwrap();
+        }
         dol
     }
 
@@ -260,7 +367,7 @@ mod tests {
     fn routes_hand_masks_in_both_directions_and_preserves_other_slots() {
         let mut dol = retail_fixture();
         assert_eq!(hand_model(&dol, 40).unwrap(), 40);
-        patch(&mut dol, &[1, 48, 40], &[41, 41, 2]).unwrap();
+        patch(&mut dol, &[1, 48, 40], &[41, 41, 2], true).unwrap();
         for slot in 0..COUNT {
             let model = match slot {
                 1 | 48 => 41,
@@ -282,7 +389,7 @@ mod tests {
     fn every_clone_gets_its_source_in_the_table_and_all_switch_sites_are_redirected() {
         let mut dol = retail_fixture();
         // Petey in a Toad slot, Boo in King Boo's slot, Mario in Monty's slot.
-        patch(&mut dol, &[29, 37, 18], &[38, 14, 0]).unwrap();
+        patch(&mut dol, &[29, 37, 18], &[38, 14, 0], true).unwrap();
         for slot in 0..COUNT {
             let model = match slot {
                 29 => 38,
@@ -324,19 +431,62 @@ mod tests {
     }
 
     #[test]
+    fn field_effects_follow_the_body_but_card_frames_follow_the_ui_setting() {
+        for ui_source in [true, false] {
+            let mut dol = retail_fixture();
+            let before = dol.data.clone();
+            patch(&mut dol, &[0, 52, 53], &[53, 3, 1], ui_source).unwrap();
+            assert_eq!(before.len(), dol.data.len());
+            for slot in 0..COUNT {
+                let source = match slot {
+                    0 => 53,
+                    52 => 3,
+                    53 => 1,
+                    _ => slot,
+                };
+                let icon = if ui_source { source } else { slot };
+                let expected = if icon < 52 { FRAME_VALUES[icon % 6] } else { 0 };
+                assert_eq!(dol.u8(FRAMES + slot as u32).unwrap(), expected);
+                assert_eq!(dol.u8(MODEL_IDS + slot as u32).unwrap(), source as u8);
+            }
+            for site in SPLASH {
+                assert_eq!(dol.u32(site).unwrap(), branch(site, CARD + 32));
+            }
+            assert_eq!(dol.u32(DEPTH).unwrap(), branch(DEPTH, CARD + 56));
+            assert_eq!(dol.u32(CARD + 80).unwrap(), 0x4e800020);
+            assert_eq!(dol.u32(FRAMES + 56).unwrap(), CARD + 36 + 8 * (14 % 6));
+        }
+    }
+
+    #[test]
     fn own_slots_leave_retail_code_intact_and_mismatches_fail_before_writing() {
         let mut dol = retail_fixture();
         let before = dol.data.clone();
-        patch(&mut dol, &[], &[]).unwrap();
-        patch(&mut dol, &[29, 30], &[29, 30]).unwrap();
+        patch(&mut dol, &[], &[], true).unwrap();
+        patch(&mut dol, &[29, 30], &[29, 30], true).unwrap();
         assert_eq!(dol.data, before);
-        for addr in [0x800114b0, 0x8004bb3c, 0x8004ac24, 0x80052470, 0x8001fd24] {
+        for addr in [
+            0x800114b0,
+            0x8004bb3c,
+            0x8004ac24,
+            0x80052470,
+            0x8001fd24,
+            CARD,
+            CARD + 76,
+            FRAMES,
+            FRAMES + 204,
+            DEPTH,
+            SPLASH[10],
+        ] {
             let mut damaged = retail_fixture();
             words(&mut damaged, addr, &[0]).unwrap();
             let before = damaged.data.clone();
-            assert!(patch(&mut damaged, &[30], &[2]).is_err(), "{addr:08X}");
+            assert!(
+                patch(&mut damaged, &[30], &[2], true).is_err(),
+                "{addr:08X}"
+            );
             assert_eq!(damaged.data, before);
         }
-        assert!(patch(&mut dol, &[54], &[2]).is_err());
+        assert!(patch(&mut dol, &[54], &[2], true).is_err());
     }
 }

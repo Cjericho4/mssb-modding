@@ -2377,7 +2377,7 @@ def clone(args, log=print, progress=None):
 
     # --- character special cases (setup/frame hooks, hit by pitch, captain star, ...) follow the body
     import charid_switches
-    charid_switches.patch_dol(dol, [(S, C) for S, _ in report])
+    charid_switches.patch_dol(dol, [(S, C) for S, _ in report], ui_source)
 
     if patch_step:
         patch_step(2, 4)

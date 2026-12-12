@@ -517,7 +517,7 @@ pub fn clone(
     // Before any descriptor changes: the check, and the copies below, read the clean tables (an
     // "Animations from" character can itself be a clone slot whose rows get replaced).
     let clean = dol.clone();
-    crate::goomba::patch(&mut dol, &slots, &srcs)?;
+    crate::goomba::patch(&mut dol, &slots, &srcs, args.ui_source)?;
     let mut rigs = anims::Rigs::default();
     let mut anim_plan = Vec::new();
     for &c in &sources {

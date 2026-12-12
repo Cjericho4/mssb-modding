@@ -470,7 +470,7 @@ def main():
             allowed.append((dol.off(cc.ADDR_ANIMPARAMS + (k * 54 + S) * 2), dol.off(cc.ADDR_ANIMPARAMS + (k * 54 + S) * 2) + 2))
     # the charID special cases (charid_switches.py): rebuilt on the retail DOL and compared exactly
     ref = cc.Dol(bytes(dol.data))
-    charid_switches.patch_dol(ref, [(S, C) for S, _ in slots])
+    charid_switches.patch_dol(ref, [(S, C) for S, _ in slots], ui_source)
     special = diff_ranges(dol.data, ref.data)
     check(all(pdol.data[a:b] == ref.data[a:b] for a, b in special), "charID special-case hooks and slot -> source table as charid_switches.py writes them (%d ranges)" % len(special))
     allowed += special

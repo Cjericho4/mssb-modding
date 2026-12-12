@@ -9,6 +9,7 @@ cases = [('default', []), ('dk', ['--source', 'dk', '--slot', '29:blue', '--slot
          ('peach-donor', ['--source', 'peach', '--slot', '44:green', '--ui', 'donor']),
          ('donor-keep', ['--source', 'dk', '--slot', '29', '--ui', 'donor', '--no-gameplay']),
          ('nostats', ['--source', 'luigi', '--slot', '29', '--no-stats']), ('nogameplay', ['--source', 'yoshi', '--slot', '31', '--no-gameplay']),
+         ('release', ['--source', 'petey', '--slot', '34', '--slot', '29']),
          ('goomba', ['--source', 'goomba', '--slot', '29']), ('boo-in-captain', ['--source', 'boo', '--slot', 'luigi'])]
 for label, opts in cases:
     outs = {}
@@ -28,12 +29,17 @@ for label, opts in cases:
         n += sum(a != b for a, b in zip(retail[off:off+size], xd.data[off:off+size]))
     for t in (cs.SAME_HAND, cs.OPPOSITE_HAND):
         assert pd.read(t, 136) == xd.read(t, 136), (label, hex(t))
+    assert pd.read(cs.FRAMES, 54) == xd.read(cs.FRAMES, 54), (label, "card frames")
     assert n and xd.read(cs.MODEL_IDS, 54) != rd.read(cs.MODEL_IDS, 54)
     # game.rel: header, section table, every site word and the whole appended stub block
     u = lambda b, o: struct.unpack_from('>I', b, o)[0]
     assert len(pr) == len(xr) and pr[:0xd4] == xr[:0xd4], (label, 'rel header')
     tl = u(xr, 0x58); assert tl > cs.RETAIL_TEXT_SIZE
     assert pr[0xd4 + cs.RETAIL_TEXT_SIZE:0xd4 + tl] == xr[0xd4 + cs.RETAIL_TEXT_SIZE:0xd4 + tl], (label, 'stubs')
+    if label == 'release':
+        for site in (0x0B9B4, 0x69D3C, 0x7335C, 0x144760):
+            i = 0xD4 + site
+            assert pr[i:i+4] == xr[i:i+4] and xr[i] == 0x48, (label, hex(site))
     star = '--no-stats' not in opts
     for k in range(12):
         s = 0xd4 + cs.CAPTAIN_FIRST + k * cs.CAPTAIN_STEP

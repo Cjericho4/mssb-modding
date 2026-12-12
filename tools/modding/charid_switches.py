@@ -26,7 +26,11 @@ def _b(src, dst, link=0):
     return 0x48000000 | ((dst - src) & 0x03FFFFFC) | link
 
 
-def patch_dol(dol, pairs):
+CARD = 0x80064918
+FRAMES = 0x80109124
+
+
+def patch_dol(dol, pairs, ui_source=True):
     """pairs: [(slot, source)].  dol: clone_character.Dol.  Returns True if main.dol changed."""
     models = list(range(COUNT))
     for s, c in pairs:
@@ -64,6 +68,29 @@ def patch_dol(dol, pairs):
         return bytes(out)
 
     opposite, same = masks(OPPOSITE_HAND, OPPOSITE_END), masks(SAME_HAND, SAME_END)
+    switch = [0x7C600734, 0x28000033, 0x41810044, 0x3C608011, 0x5400103A, 0x38639124, 0x7C03002E, 0x7C0903A6, 0x4E800420]
+    frames = {}
+    for n in (4, 1, 2, 5, 3, 0):
+        frames[CARD + 4 * len(switch)] = n
+        switch += [0x38600000 | n, 0x4E800020]
+    for i, word in enumerate(switch):
+        expect(CARD + i * 4, word)
+    try:
+        values = [frames[dol.u32(FRAMES + i * 4)] for i in range(52)] + [0, 0]
+    except KeyError:
+        raise SystemExit("Unrecognized player card frame.")
+    splash = [0x80063A14, 0x80063A8C, 0x80063AC0, 0x80063AE0, 0x80063B00, 0x80063B20,
+              0x80063B58, 0x80063B78, 0x80063B98, 0x80063BB8, 0x80063BD8]
+    for site in splash:
+        expect(site, 0x887B0252)
+    expect(0x80063E0C, 0x88BB0252)
+    dol.write(FRAMES, bytes(values[i] for i in models) if ui_source else bytes(values))
+    words(CARD, [0x7C600734, 0x38600000, RANGE_CHECK, 0x4D810020, 0x3C608011, 0x38639124, 0x7C6300AE, 0x4E800020])
+    for reg, sites, stub in ((3, splash, CARD + 32), (5, [0x80063E0C], CARD + 56)):
+        words(stub, [0x881B0252 | reg << 21, RANGE_CHECK | reg << 16, 0x4D810020, 0x3D80800F | reg << 16,
+                     0x880C0000 | reg << 21 | (MODEL_IDS & 0xFFFF), 0x4E800020])
+        for site in sites:
+            words(site, [_b(site, stub, 1)])
     for site, table, fallback, m in ((OPPOSITE_LOOKUP, OPPOSITE_HAND, OPPOSITE_END, opposite),
                                      (SAME_LOOKUP, SAME_HAND, SAME_END, same)):
         dol.write(table, m)
