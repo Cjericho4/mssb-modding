@@ -50,6 +50,13 @@ Only event IDs 0 through 28 are valid. For disc loads use `0x800F71D8`.
 For ARAM use master entry `486 + event`. Compare the packed bytes at the
 new blob offset. The loader test stops before asynchronous transfers.
 
+The captain and Challenge menus use the same two four-byte index rows.
+The LittleCoaks menu work at `a42920a64` identifies them at `.data+0x278C`
+and `.data+0x2FE7C`. The setup at `0x800126EC` uses words 5, 6, 9 and 11
+for one part and 7, 8, 10 and 12 for the other. A valid first word does
+not establish that the second part exists. The finished disc check reads
+both archives from ZZZZ.dat and verifies all eight offsets.
+
 The model viewer also has a separate tracking path. LittleCoaks work at
 `6125ae7db` matches the first step at `0x80038F08`. The viewer passes zero
 as the part offset. The record at `0x800F79B8` selects part 25 as the

@@ -475,6 +475,10 @@ from the repository root for a Goomba in slot 29. Pass each additional
 slot and body ID as a separate pair. The test needs Unicorn with PowerPC
 support and a clean extraction in `orig/GYQE01`.
 
+When menus.rel changes, check the two preview archives for each selected slot.
+Compare the packed bytes in the finished game with the clean archive. Check
+the layout, geometry, track and effect offsets for both parts.
+
 Read every edited REL back from the finished game through its DOL descriptor.
 Compare the unpacked size and digest with the prepared module. This check
 covers the instructions, jump tables, data and relocation records.

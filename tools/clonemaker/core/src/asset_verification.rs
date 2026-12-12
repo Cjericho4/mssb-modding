@@ -98,6 +98,56 @@ pub(super) fn compare_packed(
     Ok(())
 }
 
+fn verify_preview_parts(archive: &[u8], indices: &[u8], label: &str) -> Result<()> {
+    use crate::binary::u32_at;
+    // Both viewer paths test only word 5 before binding both four-part records.
+    for &index in indices {
+        let offset = u32_at(archive, usize::from(index) * 4)? as usize;
+        if offset < 15 * 4 || offset > archive.len().saturating_sub(4) {
+            return Err(Error::new(format!(
+                "{label}: invalid archive word {index} at {offset:#x}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn verify_menu_archives(
+    source: &Disc,
+    finished: &Disc,
+    rel: &[u8],
+    choices: &[Choice],
+) -> Result<()> {
+    use crate::menu::{MENU_MODELS, MENU_MODELS_C};
+    let header = crate::binary::rel_header(rel)?;
+    let &(start, size) = header
+        .sections
+        .get(5)
+        .ok_or_else(|| Error::new("menus.rel: missing data section".into()))?;
+    let data = rel
+        .get(start as usize..start as usize + size as usize)
+        .ok_or_else(|| Error::new("menus.rel: truncated data section".into()))?;
+    let mut checked = HashSet::new();
+    for (name, table, parts) in [("A", MENU_MODELS, 0x278c), ("C", MENU_MODELS_C, 0x2fe7c)] {
+        let indices = data
+            .get(parts..parts + 8)
+            .filter(|indices| *indices == [5, 6, 9, 11, 7, 8, 10, 12])
+            .ok_or_else(|| Error::new(format!("menus.rel: unknown preview {name} part indices")))?;
+        for choice in choices {
+            let slot = choice.slot;
+            let descriptor = Descriptor::parse(data, table + slot * 16)?;
+            if !checked.insert(descriptor.0) {
+                continue;
+            }
+            let label = format!("slot {slot}, menu preview {name}");
+            compare_packed(source, finished, descriptor, (0, 0), &label)?;
+            let archive = finished.load("ZZZZ.dat", descriptor, 0)?;
+            verify_preview_parts(&archive, indices, &label)?;
+        }
+    }
+    Ok(())
+}
+
 fn verify_hand_files(
     original: &Disc,
     finished: &Disc,
@@ -290,6 +340,9 @@ pub(super) fn verify(
                 "{name}: the finished module differs from the prepared patch"
             )));
         }
+        if *index == 0 {
+            verify_menu_archives(source_disc, disc, bytes, choices)?;
+        }
     }
     Ok(())
 }
@@ -359,6 +412,67 @@ mod tests {
                 .contains("slot 29, ARAM hand file 257: packed resource differs"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn a_valid_first_part_does_not_excuse_a_missing_second_part() {
+        let indices = [5, 6, 9, 11, 7, 8, 10, 12];
+        let mut archive = [0u8; 128];
+        for index in indices {
+            let start = usize::from(index) * 4;
+            archive[start..start + 4].copy_from_slice(&64u32.to_be_bytes());
+        }
+        verify_preview_parts(&archive, &indices, "test").unwrap();
+        for missing in [0u32, 20, 127, u32::MAX] {
+            archive[48..52].copy_from_slice(&missing.to_be_bytes());
+            let error = verify_preview_parts(&archive, &indices, "test").unwrap_err();
+            assert!(error.message.contains("word 12"), "{error}");
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the owner's extracted GYQE01 at MSSB_RETAIL_DISC"]
+    fn finished_iso_rejects_altered_menu_archives() {
+        for table in [crate::menu::MENU_MODELS, crate::menu::MENU_MODELS_C] {
+            let tmp = tempfile::tempdir().unwrap();
+            let iso = tmp.path().join("preview.iso");
+            let opts = CloneArgs {
+                disc: PathBuf::from(std::env::var_os("MSSB_RETAIL_DISC").unwrap()),
+                out: tmp.path().join("disc"),
+                iso: Some(iso.clone()),
+                source: "Goomba".into(),
+                slots: vec!["29".into()],
+                ..Default::default()
+            };
+            let mut progress = |_, label: &str| {
+                if label == "Checking finished clone assets" {
+                    let disc = Disc::iso(&iso)?;
+                    let dol = Dol::new(disc.system("main.dol")?)?;
+                    let rel = disc.load_rel(&dol, 0)?;
+                    let data = crate::binary::rel_header(&rel)?.sections[5].0 as usize;
+                    let desc = Descriptor::parse(&rel, data + table + 29 * 16)?;
+                    let files = fst_paths(&disc.system("fst.bin")?)?;
+                    let archive = files
+                        .iter()
+                        .find(|(_, p)| p == "ZZZZ.dat")
+                        .unwrap()
+                        .0
+                        .offset;
+                    let offset = u64::from(desc.0[2]) + 16;
+                    let byte = disc.read("ZZZZ.dat", offset, 1)?[0];
+                    let mut file = OpenOptions::new().write(true).open(&iso)?;
+                    file.seek(SeekFrom::Start(u64::from(archive) + offset))?;
+                    file.write_all(&[byte ^ 1])?;
+                }
+                Ok(())
+            };
+            let err = clone(&opts, &mut |_| {}, Some(&mut progress)).unwrap_err();
+            assert!(
+                err.message.contains("slot 29, menu preview")
+                    && err.message.contains("packed resource differs"),
+                "{err}"
+            );
+        }
     }
 
     #[test]
