@@ -816,6 +816,9 @@ def cli_checks(cli, probe, work, disc):
              ["--disc",str(disc),"--dry-run","--source","dk","--slot","29:blue","--slot","30:green"],
              ["--disc",str(disc),"--dry-run","--slot","29:blue","--slot","29:green"],
              ["--disc",str(disc),"--dry-run","--source","54"],
+             ["--disc",str(disc),"--dry-run","--source","dk","--slot","49"],
+             ["--disc",str(disc),"--dry-run","--source","dk","--slot","48"],
+             ["--disc",str(disc),"--dry-run","--source","dk","--slot","52"],
              ["--disc",str(disc),"--dry-run","--slot","12:blue"],
              ["--disc",str(work/"missing"),"--dry-run"],
              ["--disc",str(disc),"--list-slots"]]
@@ -1214,6 +1217,7 @@ def multi_case(cli, work, disc, label, opts, groups, expect_error=None, voice_li
 
 def multi_checks(cli, work, disc):
     multi_case(cli, work, disc, "mario-luigi", [], [("mario", ["29:blue", "30:green"]), ("luigi", ["44:purple"])])
+    multi_case(cli, work, disc, "late-slots", [], [("dk", ["49", "50"]), ("petey", ["51"]), ("goomba", ["53"])])
     multi_case(cli, work, disc, "early-slot", [], [("petey", ["luigi"]), ("dk", ["34"])])
     # two characters' voices into one family bank (both clones on Toad colours, donor menus)
     multi_case(cli, work, disc, "shared-bank", ["--ui", "donor"], [("mario", ["29:blue"]), ("luigi", ["30:green"])],
@@ -1238,6 +1242,7 @@ def grid_cases(full):
     yield "colour-word", ["--colour-word", "donor"]
     yield "custom", ["--slot", "29:hue=0.317,sat=1.1,keeplum=0.73"]
     yield "relocate-menu", ["--relocate-menu-art"]
+    yield "dk-dry-bones", ["--source", "dk", "--slot", "49", "--slot", "50", "--slot", "51"]
     if full:
         import clone_character as cc
         for src in range(54):

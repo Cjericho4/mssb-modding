@@ -464,8 +464,10 @@ def main():
                     (dol.off(cc.ADDR_GLOVE + S * 2), dol.off(cc.ADDR_GLOVE + S * 2) + 2),
                     (dol.off(cc.ADDR_MODELMAP + S * 2), dol.off(cc.ADDR_MODELMAP + S * 2) + 2),
                     (dol.off(cc.ADDR_ROWKIND + S), dol.off(cc.ADDR_ROWKIND + S) + 1),
-                    (dol.off(cc.ADDR_SUBITEM_FILES + S * 6 * 16), dol.off(cc.ADDR_SUBITEM_FILES + S * 6 * 16) + 6 * 16),
-                    (dol.off(cc.ADDR_JUMPTABLE + S * 4), dol.off(cc.ADDR_JUMPTABLE + S * 4) + 4)]
+                    (dol.off(cc.ADDR_SUBITEM_FILES + S * 6 * 16), dol.off(cc.ADDR_SUBITEM_FILES + S * 6 * 16) + 6 * 16)]
+        if S < cc.JUMPTABLE_CASES:
+            start = dol.off(cc.ADDR_JUMPTABLE + S * 4)
+            allowed.append((start, start + 4))
         for k in range(15):
             allowed.append((dol.off(cc.ADDR_ANIMPARAMS + (k * 54 + S) * 2), dol.off(cc.ADDR_ANIMPARAMS + (k * 54 + S) * 2) + 2))
     # the charID special cases (charid_switches.py): rebuilt on the retail DOL and compared exactly

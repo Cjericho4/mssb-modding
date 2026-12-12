@@ -2223,9 +2223,6 @@ def clone(args, log=print, progress=None):
             raise SystemExit("slot %d (%s) shares its ARAM body with other slots; pick a colour variant "
                              "(Toads 29-32, Shy Guys 44-47, ...) or a stand-alone character, or use --no-aram-overlay"
                              % (S, CHAR_NAMES[S]))
-        if S >= JUMPTABLE_CASES and src_case != default_case:
-            raise SystemExit("slot %d is outside the per-character setup switch (0..47) but %s needs its own case"
-                             % (S, CHAR_NAMES[C]))
 
     # --- source data
     if patch_step:

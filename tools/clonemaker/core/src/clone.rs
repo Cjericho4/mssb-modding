@@ -412,17 +412,11 @@ pub fn clone(
             Ok(default_case)
         }
     };
-    for ((s, _), &c) in clones.iter().zip(&srcs) {
+    for (s, _) in &clones {
         if use_overlay && dol.private_entry(*s)?.is_none() {
             return Err(Error::new(format!(
                 "slot {s} ({}) shares its ARAM body with other slots; pick a colour variant (Toads 29-32, Shy Guys 44-47, ...) or a stand-alone character, or use --no-aram-overlay",
                 CHAR_NAMES[*s]
-            )));
-        }
-        if *s >= 48 && case_of(c)? != default_case && !crate::goomba::is_goomba(c) {
-            return Err(Error::new(format!(
-                "slot {s} is outside the per-character setup switch (0..47) but {} needs its own case",
-                CHAR_NAMES[c]
             )));
         }
     }

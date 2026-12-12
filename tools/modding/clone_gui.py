@@ -216,13 +216,9 @@ class SlotChoice:
 def donor_choices(dol, source):
     """Slots that can hold a clone of `source`, colour variants (recommended) first, Toads first."""
     main = set(dol.read(ADDR_MAIN_CHARS, 32))
-    default_case = dol.u32(cc.ADDR_JUMPTABLE)
-    src_case = dol.u32(cc.ADDR_JUMPTABLE + source * 4) if source < cc.JUMPTABLE_CASES else default_case
     out = []
     for s in range(cc.NUM_CHARS):
         if s == source or cc.private_entry(dol, s) is None:
-            continue
-        if s >= cc.JUMPTABLE_CASES and src_case != default_case:
             continue
         fam = dol.family(s)
         if s not in main and fam[0] and not fam[3]:

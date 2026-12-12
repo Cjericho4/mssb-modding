@@ -51,10 +51,6 @@ const EDITS: [(u32, u32, u32); 9] = [
     (0x8001fd24, 0x3805fff0, 0x380cfff0), // subi r0, r12, 16
 ];
 
-pub(crate) fn is_goomba(id: usize) -> bool {
-    matches!(id, 40 | 41)
-}
-
 pub(crate) fn hand_model(dol: &Dol, slot: usize) -> Result<usize> {
     if slot >= COUNT {
         return Err(Error::new(format!("Invalid hand-model slot {slot}.")));
@@ -376,7 +372,11 @@ mod tests {
             };
             assert_eq!(hand_model(&dol, slot).unwrap(), model);
             for (table, default) in [(OPPOSITE_HAND, 2), (SAME_HAND, 1)] {
-                let expected = if is_goomba(model) { 0xff } else { default };
+                let expected = if matches!(model, 40 | 41) {
+                    0xff
+                } else {
+                    default
+                };
                 assert_eq!(dol.u8(table + slot as u32).unwrap(), expected);
             }
         }

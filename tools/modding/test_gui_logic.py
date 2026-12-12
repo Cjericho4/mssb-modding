@@ -141,7 +141,8 @@ def main():
     check(29 not in [c.id for c in ch29] and [s for s, _ in g.default_rows(ch29)][:3] == [30, 31, 32] and len(g.default_rows(ch29)) == 4,
           "Blue Toad source: its own slot excluded, still four rows %r" % g.default_rows(ch29))
     dk = g.donor_choices(dol, 2)
-    check(all(c.id < cc.JUMPTABLE_CASES for c in dk), "DK (own setup case): no slot >= 48 offered")
+    check({c.id for c in dk if c.id >= cc.JUMPTABLE_CASES} == {49, 50, 51, 53},
+          "DK can use the private entries after the setup table, but not shared entries 48 and 52")
     check(g.next_free_slot(ch, {29, 30}) == 31, "next free slot")
     hint = g.pick_hint(dol, 0, [29, 30, 31, 32, 1])
     check("several Toads" in hint and "every extra one" in hint and "pick Luigi" in hint, "pick hint: %s" % hint)
