@@ -1,7 +1,8 @@
 # Matchup manifest v1
 
 Clone Maker exports this file for two version 2 team sheets.
-Project Rio Stream Helper still needs an importer.
+Use the local Stream Helper test build for [the 18-player demo](showcase/README.md).
+The importer is separate from the published Stream Helper release.
 
 ## Live tracking
 
@@ -60,7 +61,7 @@ Its hashes and player data are synthetic.
 | `players[i]` | Use zero-based Rio roster order for each side. Index 0 is the first starting batter. |
 | `charId` | Use the final numeric Rio CharID. Keep it distinct from the fielding position. |
 | `sourceCharId` | Use the original body ID. Permit duplicates on both sides. |
-| `portraitSha256`, `logoSha256` | Resolve each digest to `assets/<digest>.png` inside the package. |
+| `portraitSha256`, `logoSha256` | Resolve each digest to `assets/<digest>.png` in a package. For a file picker, select the manifest and PNG files together. Match the bytes by digest. |
 
 Require two distinct team IDs and 18 distinct player IDs. Require 18 distinct
 game slots across the matchup. Require fielding positions 0 through 8 once
