@@ -19,6 +19,7 @@ use std::{
 };
 
 pub(crate) mod league;
+mod uniform;
 
 const FORMAT: &str = "mssb-tournament-team-v1";
 const BASE_SHA256: &str = "e3cd4dc92dd85f72b3dd10a95f2e075f612c197862b94c86466c64970f4efae9";
@@ -33,6 +34,8 @@ pub(crate) struct Team<S = usize> {
     pub(crate) format: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) league: Option<league::LeagueTeam>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    uniforms: Vec<uniform::Uniform>,
     pub(crate) player: String,
     pub(crate) rows: Vec<Batter<S>>,
 }
@@ -161,9 +164,16 @@ pub(super) fn portable_texture(
 pub(crate) fn portable_sheet(mut team: TeamSheet) -> Result<TeamSheet, String> {
     validate_sheet(&team)?;
     let mut total = 0;
-    for row in &mut team.rows {
-        let Some(source) = row.source else { continue };
-        for (name, encoded) in std::mem::take(&mut row.textures) {
+    let rows = team
+        .rows
+        .iter_mut()
+        .filter_map(|r| r.source.map(|source| (source, &mut r.textures)));
+    let kits = team
+        .uniforms
+        .iter_mut()
+        .map(|item| (item.source, &mut item.textures));
+    for (source, textures) in rows.chain(kits) {
+        for (name, encoded) in std::mem::take(textures) {
             let Some(png) = portable_texture(source, &name, &encoded)? else {
                 continue;
             };
@@ -171,9 +181,10 @@ pub(crate) fn portable_sheet(mut team: TeamSheet) -> Result<TeamSheet, String> {
             if total > MAX_TEAM_PNG {
                 return Err(format!("The exported texture pixels exceed the 2 MiB per picture or 16 MiB per team limit at {name}."));
             }
-            row.textures.insert(name, STANDARD.encode(png));
+            textures.insert(name, STANDARD.encode(png));
         }
     }
+    team.uniforms.retain(|item| !item.textures.is_empty());
     Ok(team)
 }
 
@@ -193,6 +204,7 @@ fn validate_roster<S: Copy + Into<Option<usize>>>(
     for_match: bool,
 ) -> Result<(), String> {
     league::validate_team(team)?;
+    uniform::validate(team)?;
     let player = team.player.trim();
     if (for_match && (player.is_empty() || ["CPU", "No Player Selected"].contains(&player)))
         || team.player.encode_utf16().count() > 30
@@ -244,10 +256,14 @@ fn validate_roster<S: Copy + Into<Option<usize>>>(
             stats::validate_saved
         };
         stat_check(&row.stats).map_err(|error| format!("Batter {}: {error}", i + 1))?;
-        if row.textures.len() > 64 {
-            return Err(format!("Batter {} exceeds 64 texture files.", i + 1));
+    }
+    let rows = team.rows.iter().map(|r| &r.textures);
+    let kits = team.uniforms.iter().map(|item| &item.textures);
+    for textures in rows.chain(kits) {
+        if textures.len() > 64 {
+            return Err("Use at most 64 textures per character.".into());
         }
-        for (name, encoded) in &row.textures {
+        for (name, encoded) in textures {
             let (bytes, pixels) = texture_data(name, encoded)?;
             byte_count += bytes.len();
             pixel_count += pixels;
@@ -294,7 +310,7 @@ fn assign(
     false
 }
 
-// Slot decisions depend only on v1 inputs, in Away then Home batting order, and the USA disc.
+// Resolve all texture layers before assigning stock slots.
 fn plan(rows: &[&Batter], donors: &BTreeMap<usize, Vec<usize>>) -> Result<Vec<usize>, String> {
     let sources: BTreeSet<_> = rows.iter().map(|r| r.source).collect();
     let mut owners = vec![None; 54];
@@ -456,7 +472,9 @@ pub(crate) fn build(
     }
     let disc = Disc::iso(base).map_err(message)?;
     let dol = Dol::new(disc.system("main.dol").map_err(message)?).map_err(message)?;
-    let rows: Vec<_> = away.rows.iter().chain(&home.rows).collect();
+    let visitors = uniform::resolve(away, uniform::Kit::Away)?;
+    let hosts = uniform::resolve(home, uniform::Kit::Home)?;
+    let rows: Vec<_> = visitors.iter().chain(&hosts).collect();
     let mut available = BTreeMap::new();
     for source in rows.iter().map(|r| r.source).collect::<BTreeSet<_>>() {
         let donors = api::donor_choices(&dol, source).map_err(message)?;
@@ -578,6 +596,7 @@ mod tests {
         Team {
             format: FORMAT.into(),
             league: None,
+            uniforms: Vec::new(),
             player: name.into(),
             rows: sources
                 .into_iter()
@@ -878,8 +897,11 @@ mod tests {
         let orig_dol = Dol::new(original.system("main.dol").unwrap()).unwrap();
         let patch_dol = Dol::new(patched.system("main.dol").unwrap()).unwrap();
         let doc: Value = serde_json::from_reader(File::open(&result.hud_path).unwrap()).unwrap();
-        for (side, team) in [("Away", &away), ("Home", &home)] {
-            for (i, row) in team.rows.iter().enumerate() {
+        for (side, team, kit) in [
+            ("Away", &away, uniform::Kit::Away),
+            ("Home", &home, uniform::Kit::Home),
+        ] {
+            for (i, row) in uniform::resolve(team, kit).unwrap().iter().enumerate() {
                 let slot = doc[format!("{side} Roster {i}")]["CharID"]
                     .as_u64()
                     .unwrap() as usize;

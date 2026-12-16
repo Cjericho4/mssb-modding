@@ -194,9 +194,29 @@ For a file that contains both lineups, choose **Matchup files → Import matchup
 5. Export each updated team. Share the saved matchup with both players. Do not create separate IDs on each computer.
 6. Build the matchup with two league sheets. Give the broadcaster `matchup.mssb.json`. Check the public names before you share it.
 
-The uniform ID, colors and numbers describe the team for the broadcast. Apply the game textures separately.
+Colors and jersey numbers describe the team for the broadcast. Paint the numbers on the game textures if you want them on the field.
 Two original sheets still work together. They do not produce a manifest.
 See the [manifest specification](docs/matchup/README.md) for the file format and live tracking limits.
+
+### Set up team uniforms
+
+1. Export a texture folder from Studio for each character on the team.
+2. Paint the uniform in the exported PNGs. Keep the names and dimensions.
+3. Select a league player in Game Plan. Open **Team uniforms**.
+4. Select **Both sides** to use a folder for every copy of this character.
+5. To change a texture for one side, choose a **Home** or **Away** folder.
+6. To change a texture for one player, select **Own textures** for that player.
+7. Export the team once. Both kits travel with the team file.
+
+Clone Maker applies the shared folder first. The matching side replaces files
+with the same name. The player folder takes priority over both. Each character
+uses its own texture layout. Repeat the setup for each different character.
+A player override replaces the complete picture. Include the jersey in that
+picture if the jersey and player details share a texture.
+
+The team file stores each folder once. The 16 MiB and 16 megapixel team
+limits include both kits and all player textures. Use the same version of
+Clone Maker on both computers.
 
 ### Play the matchup in Project Rio
 

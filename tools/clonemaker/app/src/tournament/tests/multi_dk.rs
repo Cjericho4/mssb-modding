@@ -14,7 +14,7 @@ fn colour(player: usize) -> [u8; 4] {
 }
 
 fn painted_team(side: &str, start: usize) -> Team {
-    let mut team = team(side, [DK; 9]);
+    let mut team = league_export::enrolled(side, start);
     for (index, row) in team.rows.iter_mut().enumerate() {
         let player = start + index;
         row.label = format!("{side} #{index}");
@@ -59,6 +59,25 @@ fn painted_lineups_keep_their_own_slots_across_both_sides() {
 fn painted_dks_survive_the_finished_disc_and_rio_lineup() {
     let away = painted_team("Away", 0);
     let home = painted_team("Home", 9);
+    let mut away = away;
+    let mut home = home;
+    for (team, kit) in [
+        (&mut away, uniform::Kit::Away),
+        (&mut home, uniform::Kit::Home),
+    ] {
+        team.uniforms = vec![
+            uniform::Uniform {
+                kit: uniform::Kit::Shared,
+                source: DK,
+                textures: team.rows[1].textures.clone(),
+            },
+            uniform::Uniform {
+                kit,
+                source: DK,
+                textures: std::mem::take(&mut team.rows[0].textures),
+            },
+        ];
+    }
     let tmp = tempfile::tempdir().unwrap();
     let base = PathBuf::from(std::env::var_os("MSSB_TOURNAMENT_BASE").unwrap());
     let result = build(&away, &home, &base, &tmp.path().join("match"), |s| {
@@ -66,6 +85,11 @@ fn painted_dks_survive_the_finished_disc_and_rio_lineup() {
     })
     .unwrap();
     assert_eq!(result.clone_count, 18);
+    let manifest: Value =
+        serde_json::from_reader(File::open(tmp.path().join("match/matchup.mssb.json")).unwrap())
+            .unwrap();
+    assert_eq!(manifest["away"]["uniformId"], "away");
+    assert_eq!(manifest["home"]["uniformId"], "home");
     let disc = Disc::iso(&result.iso_path).unwrap();
     let dol = Dol::new(disc.system("main.dol").unwrap()).unwrap();
     let retail = Disc::iso(&base).unwrap();

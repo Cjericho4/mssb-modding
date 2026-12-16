@@ -28,8 +28,14 @@ number, portrait and statistics record.
    on each occupied row. Keep empty rows free of both fields.
    Use the row label as the public name. A blank label uses the character
    name and batting spot. Never infer an ID from this name.
-3. Build both teams into one ISO. Supply the final textures for each player.
-   The uniform ID identifies the kit. It does not apply textures.
+3. Save optional team artwork in the v2 sheet's `uniforms` array.
+   Each item has a `kit` of `shared`, `home` or `away`, a numeric `source`
+   and a `textures` map of Studio filenames to base64 PNGs.
+   Use one item per kit and character. Merge by filename in this order.
+   Apply shared artwork first. Apply the side next. Apply player textures last.
+   Resolve the images before assigning game slots. Keep PNGs out of the manifest.
+   Use the side as `uniformId` when that kit exists. Otherwise use `shared`
+   if present. Keep the profile ID when neither kit applies.
 4. Verify the finished image. Use its final slot assignments and the exact
    starting `hud.json` bytes. Compute both SHA-256 values before Rio starts.
    Keep the portable HUD outside Rio's writable directory.
