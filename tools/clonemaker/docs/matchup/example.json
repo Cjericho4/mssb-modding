@@ -1,0 +1,241 @@
+{
+  "format": "mssb-matchup-v1",
+  "isoSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "hudSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "away": {
+    "teamId": "12345678-1234-4567-890a-000000000101",
+    "displayName": "River",
+    "abbreviation": "RIV",
+    "uniformId": "away",
+    "primaryColor": "#C04018",
+    "secondaryColor": "#FFFFFF",
+    "players": [
+      {
+        "playerId": "12345678-1234-4567-890a-000000000001",
+        "displayName": "Player 1",
+        "number": "01",
+        "charId": 0,
+        "sourceCharId": 2,
+        "fieldingPosition": 2,
+        "battingHand": 0,
+        "fieldingHand": 0,
+        "captain": true,
+        "star": false
+      },
+      {
+        "playerId": "12345678-1234-4567-890a-000000000002",
+        "displayName": "Player 2",
+        "number": "02",
+        "charId": 29,
+        "sourceCharId": 2,
+        "fieldingPosition": 3,
+        "battingHand": 1,
+        "fieldingHand": 0,
+        "captain": false,
+        "star": false
+      },
+      {
+        "playerId": "12345678-1234-4567-890a-000000000003",
+        "displayName": "Player 3",
+        "number": "03",
+        "charId": 31,
+        "sourceCharId": 2,
+        "fieldingPosition": 4,
+        "battingHand": 0,
+        "fieldingHand": 0,
+        "captain": false,
+        "star": false
+      },
+      {
+        "playerId": "12345678-1234-4567-890a-000000000004",
+        "displayName": "Player 4",
+        "number": "04",
+        "charId": 32,
+        "sourceCharId": 2,
+        "fieldingPosition": 5,
+        "battingHand": 1,
+        "fieldingHand": 0,
+        "captain": false,
+        "star": true
+      },
+      {
+        "playerId": "12345678-1234-4567-890a-000000000005",
+        "displayName": "Player 5",
+        "number": "05",
+        "charId": 34,
+        "sourceCharId": 2,
+        "fieldingPosition": 6,
+        "battingHand": 0,
+        "fieldingHand": 0,
+        "captain": false,
+        "star": false
+      },
+      {
+        "playerId": "12345678-1234-4567-890a-000000000006",
+        "displayName": "Player 6",
+        "number": "06",
+        "charId": 35,
+        "sourceCharId": 2,
+        "fieldingPosition": 7,
+        "battingHand": 1,
+        "fieldingHand": 0,
+        "captain": false,
+        "star": false
+      },
+      {
+        "playerId": "12345678-1234-4567-890a-000000000007",
+        "displayName": "Player 7",
+        "number": "07",
+        "charId": 36,
+        "sourceCharId": 2,
+        "fieldingPosition": 8,
+        "battingHand": 0,
+        "fieldingHand": 0,
+        "captain": false,
+        "star": false
+      },
+      {
+        "playerId": "12345678-1234-4567-890a-000000000008",
+        "displayName": "Player 8",
+        "number": "08",
+        "charId": 44,
+        "sourceCharId": 2,
+        "fieldingPosition": 0,
+        "battingHand": 1,
+        "fieldingHand": 0,
+        "captain": false,
+        "star": false
+      },
+      {
+        "playerId": "12345678-1234-4567-890a-000000000009",
+        "displayName": "Player 9",
+        "number": "09",
+        "charId": 45,
+        "sourceCharId": 2,
+        "fieldingPosition": 1,
+        "battingHand": 0,
+        "fieldingHand": 0,
+        "captain": false,
+        "star": false
+      }
+    ]
+  },
+  "home": {
+    "teamId": "12345678-1234-4567-890a-000000000102",
+    "displayName": "Summit",
+    "abbreviation": "SUM",
+    "uniformId": "home",
+    "primaryColor": "#205090",
+    "secondaryColor": "#FFFFFF",
+    "players": [
+      {
+        "playerId": "12345678-1234-4567-890a-000000000010",
+        "displayName": "Player 10",
+        "number": "10",
+        "charId": 2,
+        "sourceCharId": 2,
+        "fieldingPosition": 2,
+        "battingHand": 0,
+        "fieldingHand": 1,
+        "captain": true,
+        "star": false
+      },
+      {
+        "playerId": "12345678-1234-4567-890a-000000000011",
+        "displayName": "Player 11",
+        "number": "11",
+        "charId": 30,
+        "sourceCharId": 2,
+        "fieldingPosition": 3,
+        "battingHand": 1,
+        "fieldingHand": 1,
+        "captain": false,
+        "star": false
+      },
+      {
+        "playerId": "12345678-1234-4567-890a-000000000012",
+        "displayName": "Player 12",
+        "number": "12",
+        "charId": 3,
+        "sourceCharId": 2,
+        "fieldingPosition": 4,
+        "battingHand": 0,
+        "fieldingHand": 1,
+        "captain": false,
+        "star": false
+      },
+      {
+        "playerId": "12345678-1234-4567-890a-000000000013",
+        "displayName": "Player 13",
+        "number": "13",
+        "charId": 4,
+        "sourceCharId": 2,
+        "fieldingPosition": 5,
+        "battingHand": 1,
+        "fieldingHand": 1,
+        "captain": false,
+        "star": true
+      },
+      {
+        "playerId": "12345678-1234-4567-890a-000000000014",
+        "displayName": "Player 14",
+        "number": "14",
+        "charId": 5,
+        "sourceCharId": 2,
+        "fieldingPosition": 6,
+        "battingHand": 0,
+        "fieldingHand": 1,
+        "captain": false,
+        "star": false
+      },
+      {
+        "playerId": "12345678-1234-4567-890a-000000000015",
+        "displayName": "Player 15",
+        "number": "15",
+        "charId": 6,
+        "sourceCharId": 2,
+        "fieldingPosition": 7,
+        "battingHand": 1,
+        "fieldingHand": 1,
+        "captain": false,
+        "star": false
+      },
+      {
+        "playerId": "12345678-1234-4567-890a-000000000016",
+        "displayName": "Player 16",
+        "number": "16",
+        "charId": 7,
+        "sourceCharId": 2,
+        "fieldingPosition": 8,
+        "battingHand": 0,
+        "fieldingHand": 1,
+        "captain": false,
+        "star": false
+      },
+      {
+        "playerId": "12345678-1234-4567-890a-000000000017",
+        "displayName": "Player 17",
+        "number": "17",
+        "charId": 8,
+        "sourceCharId": 2,
+        "fieldingPosition": 0,
+        "battingHand": 1,
+        "fieldingHand": 1,
+        "captain": false,
+        "star": false
+      },
+      {
+        "playerId": "12345678-1234-4567-890a-000000000018",
+        "displayName": "Player 18",
+        "number": "18",
+        "charId": 9,
+        "sourceCharId": 2,
+        "fieldingPosition": 1,
+        "battingHand": 0,
+        "fieldingHand": 1,
+        "captain": false,
+        "star": false
+      }
+    ]
+  }
+}
