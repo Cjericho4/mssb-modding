@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {enroll,validateLeague,newId} from "../ui/league.mjs";
+import {moveBatter,swapFieldPosition} from "../ui/rio-roster.mjs";
+
+const profile = {displayName:"North",abbreviation:"NOR",uniformId:"home",primaryColor:"#112233",secondaryColor:"#ffffff"};
+const team = () => ({format:"mssb-tournament-team-v1",player:"Lobby",rows:Array.from({length:9},
+  (_,i)=>({source:i === 8 ? null : 2, pos:i, star:false, captain:i===0}))});
+
+test("IDs follow each DK through edits, serialization and reorder",()=>{
+  const legacy = team();
+  const saved = enroll(legacy,profile);
+  assert.equal(legacy.league, undefined);
+  assert.equal(saved.rows[8].playerId,undefined);
+  const id = saved.rows[1].playerId;
+  saved.rows[1].number="07";
+  saved.rows[1].label="New name";
+  saved.rows[1].source=1;
+  moveBatter(saved,1,5);
+  swapFieldPosition(saved,5,7);
+  const loaded = JSON.parse(JSON.stringify(saved));
+  validateLeague(loaded);
+  assert.equal(loaded.rows[5].playerId,id);
+  assert.equal(loaded.rows[5].number,"07");
+  assert.equal(loaded.league.teamId,saved.league.teamId);
+  assert.throws(()=>enroll(loaded,profile));
+});
+
+test("reject collisions, vacant identities and malformed profiles",()=>{
+  const saved = enroll(team(),profile);
+  for (const edit of [
+    t=>t.rows[1].playerId=t.rows[0].playerId,
+    t=>t.rows[8].playerId=newId(),
+    t=>t.rows[0].number="2222",
+    t=>t.league.uniformId="../file",
+    t=>t.format="mssb-tournament-team-v1",
+    t=>t.league.teamId="not-a-uuid"
+  ]) {
+    const changed = structuredClone(saved);
+    edit(changed);
+    assert.throws(()=>validateLeague(changed));
+  }
+});

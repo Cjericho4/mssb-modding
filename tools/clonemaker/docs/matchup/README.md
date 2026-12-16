@@ -1,7 +1,16 @@
 # Matchup manifest v1
 
-This document proposes a file format for Clone Maker and Project Rio Stream Helper.
-The current applications do not exchange this file.
+Clone Maker exports this file for two version 2 team sheets.
+Project Rio Stream Helper still needs an importer.
+
+## Live tracking limit
+
+In an offline Project Rio 2.2.0 test on Linux, an 18-DK game displayed distinct
+textures. Rio left the starting `hud.json` unchanged and did not create
+`decoded.hud.json` during play. The clean USA image with the same starting
+HUD produced both live files. The cause is under investigation.
+Require a fresh event before showing a live player card.
+Never treat a starting HUD as a live event.
 
 ## Purpose
 
@@ -12,19 +21,19 @@ number, portrait and statistics record.
 
 ## Produce the package
 
-1. Import two complete team sheets. Select the uniforms before the build.
-2. Resolve each team and player to a saved lowercase UUIDv4. Store the UUIDs in the team
-   library or a future version of the team sheet. Keep v1 team files unchanged.
-   The current reader rejects unknown fields. For legacy sheets, ask the
-   organizer to link existing players or create records once. Save the links
-   before export. Never infer a link from a label, character or batting order.
-3. Build both teams into one ISO. Apply the team uniform for each character
-   first. A player's override replaces the specified texture. Use the same
-   resolved images for both peers. The broadcaster does not need game textures.
+1. Open **League setup** once per team. Save each team as a
+   `mssb-tournament-team-v2` sheet. Keep the original v1 sheets.
+2. Store the team fields from the manifest in the sheet's `league` object.
+   Exclude `players` and optional art. Store `playerId` and optional `number`
+   on each occupied row. Keep empty rows free of both fields.
+   Use the row label as the public name. A blank label uses the character
+   name and batting spot. Never infer an ID from this name.
+3. Build both teams into one ISO. Supply the final textures for each player.
+   The uniform ID identifies the kit. It does not apply textures.
 4. Verify the finished image. Use its final slot assignments and the exact
    starting `hud.json` bytes. Compute both SHA-256 values before Rio starts.
    Keep the portable HUD outside Rio's writable directory.
-5. Write `matchup.mssb.json` and optional artwork into the staged output.
+5. Write `matchup.mssb.json` into the staged output. Clone Maker omits optional art.
    Publish the directory only after validation. Share only the manifest and
    supplied broadcast artwork with a broadcaster. Exclude game data and local paths.
 
