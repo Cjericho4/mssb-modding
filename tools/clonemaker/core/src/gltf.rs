@@ -7,6 +7,8 @@
 //! The body is the high-detail model of disc track 0 (`lbl_800F1D78[c*19]`), the banks are
 //! tracks 2..=18 of the same table. Textures reuse the Clone Maker decoder (`texture.rs`).
 mod goomba;
+mod jersey;
+pub(crate) use jersey::fit_dk;
 
 use crate::api::png_bytes;
 use crate::binary::Dol;
@@ -1477,6 +1479,7 @@ struct Group {
     positions: Vec<[f64; 3]>,
     normals: Vec<[f64; 3]>,
     uvs: Vec<[f64; 2]>,
+    uv_refs: Vec<(usize, usize)>,
     source_ids: Vec<usize>,
     triangles: Vec<[usize; 3]>,
     texture_id: Option<usize>,
@@ -1516,7 +1519,7 @@ fn gx_triangles(op: u8, v: &[usize]) -> Result<Vec<[usize; 3]>> {
 }
 
 /// Position, normal and TEX0 indices of each vertex in a display list.
-type Record = (usize, Option<usize>, Option<usize>);
+type Record = (usize, Option<usize>, Option<(usize, usize)>);
 
 /// Byte widths of POS, NRM, CLR0, CLR1, TEX0 and TEX1 in a display list's vertices, then the
 /// summed width of TEX2..TEX7 (read past, unused) (`vertex_layout`). Display state 2 holds the
@@ -1590,7 +1593,8 @@ fn decode_display_list(
                     if pos >= position_count {
                         return Err(bad(format!("GX position index {pos} >= {position_count}")));
                     }
-                    vertices.push((pos, indices[1], indices[4]));
+                    let tex_at = address - widths[4] - widths[5];
+                    vertices.push((pos, indices[1], indices[4].map(|idx| (idx, tex_at))));
                 }
                 let ids: Vec<usize> = (first..first + count).collect();
                 triangles.extend(gx_triangles(op, &ids)?);
@@ -1735,6 +1739,7 @@ fn geometry_descriptors(body: &[u8], geo: Option<usize>) -> Result<Vec<Descripto
                 positions: Vec::new(),
                 normals: Vec::new(),
                 uvs: Vec::new(),
+                uv_refs: Vec::new(),
                 source_ids: Vec::new(),
                 triangles,
                 texture_id,
@@ -1746,7 +1751,8 @@ fn geometry_descriptors(body: &[u8], geo: Option<usize>) -> Result<Vec<Descripto
                         .ok_or_else(|| bad("GX normal index exceeds normal array"))?;
                     group.normals.push(*normal);
                 }
-                if let Some(t) = t {
+                if let Some((t, at)) = t {
+                    group.uv_refs.push((t, at));
                     let uv = texcoords
                         .get(t)
                         .ok_or_else(|| bad("GX TEX0 index exceeds texture coordinate array"))?;

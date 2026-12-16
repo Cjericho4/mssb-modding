@@ -165,3 +165,41 @@ fn broadcast_contains_only_verified_art_and_manifest() {
         assert_eq!(rgba[(128 * 256 + 128) * 4 + 3], 255);
     }
 }
+
+#[test]
+fn fitted_dks_have_private_slots_and_keep_their_numbers() {
+    let mut away = enrolled("Away", 0);
+    let mut home = enrolled("Home", 9);
+    away.dk_jerseys = true;
+    home.dk_jerseys = true;
+    away.rows.swap(1, 5);
+    let rows: Vec<_> = away.rows.iter().chain(&home.rows).collect();
+    let jerseys: Vec<_> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| league::jersey(if i < 9 { &away } else { &home }, r, i >= 9).unwrap())
+        .collect();
+    let donors = BTreeMap::from([(2, (0..54).collect())]);
+    let slots = plan_with_jerseys(&rows, &donors, &jerseys).unwrap();
+    assert!(!slots.contains(&2));
+    assert_eq!(slots.iter().collect::<BTreeSet<_>>().len(), 18);
+    assert_eq!(jerseys[5].as_ref().unwrap().number, "01");
+    assert_eq!(jerseys[5].as_ref().unwrap().primary, [18, 52, 86]);
+    assert!(!jerseys[5].as_ref().unwrap().home);
+    assert!(jerseys[9].as_ref().unwrap().home);
+    let start = hud(&away, &home, &slots, &[[1, 0]; 54], BASE_SHA256);
+    let dir = tempfile::tempdir().unwrap();
+    league::export(dir.path(), &away, &home, &start, BASE_SHA256).unwrap();
+    let doc: Value =
+        serde_json::from_reader(File::open(dir.path().join("matchup.mssb.json")).unwrap()).unwrap();
+    assert_eq!(doc["away"]["uniformId"], "dk-away");
+    assert_eq!(doc["home"]["uniformId"], "dk-home");
+    assert_eq!(doc["away"]["players"][5]["number"], "01");
+    away.rows[1].number = None;
+    assert!(validate(&away).is_err());
+    assert!(league::jersey(&away, &away.rows[1], false).is_err());
+    away.rows[1].source = 1;
+    assert!(league::jersey(&away, &away.rows[1], false)
+        .unwrap()
+        .is_none());
+}

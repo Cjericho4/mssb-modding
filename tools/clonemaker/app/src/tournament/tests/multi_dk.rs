@@ -140,3 +140,42 @@ fn painted_dks_survive_the_finished_disc_and_rio_lineup() {
         }
     }
 }
+
+pub(super) fn check_number(bytes: &[u8], number: &str) {
+    const GLYPHS: [u64; 10] = [
+        0b11111_10001_10001_10001_10001_10001_11111,
+        0b00110_01110_00110_00110_00110_00110_11111,
+        0b11111_00001_00001_11111_10000_10000_11111,
+        0b11111_00001_00001_01111_00001_00001_11111,
+        0b10001_10001_10001_11111_00001_00001_00001,
+        0b11111_10000_10000_11111_00001_00001_11111,
+        0b11111_10000_10000_11111_10001_10001_11111,
+        0b11111_00001_00010_00100_01000_01000_01000,
+        0b11111_10001_10001_11111_10001_10001_11111,
+        0b11111_10001_10001_11111_00001_00001_11111,
+    ];
+    let model = Gpc::new(bytes.to_vec()).unwrap();
+    let shirt = &model.textures[8];
+    let pixels = decode_texture_rgba(&shirt.bytes(&model.data).unwrap(), shirt).unwrap();
+    let left = match number.len() {
+        1 => 30,
+        2 => 26,
+        3 => 23,
+        _ => panic!("invalid number"),
+    };
+    for (index, digit) in number.bytes().enumerate() {
+        let mut bits = 0u64;
+        for y in 5..12 {
+            for x in 0..5 {
+                let at = 4 * (y * shirt.w + left + 7 * index + x);
+                let [r, g, b] = [pixels[at], pixels[at + 1], pixels[at + 2]].map(u32::from);
+                bits = (bits << 1) | u64::from(299 * r + 587 * g + 114 * b < 180000);
+            }
+        }
+        assert_eq!(
+            bits,
+            GLYPHS[(digit - b'0') as usize],
+            "jersey {number} digit {index}"
+        );
+    }
+}

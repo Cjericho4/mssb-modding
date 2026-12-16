@@ -43,6 +43,11 @@ export function validateLeague(team) {
 export const kits = ["shared", "home", "away"];
 
 export function validateUniforms(team) {
+  if (team.dkJerseys !== undefined && typeof team.dkJerseys !== "boolean")
+    throw Error("Check the DK jersey setting.");
+  if (team.dkJerseys && (!team.league || team.rows.some(r => r.source === 2 && Object.keys(r.textures || {}).length) ||
+      (Array.isArray(team.uniforms) && team.uniforms.some(u => u.source === 2))))
+    throw Error("Fitted DK jerseys require a league team without DK texture overrides.");
   if (team.uniforms === undefined) return;
   if (!team.league || !Array.isArray(team.uniforms)) throw Error("Uniforms need a league team.");
   const used = new Set();

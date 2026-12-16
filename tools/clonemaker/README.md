@@ -194,10 +194,28 @@ For a file that contains both lineups, choose **Matchup files → Import matchup
 5. Export each updated team. Share the saved matchup with both players. Do not create separate IDs on each computer.
 6. Build the matchup with two league sheets. Check the public names. Give the broadcaster only the files in `Broadcast`. Use the top-level `matchup.mssb.json` for a text-only overlay.
 
-Colors and jersey numbers describe the team for the broadcast. Paint the numbers on the game textures if you want them on the field.
+Colors and numbers also appear on the field when you enable fitted DK jerseys.
 Two original sheets still work together. They do not produce a manifest.
 See the [manifest specification](docs/matchup/README.md) for the file format and live tracking limits.
 Try the [18-player DK demonstration](docs/matchup/showcase/README.md) with the sample matchup.
+
+### Fit numbered DK jerseys
+
+1. Select DK in a league lineup. Open **Team uniforms**.
+2. Remove the DK team textures and all DK player textures. Keep a copy of the old team if you need the artwork.
+3. Select **Fit numbered jerseys to every DK**. Repeat this step for the other team if necessary.
+4. Open **League** for each DK. Enter one to three digits. Select **Save league settings**. Use a different number for each teammate.
+5. Export the team. Build the matchup with the same version of Clone Maker on both computers.
+
+The home shirt is white. The away shirt is gray. The team colors set the trim.
+Light primary colors use dark numbers. Leading zeros stay on the shirt.
+Each fitted DK uses a separate donor slot. The original DK stays available.
+Other characters keep their usual textures. You can still edit each player's stats.
+
+Use the [numbered matchup](docs/matchup/showcase/DK-jerseys.matchup.json) to check the result.
+Check the pitcher and shortstop after a hit. Look for 34 and 13.
+The batting camera can hide part of the number.
+See [the fitting and verification steps](docs/matchup/showcase/README.md#verify-the-fitted-models).
 
 ### Set up team uniforms
 

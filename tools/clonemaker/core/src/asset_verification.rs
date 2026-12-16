@@ -33,6 +33,7 @@ pub(super) struct SlotAssets {
     choice: Choice,
     models: [Fingerprint; 2],
     body: Fingerprint,
+    fitted: bool,
     overlay: bool,
 }
 impl SlotAssets {
@@ -44,10 +45,15 @@ impl SlotAssets {
         body: &Gpc,
         colour: &Recolour,
         paint: Option<&Painted>,
+        jersey: Option<&crate::jersey::DkJersey>,
         overlay: bool,
     ) -> Result<Self> {
         let make = |original: &Gpc| -> Result<Fingerprint> {
             let mut target = original.clone();
+            if let Some(kit) = jersey {
+                kit.apply(&mut target)?;
+                return Ok(Fingerprint::of(&target.data));
+            }
             match paint {
                 Some(p) => {
                     p.paint(body, original, &mut target)?;
@@ -64,6 +70,7 @@ impl SlotAssets {
             } else {
                 Fingerprint::of(&body.data)
             },
+            fitted: jersey.is_some(),
             overlay,
         })
     }
@@ -303,7 +310,23 @@ pub(super) fn verify(
             } else {
                 source_overlay
             };
-            if dol.pair(slot)? != (source_body, overlay) {
+            let expected = if r.fitted {
+                let [kind, raw, offset, packed] = dol.desc(ADDR_MASTER, overlay as usize)?.0;
+                let limit = dol.desc(ADDR_MASTER, 515)?.0[3];
+                if kind != 0x40b
+                    || raw != (0x40000000 | r.body.size as u32)
+                    || packed == 0
+                    || offset.checked_add(packed).is_none_or(|end| end > limit)
+                {
+                    return Err(Error::new(format!(
+                        "slot {slot}: invalid fitted ARAM body descriptor"
+                    )));
+                }
+                (overlay, -1)
+            } else {
+                (source_body, overlay)
+            };
+            if dol.pair(slot)? != expected {
                 return Err(Error::new(format!(
                     "slot {slot}: wrong ARAM body or overlay index"
                 )));

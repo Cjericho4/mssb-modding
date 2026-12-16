@@ -57,3 +57,19 @@ test("uniform folders belong to the team and survive lineup changes",async()=>{
   assert.throws(()=>validateUniforms({...updated,uniforms:[...updated.uniforms,...updated.uniforms]}));
   assert.throws(()=>updateUniform(team(),"home",2,{"kit.png":"test"}));
 });
+
+test("fitted jerseys apply only to unpainted league DKs",async()=>{
+  const {validateUniforms,updateUniform}=await import("../ui/league.mjs");
+  const club={...enroll(team(),profile),dkJerseys:true};
+  club.rows[2].number="07";
+  moveBatter(club,2,5);
+  const saved=JSON.parse(JSON.stringify(club));
+  validateUniforms(saved);
+  assert.equal(saved.rows[5].number,"07");
+  assert.throws(()=>validateUniforms({...team(),dkJerseys:true}));
+  assert.throws(()=>validateUniforms({...saved,dkJerseys:"false"}));
+  assert.throws(()=>updateUniform(saved,"shared",2,{"kit.png":"red"}));
+  assert.equal(updateUniform(saved,"home",1,{"kit.png":"red"}).dkJerseys,true);
+  saved.rows[1].textures={"kit.png":"blue"};
+  assert.throws(()=>validateUniforms(saved));
+});

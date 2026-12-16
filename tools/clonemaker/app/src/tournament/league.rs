@@ -15,6 +15,33 @@ pub(crate) struct LeagueTeam {
     secondary_color: String,
 }
 
+pub(super) fn jersey(
+    team: &Team,
+    row: &Batter,
+    home: bool,
+) -> Result<Option<mssb_clone_core::jersey::DkJersey>, String> {
+    if !team.dk_jerseys || row.source != 2 {
+        return Ok(None);
+    }
+    let info = team
+        .league
+        .as_ref()
+        .ok_or("Choose a league team for DK jerseys.")?;
+    let rgb = |v: &str| {
+        let [r, g, b, _] = art::color(v);
+        [r, g, b]
+    };
+    Ok(Some(mssb_clone_core::jersey::DkJersey {
+        home,
+        primary: rgb(&info.primary_color),
+        secondary: rgb(&info.secondary_color),
+        number: row
+            .number
+            .clone()
+            .ok_or("Give each fitted DK a jersey number.")?,
+    }))
+}
+
 fn valid_id(value: &str) -> bool {
     Uuid::parse_str(value).is_ok_and(|id| {
         id.get_version() == Some(Version::Random)
@@ -141,7 +168,9 @@ pub(super) fn export(
         } else {
             uniform::Kit::Home
         };
-        if team.uniforms.iter().any(|u| u.kit == side) {
+        if team.dk_jerseys && team.rows.iter().any(|r| r.source == 2) {
+            value["uniformId"] = json!(if name == "Away" { "dk-away" } else { "dk-home" });
+        } else if team.uniforms.iter().any(|u| u.kit == side) {
             value["uniformId"] = json!(side);
         } else if team.uniforms.iter().any(|u| u.kit == uniform::Kit::Shared) {
             value["uniformId"] = json!(uniform::Kit::Shared);

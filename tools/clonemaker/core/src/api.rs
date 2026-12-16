@@ -142,6 +142,7 @@ pub fn default_rows(choices: &[SlotChoice]) -> Vec<CloneRow> {
             slot,
             colour: colour.into(),
             textures: None,
+            jersey: None,
             anims: None,
             source: None,
             regions: None,
@@ -615,6 +616,9 @@ pub struct CloneRow {
     /// Folder of painted textures for this clone (`export_textures`), if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub textures: Option<PathBuf>,
+    /// Fit a numbered shirt to a DK clone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jersey: Option<crate::jersey::DkJersey>,
     /// "Animations from" (#9): the charID whose animations this clone plays; none = the source's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anims: Option<usize>,
@@ -677,6 +681,9 @@ pub fn validate_job(job: &Job, free_bytes: Option<u64>) -> Result<()> {
     check_id(job.source)?;
     for row in &job.clones {
         check_id(row.slot)?;
+        if let Some(kit) = &row.jersey {
+            kit.validate_for(row.source_or(job.source), row.textures.is_some())?;
+        }
         stats::validate(&row.stats)?;
         if let Some(a) = row.anims {
             check_id(a)?;
@@ -922,6 +929,11 @@ pub fn run_job(job: &Job, emit: &dyn Fn(Event), cancel: &AtomicBool) -> Result<D
                 ColourWord::Clone
             },
             force: true,
+            jerseys: job
+                .clones
+                .iter()
+                .filter_map(|r| Some((r.slot, r.jersey.clone()?)))
+                .collect(),
             textures: job
                 .clones
                 .iter()

@@ -36,6 +36,12 @@ pub(crate) struct Team<S = usize> {
     pub(crate) league: Option<league::LeagueTeam>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     uniforms: Vec<uniform::Uniform>,
+    #[serde(
+        default,
+        rename = "dkJerseys",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    dk_jerseys: bool,
     pub(crate) player: String,
     pub(crate) rows: Vec<Batter<S>>,
 }
@@ -204,6 +210,16 @@ fn validate_roster<S: Copy + Into<Option<usize>>>(
     for_match: bool,
 ) -> Result<(), String> {
     league::validate_team(team)?;
+    if team.dk_jerseys
+        && (team.league.is_none()
+            || team.uniforms.iter().any(|u| u.source == 2)
+            || team
+                .rows
+                .iter()
+                .any(|row| row.source.into() == Some(2) && !row.textures.is_empty()))
+    {
+        return Err("Fitted DK jerseys require a league team without DK texture overrides.".into());
+    }
     uniform::validate(team)?;
     let player = team.player.trim();
     if (for_match && (player.is_empty() || ["CPU", "No Player Selected"].contains(&player)))
@@ -220,6 +236,12 @@ fn validate_roster<S: Copy + Into<Option<usize>>>(
     let mut pixel_count = 0;
     for (i, row) in team.rows.iter().enumerate() {
         let source = row.source.into();
+        if for_match && team.dk_jerseys && source == Some(2) && row.number.is_none() {
+            return Err(format!(
+                "Give DK at batting spot {} a jersey number.",
+                i + 1
+            ));
+        }
         if source.is_some_and(|id| id >= 54) || row.pos >= 9 || !positions.insert(row.pos) {
             return Err(format!(
                 "Check the source and unique field position of batter {}.",
@@ -311,14 +333,27 @@ fn assign(
 }
 
 // Resolve all texture layers before assigning stock slots.
+#[cfg(test)]
 fn plan(rows: &[&Batter], donors: &BTreeMap<usize, Vec<usize>>) -> Result<Vec<usize>, String> {
+    plan_with_jerseys(rows, donors, &[])
+}
+fn plan_with_jerseys(
+    rows: &[&Batter],
+    donors: &BTreeMap<usize, Vec<usize>>,
+    jerseys: &[Option<mssb_clone_core::jersey::DkJersey>],
+) -> Result<Vec<usize>, String> {
     let sources: BTreeSet<_> = rows.iter().map(|r| r.source).collect();
     let mut owners = vec![None; 54];
     for &source in &sources {
         let stock = rows
             .iter()
             .enumerate()
-            .filter(|(_, r)| r.source == source && r.stats.is_empty() && r.textures.is_empty())
+            .filter(|(i, r)| {
+                jerseys.get(*i).is_none_or(Option::is_none)
+                    && r.source == source
+                    && r.stats.is_empty()
+                    && r.textures.is_empty()
+            })
             .min_by_key(|(i, r)| (!r.captain, *i));
         if let Some((i, _)) = stock {
             owners[source] = Some(i);
@@ -475,12 +510,17 @@ pub(crate) fn build(
     let visitors = uniform::resolve(away, uniform::Kit::Away)?;
     let hosts = uniform::resolve(home, uniform::Kit::Home)?;
     let rows: Vec<_> = visitors.iter().chain(&hosts).collect();
+    let jerseys = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| league::jersey(if i < 9 { away } else { home }, r, i >= 9))
+        .collect::<Result<Vec<_>, _>>()?;
     let mut available = BTreeMap::new();
     for source in rows.iter().map(|r| r.source).collect::<BTreeSet<_>>() {
         let donors = api::donor_choices(&dol, source).map_err(message)?;
         available.insert(source, donors.into_iter().map(|d| d.id).collect());
     }
-    let slots = plan(&rows, &available)?;
+    let slots = plan_with_jerseys(&rows, &available, &jerseys)?;
     let stage = tempfile::Builder::new()
         .prefix(".mssb-match-")
         .tempdir_in(parent)
@@ -490,7 +530,7 @@ pub(crate) fn build(
         .tempdir_in(stage.path())
         .map_err(message)?;
     let mut clones = Vec::new();
-    for (&slot, row) in slots.iter().zip(rows.iter()) {
+    for (i, (&slot, row)) in slots.iter().zip(rows.iter()).enumerate() {
         if slot == row.source {
             continue;
         }
@@ -505,6 +545,7 @@ pub(crate) fn build(
             textures = Some(dir);
         }
         clones.push(CloneRow {
+            jersey: jerseys[i].clone(),
             slot,
             source: Some(row.source),
             colour: "original".into(),
@@ -594,6 +635,7 @@ mod tests {
 
     fn team(name: &str, sources: [usize; 9]) -> Team {
         Team {
+            dk_jerseys: false,
             format: FORMAT.into(),
             league: None,
             uniforms: Vec::new(),
@@ -897,6 +939,11 @@ mod tests {
         let orig_dol = Dol::new(original.system("main.dol").unwrap()).unwrap();
         let patch_dol = Dol::new(patched.system("main.dol").unwrap()).unwrap();
         let doc: Value = serde_json::from_reader(File::open(&result.hud_path).unwrap()).unwrap();
+        if away.dk_jerseys || home.dk_jerseys {
+            let bytes = patch_dol.blob_alloc_size().unwrap();
+            println!("ARAM blob {bytes} bytes");
+            assert!(bytes <= 0x1000000 - 0x804000);
+        }
         for (side, team, kit) in [
             ("Away", &away, uniform::Kit::Away),
             ("Home", &home, uniform::Kit::Home),
@@ -905,6 +952,33 @@ mod tests {
                 let slot = doc[format!("{side} Roster {i}")]["CharID"]
                     .as_u64()
                     .unwrap() as usize;
+                if team.dk_jerseys && row.source == 2 {
+                    assert_ne!(slot, 2);
+                    let (body, overlay) = patch_dol.pair(slot).unwrap();
+                    assert_eq!(overlay, -1);
+                    assert_eq!(
+                        body as usize,
+                        orig_dol.private_entry(slot).unwrap().unwrap()
+                    );
+                    let actual = patched.effective_body(&patch_dol, slot).unwrap();
+                    assert!(actual == patched.load_subfile(&patch_dol, slot * 19).unwrap());
+                    let number = row.number.as_deref().unwrap();
+                    multi_dk::check_number(&actual, number);
+                    multi_dk::check_number(
+                        &patched.load_subfile(&patch_dol, slot * 19 + 1).unwrap(),
+                        number,
+                    );
+                    assert!(actual != original.effective_body(&orig_dol, 2).unwrap());
+                    assert!(
+                        patched.load_subfile(&patch_dol, slot * 19 + 1).unwrap()
+                            != original.load_subfile(&orig_dol, 39).unwrap()
+                    );
+                    assert!(
+                        patched.effective_body(&patch_dol, 2).unwrap()
+                            == original.effective_body(&orig_dol, 2).unwrap()
+                    );
+                    continue;
+                }
                 if slot == row.source || !row.textures.is_empty() {
                     continue;
                 }
