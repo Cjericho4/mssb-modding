@@ -3,13 +3,13 @@
 Clone Maker exports this file for two version 2 team sheets.
 Project Rio Stream Helper still needs an importer.
 
-## Live tracking limit
+## Live tracking
 
-In an offline Project Rio 2.2.0 test on Linux, an 18-DK game displayed distinct
-textures. Rio left the starting `hud.json` unchanged and did not create
-`decoded.hud.json` during play. The clean USA image with the same starting
-HUD produced both live files. The cause is under investigation.
-Require a fresh event before showing a live player card.
+Keep the retail size and section addresses of `game.rel`. Project Rio 2.2.0
+stopped reporting pitches when 864 bytes of padding expanded the text section.
+Clone Maker resolves fixed DOL addresses at build time. It uses the free space
+in the relocation table for a separate executable section.
+Check both HUD files after a pitch. Verify all 18 slots against the manifest.
 Never treat a starting HUD as a live event.
 
 ## Purpose

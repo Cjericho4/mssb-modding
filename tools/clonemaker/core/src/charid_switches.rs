@@ -1,7 +1,7 @@
 //! game.rel and challenge.rel code that special-cases a character by roster ID. A clone keeps its slot's ID but
 //! wears its source's body, voice and (by default) stat row, so these tests must see the source.
 //!
-//! A direct ID test starts at the instruction that loads the ID. It becomes a branch to a stub appended to the
+//! A direct ID test starts at the instruction that loads the ID. It becomes a branch to a stub in a separate
 //! executable section, which repeats the load and looks the ID up in the slot-to-source table
 //! that `goomba.rs` writes into main.dol (`MODEL_IDS`, a fixed address, so no relocation is
 //! needed). The stubs use no LR, so leaf functions are fine; every site compares again before
@@ -207,7 +207,8 @@ fn sites(captain_star: bool) -> Vec<Site> {
 /// is false when the stat rows were not copied: the star byte is then the slot's own, and the
 /// retail test on the slot's ID is the matching one. Returns whether game.rel changed.
 pub(crate) fn patch(
-    rel: &mut Vec<u8>,
+    code: &mut crate::game_code::GameCode,
+    rel: &mut [u8],
     slots: &[usize],
     sources: &[usize],
     captain_star: bool,
@@ -223,7 +224,7 @@ pub(crate) fn patch(
     if slots.iter().chain(sources).any(|&id| id >= COUNT) {
         return Err(unexpected());
     }
-    let (text_start, text_len) = GAME_TEXT.bounds(rel)?;
+    let (text_start, _) = GAME_TEXT.bounds(rel)?;
     let sites = sites(captain_star);
     let relocated = relocated_text_words(rel)?;
     for &(site, load, reg, scratch) in &sites {
@@ -252,7 +253,7 @@ pub(crate) fn patch(
     }
     let mut extra = Vec::new();
     for &(site, load, reg, scratch) in &sites {
-        let entry = text_len + extra.len();
+        let entry = code.next() + extra.len();
         let body = model_lookup(entry, site, load, reg, scratch);
         for word in body {
             extra.extend_from_slice(&word.to_be_bytes());
@@ -260,13 +261,13 @@ pub(crate) fn patch(
         put_u32(rel, text_start + site, branch(site, entry))?;
     }
     for &(site, word, id) in family_sites {
-        let entry = text_len + extra.len();
+        let entry = code.next() + extra.len();
         for op in family_lookup(entry, site, word, id) {
             extra.extend_from_slice(&op.to_be_bytes());
         }
         put_u32(rel, text_start + site, branch(site, entry))?;
     }
-    GAME_TEXT.append(rel, extra)?;
+    code.push(extra);
     Ok(true)
 }
 
@@ -373,8 +374,8 @@ mod tests {
         ] {
             put_u32(&mut rel, field, value as u32).unwrap();
         }
-        // Module 0: SECTION 1, six NOPs to skip 6 * 0xffff bytes, a REL24 on the `bl` at
-        // text+0x6c6ec (just after the first site), END. Module 3: END only.
+        // Module 3: SECTION 1, six NOPs to skip 6 * 0xffff bytes, a REL24 on the `bl` at
+        // text+0x6c6ec (just after the first site), END.
         let mut stream = vec![(0u32, 202u32, 1u32)];
         stream.extend([(0xffff, 201, 0); 6]);
         stream.extend([(0xc6f2, 10, 0), (0, 203, 0)]);
@@ -386,7 +387,7 @@ mod tests {
             )
             .unwrap();
         }
-        put_u32(&mut rel, imports + 88, 203 << 8).unwrap();
+        crate::game_code::fixture_imports(&mut rel);
         for &(site, word, _) in FAMILY_SITES {
             put_u32(&mut rel, 0xd4 + site, word).unwrap();
         }
@@ -404,34 +405,38 @@ mod tests {
         rel
     }
 
+    fn apply(
+        rel: &mut [u8],
+        slots: &[usize],
+        sources: &[usize],
+        captain: bool,
+        donor: bool,
+    ) -> Result<bool> {
+        let mut code = crate::game_code::GameCode::new(rel)?;
+        let changed = patch(&mut code, rel, slots, sources, captain, donor)?;
+        code.install(rel)?;
+        Ok(changed)
+    }
     #[test]
     fn own_slots_and_no_clones_keep_the_retail_module() {
-        let mut bytes = vec![];
-        assert!(!patch(&mut bytes, &[], &[], true, false).unwrap());
-        assert!(!patch(&mut bytes, &[29, 2], &[29, 2], true, false).unwrap());
-        assert!(bytes.is_empty());
+        let mut bytes = fixture(RETAIL_TEXT_SIZE);
+        let original = bytes.clone();
+        assert!(!apply(&mut bytes, &[], &[], true, false).unwrap());
+        assert!(!apply(&mut bytes, &[29, 2], &[29, 2], true, false).unwrap());
+        assert_eq!(bytes, original);
     }
 
     #[test]
     fn each_site_jumps_to_a_stub_that_reloads_translates_and_returns() {
-        for (text_len, captain) in [
-            (RETAIL_TEXT_SIZE, true),
-            (RETAIL_TEXT_SIZE, false),
-            // after release_points has appended its own stubs
-            (RETAIL_TEXT_SIZE + 0x9c, true),
-        ] {
-            let mut rel = fixture(text_len);
+        for captain in [true, false] {
+            let mut rel = fixture(RETAIL_TEXT_SIZE);
+            let text_len = crate::game_code::GameCode::new(&rel).unwrap().next();
             let original = rel.clone();
-            assert!(patch(&mut rel, &[30], &[48], captain, false).unwrap());
+            assert!(apply(&mut rel, &[30], &[48], captain, false).unwrap());
             let sites = sites(captain);
             assert_eq!(sites.len(), if captain { 23 } else { 11 });
-            let growth = (sites.len() * 28).next_multiple_of(32);
-            assert_eq!(rel.len(), original.len() + growth);
-            assert_eq!(u32_at(&rel, 0x58).unwrap() as usize, text_len + growth);
-            assert_eq!(
-                u32_at(&rel, 0x5c).unwrap() as usize,
-                0xd4 + text_len + growth
-            );
+            assert_eq!(rel.len(), original.len());
+            assert_eq!(&rel[..0x84], &original[..0x84]);
             for (i, &(site, load, reg, scratch)) in sites.iter().enumerate() {
                 let stub = text_len + i * 28;
                 assert_eq!(u32_at(&rel, 0xd4 + site).unwrap(), branch(site, stub));
@@ -470,12 +475,11 @@ mod tests {
                 let site = 0xd4 + CAPTAIN_FIRST;
                 assert_eq!(u32_at(&rel, site).unwrap(), CAPTAIN_LOAD);
             }
-            // Everything after the text section only moved.
-            let end = 0xd4 + text_len;
             let imports = u32_at(&rel, 0x28).unwrap() as usize;
-            assert_eq!(imports, end + 0x40 + growth);
-            assert_eq!(rel[imports + 16..], original[end + 0x40 + 16..]);
-            assert_eq!(rel[..0x24], original[..0x24]);
+            assert_eq!(
+                &rel[0xd4 + RETAIL_TEXT_SIZE..imports + 88],
+                &original[0xd4 + RETAIL_TEXT_SIZE..imports + 88]
+            );
         }
     }
 
@@ -486,12 +490,12 @@ mod tests {
             let mut bad = pristine.clone();
             put_u32(&mut bad, 0xd4 + site, 0).unwrap();
             let before = bad.clone();
-            assert!(patch(&mut bad, &[29], &[2], false, true).is_err());
+            assert!(apply(&mut bad, &[29], &[2], false, true).is_err());
             assert_eq!(bad, before);
         }
         for donor in [false, true] {
             let mut rel = pristine.clone();
-            assert!(patch(&mut rel, &[29], &[2], true, donor).unwrap());
+            assert!(apply(&mut rel, &[29], &[2], true, donor).unwrap());
             for &(site, word, _) in FAMILY_SITES {
                 let op = u32_at(&rel, 0xd4 + site).unwrap();
                 if donor {
@@ -509,7 +513,7 @@ mod tests {
             let mut rel = fixture(RETAIL_TEXT_SIZE);
             put_u32(&mut rel, 0xd4 + site, 0).unwrap();
             let before = rel.clone();
-            assert!(patch(&mut rel, &[30], &[38], false, false).is_err());
+            assert!(apply(&mut rel, &[30], &[38], false, false).is_err());
             assert_eq!(rel, before);
         }
 
@@ -521,16 +525,16 @@ mod tests {
         )
         .unwrap();
         let before = rel.clone();
-        assert!(patch(&mut rel, &[30], &[38], true, false).is_err());
+        assert!(apply(&mut rel, &[30], &[38], true, false).is_err());
         assert_eq!(rel, before);
-        assert!(patch(&mut rel, &[30], &[38], false, false).unwrap());
+        assert!(apply(&mut rel, &[30], &[38], false, false).unwrap());
 
         // A relocation that lands on a site word (here the first hit-by-pitch load).
         let mut rel = fixture(RETAIL_TEXT_SIZE);
         let imports = u32_at(&rel, 0x28).unwrap() as usize;
         put_u32(&mut rel, imports + 16 + 7 * 8, 0xc6de0a00).unwrap();
         let before = rel.clone();
-        assert!(patch(&mut rel, &[30], &[38], true, false).is_err());
+        assert!(apply(&mut rel, &[30], &[38], true, false).is_err());
         assert_eq!(rel, before);
     }
 }
