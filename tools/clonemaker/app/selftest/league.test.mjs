@@ -41,3 +41,19 @@ test("reject collisions, vacant identities and malformed profiles",()=>{
     assert.throws(()=>validateLeague(changed));
   }
 });
+
+test("uniform folders belong to the team and survive lineup changes",async()=>{
+  const {updateUniform,validateUniforms} = await import("../ui/league.mjs");
+  const club=enroll(team(),profile);
+  const first=updateUniform(club,"home",2,{"kit.png":"red"});
+  const both=updateUniform(first,"away",2,{"kit.png":"blue"});
+  const updated=updateUniform(both,"home",2,{"kit.png":"yellow"});
+  assert.equal(updated.uniforms.length,2);
+  assert.equal(updated.uniforms[0].textures["kit.png"],"blue");
+  assert.equal(first.uniforms[0].textures["kit.png"],"red");
+  moveBatter(updated,1,5);
+  assert.equal(updated.rows[5].textures,undefined);
+  assert.equal(updateUniform(updated,"home",2,null).uniforms.length,1);
+  assert.throws(()=>validateUniforms({...updated,uniforms:[...updated.uniforms,...updated.uniforms]}));
+  assert.throws(()=>updateUniform(team(),"home",2,{"kit.png":"test"}));
+});

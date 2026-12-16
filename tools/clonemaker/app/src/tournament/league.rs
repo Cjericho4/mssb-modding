@@ -125,6 +125,16 @@ pub(super) fn export(
     let mut used = BTreeSet::new();
     let mut side = |name: &str, team: &Team, info: &LeagueTeam| -> Result<Value, String> {
         let mut value = serde_json::to_value(info).map_err(message)?;
+        let side = if name == "Away" {
+            uniform::Kit::Away
+        } else {
+            uniform::Kit::Home
+        };
+        if team.uniforms.iter().any(|u| u.kit == side) {
+            value["uniformId"] = json!(side);
+        } else if team.uniforms.iter().any(|u| u.kit == uniform::Kit::Shared) {
+            value["uniformId"] = json!(uniform::Kit::Shared);
+        }
         let mut players = Vec::with_capacity(9);
         for (i, row) in team.rows.iter().enumerate() {
             let entry = &starting[format!("{name} Roster {i}")];

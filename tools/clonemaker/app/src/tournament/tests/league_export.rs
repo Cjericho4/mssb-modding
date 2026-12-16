@@ -1,6 +1,6 @@
 use super::*;
 
-fn enrolled(name: &str, start: usize) -> Team {
+pub(super) fn enrolled(name: &str, start: usize) -> Team {
     let mut doc = serde_json::to_value(team(name, [2; 9])).unwrap();
     doc["format"] = json!(league::FORMAT_V2);
     doc["league"] = json!({
@@ -63,4 +63,34 @@ fn exported_ids_follow_players_and_match_the_starting_hud() {
     assert_eq!(player["battingHand"], 1);
     assert!(!bytes.contains("playerId"));
     assert!(doc["home"].get("player").is_none());
+}
+
+#[test]
+fn team_and_side_layers_survive_export_and_player_overrides_win() {
+    use uniform::{Kit, Uniform};
+    let mut team = enrolled("Away", 0);
+    let paint = |kit, shade: u8| {
+        let pixels = [shade, 0, 128, 255].repeat(128 * 128);
+        let png = custom_textures::rgba_png(128, 128, &pixels).unwrap();
+        Uniform {
+            kit,
+            source: 2,
+            textures: BTreeMap::from([("t08_128x128.png".into(), STANDARD.encode(png))]),
+        }
+    };
+    team.uniforms = vec![paint(Kit::Home, 50), paint(Kit::Shared, 20)];
+    team.rows[2].textures = paint(Kit::Shared, 90).textures;
+    let saved =
+        portable_sheet(serde_json::from_value(serde_json::to_value(team).unwrap()).unwrap())
+            .unwrap();
+    let mut team: Team = serde_json::from_value(serde_json::to_value(saved).unwrap()).unwrap();
+    let home = uniform::resolve(&team, Kit::Home).unwrap();
+    let away = uniform::resolve(&team, Kit::Away).unwrap();
+    assert_eq!(home[0].textures, team.uniforms[0].textures);
+    assert_eq!(away[1].textures, team.uniforms[1].textures);
+    assert_eq!(away[2].textures, home[2].textures);
+    assert_ne!(home[2].textures, home[0].textures);
+    assert!(team.rows[0].textures.is_empty());
+    team.uniforms.push(paint(Kit::Home, 9));
+    assert!(validate(&team).is_err());
 }

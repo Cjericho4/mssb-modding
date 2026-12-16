@@ -414,3 +414,5 @@ body.planning .top .pages span { display: inline; }
 #tournament-plan .league-settings summary { font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
 #tournament-plan .league-settings input { min-width: 0; width: 100%; }
 #tournament-plan .league-settings p { font-size: 12px; line-height: 1.4; margin: 8px 0; }
+#tournament-plan .kit-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-block: 6px; }
+#tournament-plan .kit-row small { flex-basis: 100%; overflow-wrap: anywhere; }

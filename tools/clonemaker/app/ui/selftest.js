@@ -494,6 +494,8 @@ export async function run(options, app) {
     leagueField("Team name").value = "North";
     leagueField("Abbreviation").value = "NOR";
     leagueApply();
+    check(tournamentField(".kit-shared") && tournamentField(".kit-home") && tournamentField(".kit-away"),
+      "league players can manage shared, home and away kits");
     const originalId = leagueField("Player ID").value;
     leagueField("Jersey number").value = "07";
     leagueApply();

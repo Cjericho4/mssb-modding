@@ -39,3 +39,27 @@ export function validateLeague(team) {
       throw Error("Use one to three digits for the jersey number.");
   }
 }
+
+export const kits = ["shared", "home", "away"];
+
+export function validateUniforms(team) {
+  if (team.uniforms === undefined) return;
+  if (!team.league || !Array.isArray(team.uniforms)) throw Error("Uniforms need a league team.");
+  const used = new Set();
+  for (const item of team.uniforms) {
+    if (!item || !kits.includes(item.kit) || !Number.isInteger(item.source) ||
+        item.source < 0 || item.source >= 54 || Object.keys(item).length !== 3 ||
+        !Object.keys(item.textures || {}).length) throw Error("Check the uniform, character and painted textures.");
+    const key = item.kit + ":" + item.source;
+    if (used.has(key)) throw Error("Use one folder per uniform and character.");
+    used.add(key);
+  }
+}
+
+export function updateUniform(team, kit, source, textures) {
+  const uniforms = (team.uniforms || []).filter(u => u.kit !== kit || u.source !== source);
+  if (textures) uniforms.push({kit,source,textures});
+  const updated = {...team,uniforms};
+  validateUniforms(updated);
+  return updated;
+}
