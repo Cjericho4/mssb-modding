@@ -185,6 +185,19 @@ You can export an unfinished lineup. The file contains only the selected team’
 
 For a file that contains both lineups, choose **Matchup files → Import matchup…**.
 
+### Set up league players
+
+1. Open **League setup** in Game Plan. Enter the public team name, abbreviation, uniform ID and colors.
+2. Choose **Create league IDs** once per team. Export the team. Use this version 2 sheet for future games.
+3. Select a player. Open the league settings. Enter an optional jersey number. Choose **Save league settings** before you change players.
+4. Keep the player ID when you change a name, character or batting order. For a transfer, copy the ID to the new team and remove the player from the old team. For a replacement, remove the old player first.
+5. Export each updated team. Share the saved matchup with both players. Do not create separate IDs on each computer.
+6. Build the matchup with two league sheets. Give the broadcaster `matchup.mssb.json`. Check the public names before you share it.
+
+The uniform ID, colors and numbers describe the team for the broadcast. Apply the game textures separately.
+Two original sheets still work together. They do not produce a manifest.
+See the [manifest specification](docs/matchup/README.md) for the file format and live tracking limits.
+
 ### Play the matchup in Project Rio
 
 1. Fill all nine spots on each side, choose a captain for each team, and enter both Rio lobby names.
@@ -195,7 +208,7 @@ For a file that contains both lineups, choose **Matchup files → Import matchup
 
 After the host starts the game, both players press their mapped GameCube **A** button through the pregame menus. Rio loads the saved batting orders and positions even if the draft screen shows other players.
 
-Rio updates its HUD during play. Keep the portable matchup file to reuse both starting lineups.
+Check that Rio updates its HUD after the first pitch. A starting lineup alone does not confirm live tracking. Keep the portable matchup file to reuse both starting lineups.
 
 ## Your own textures
 

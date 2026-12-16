@@ -1,3 +1,4 @@
+import {leagueFormat, enroll, newId, validateLeague} from "./league.mjs";
 import {sides, positions, captainSlots, moveBatter, swapFieldPosition} from "./rio-roster.mjs";
 import {loadDraft, saveDraft} from "./game-plan-draft.mjs";
 import {playerPool, resetPoolSearch} from "./game-plan-pool.mjs";
@@ -102,7 +103,7 @@ const integer = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
 const record = v => v !== null && typeof v === "object" && !Array.isArray(v);
 const title = row => row.label?.trim() || names.get(row.source) || "Open spot";
 const filledCount = team => team.rows.filter(row => row.source !== null).length;
-const hasSheet = team => Boolean(team.player) || team.rows.some((row,i) => row.source !== null || row.pos !== i);
+const hasSheet = team => Boolean(team.league || team.player) || team.rows.some((row,i) => row.source !== null || row.pos !== i);
 const humanLobbyName = name => Boolean(name.trim()) && !["CPU","No Player Selected"].includes(name.trim());
 function textureSize(name, encoded) {
   const match = /^t(\d{2,})_([1-9]\d*)x([1-9]\d*)\.png$/.exec(name);
@@ -142,16 +143,17 @@ function validateStats(stats, batter) {
   }
 }
 function validateTeam(team, draft = false) {
-  if (!record(team) || team.format !== format) throw Error("Choose a .team.json file created with Export team… in Game Plan.");
-  if (!draft && Object.keys(team).some(key => !["format","player","rows"].includes(key)))
+  if (!record(team) || ![format,leagueFormat].includes(team.format)) throw Error("Choose a .team.json file created with Export team… in Game Plan.");
+  if (!draft && Object.keys(team).some(key => !["format","player","rows","league"].includes(key)))
     throw Error("This team file has an unsupported field. Ask the sender to export their team in Game Plan.");
   if (typeof team.player !== "string" || team.player.length > 30 || /\p{Cc}/u.test(team.player)) throw Error("Use a Rio lobby name of up to 30 characters without control characters.");
   const player = draft ? team.player : team.player.trim();
   if (!Array.isArray(team.rows) || team.rows.length !== 9) throw Error("A tournament team needs nine batters.");
+  validateLeague(team);
   const rows = team.rows.map((r, i) => {
     if (!record(r) || (r.source !== null && !names.has(r.source)) || !integer(r.pos, 8) || typeof r.captain !== "boolean" || typeof r.star !== "boolean")
       throw Error("Check the character, field position and flags for batter " + (i + 1) + ".");
-    if (!draft && Object.keys(r).some(key => !["source","pos","captain","star","label","stats","textures"].includes(key)))
+    if (!draft && Object.keys(r).some(key => !["source","pos","captain","star","label","stats","textures","playerId","number"].includes(key)))
       throw Error("Batting spot " + (i + 1) + " has an unsupported field. Ask the sender to export their team in Game Plan.");
     if (r.source === null) {
       if (r.captain || r.star || (r.label !== undefined && r.label !== "") ||
@@ -164,6 +166,7 @@ function validateTeam(team, draft = false) {
     if (r.stats !== undefined) validateStats(r.stats, i + 1);
     const label = draft ? r.label : r.label?.trim();
     return {source:r.source, pos:r.pos, captain:r.captain, star:r.star,
+      ...(r.playerId ? {playerId:r.playerId} : {}), ...(r.number ? {number:r.number} : {}),
       ...(label ? {label} : {}), ...(r.textures !== undefined ? {textures:r.textures} : {}),
       ...(r.stats && Object.keys(r.stats).length ? {stats:r.stats} : {})};
   });
@@ -172,7 +175,7 @@ function validateTeam(team, draft = false) {
   if (captains.length > 1 || captains.some(r => !captainSlots.has(r.source)))
     throw Error("Choose one captain from the twelve captain characters.");
   validateTextures(rows);
-  return {format, player, rows};
+  return {format:team.format, player, rows, ...(team.league ? {league:team.league} : {})};
 }
 function readPng(file) {
   if (file.size > 2 * MiB) throw Error(file.name + " exceeds 2 MiB.");
@@ -317,7 +320,7 @@ function makeToolbar() {
     return loadSheet(validateTeam(doc), filename, trigger, true);
   });
   const loadMatch = importButton("Import matchup…", "tourney-matchup-import", 48, async (doc, filename, trigger) => {
-    if (doc?.format === format) throw Error("This file contains one team. Choose Away or Home and use the Import team button for that side.");
+    if ([format,leagueFormat].includes(doc?.format)) throw Error("This file contains one team. Choose Away or Home and use the Import team button for that side.");
     if (doc?.format !== matchupFormat) throw Error("Choose a .matchup.json file created with Save matchup.");
     const [away, home] = await Promise.all([doc.away, doc.home].map(team => invoke("prepare_team_sheet", {team:validateTeam(team)})));
     const menu = trigger.closest("details");
@@ -709,6 +712,7 @@ function chooseSource(i, id, advance = false) {
     // Presets often spell out the default character name as a label. A substitution should
     // change that name too; a nickname the player chose stays with the roster spot.
     if (row.source !== null && row.label?.trim().toLowerCase() === names.get(row.source).toLowerCase()) delete row.label;
+    if (teams[side].league && row.source === null) row.playerId = newId();
     row.source = id;
     if (!captainSlots.has(id)) row.captain = false;
     delete row.textures;
@@ -731,6 +735,67 @@ function chooseSource(i, id, advance = false) {
     button("Switch character",change),keep);
   keep.focus();
 }
+function leagueEditor(team, row) {
+  const section = el("details","","league-settings");
+  section.append(el("summary",team.league ? "League · " + team.league.displayName : "League setup"));
+  const info = team.league;
+  const fields = el("div","","tourney-fields");
+  function input(label, value, max, type = "text") {
+    const field = el("input");
+    field.type = type;
+    field.name = label;
+    field.maxLength = max;
+    field.value = value;
+    fields.append(labeled(label,field));
+    return field;
+  }
+  const name = input("Team name",info?.displayName ?? "",64);
+  const abbr = input("Abbreviation",info?.abbreviation ?? "",5);
+  const uniform = input("Uniform ID",info?.uniformId ?? "standard",32);
+  uniform.title = "Use lowercase letters, numbers, underscores or hyphens. This identifies your painted uniform.";
+  const primary = input("Primary",info?.primaryColor ?? "#245488",7,"color");
+  const secondary = input("Secondary",info?.secondaryColor ?? "#ffffff",7,"color");
+  section.append(fields);
+  let number, id;
+  if (info) {
+    const teamId = input("Team ID",info.teamId,36);
+    teamId.readOnly = true;
+    if (row.source !== null) {
+      number = input("Jersey number",row.number ?? "",3);
+      id = input("Player ID",row.playerId,36);
+      section.append(el("p","Keep the ID for a rename or character change. For a transfer, paste the existing player ID. Remove a player before adding a new one."));
+    }
+  } else {
+    section.append(el("p","Create permanent IDs for this team and its players. For an existing team, load its league file instead."));
+  }
+  const warning = el("p");
+  warning.setAttribute("role","alert");
+  const apply = button(info ? "Save league settings" : "Create league IDs", () => {
+    const profile = {displayName:name.value.trim(), abbreviation:abbr.value.trim().toUpperCase(),
+      uniformId:uniform.value.trim(), primaryColor:primary.value, secondaryColor:secondary.value};
+    try {
+      if (!info) {
+        teams[side] = enroll(team,profile);
+      } else {
+        const edited = {...row};
+        if (id) {
+          edited.playerId = id.value.trim();
+          if (number.value) edited.number = number.value;
+          else delete edited.number;
+        }
+        const next = {...team,league:{...info,...profile},rows:team.rows.map(r=>r===row ? edited : r)};
+        validateLeague(next);
+        teams[side] = next;
+      }
+      draw();
+      status.textContent = "League settings saved in this draft. Export the team to keep its IDs in your library and share them.";
+    } catch(error) { warning.textContent = errorText(error); }
+  });
+  apply.className = "league-apply";
+  section.append(apply,warning);
+  return section;
+}
+
 function inspector(team, faceFor) {
   const i = selected[side], row = team.rows[i];
   const panel = el("section","","tourney-inspector");
@@ -755,7 +820,7 @@ function inspector(team, faceFor) {
     source.value = "";
     fields.append(labeled("Character",source));
     member.append(fields, el("p", "Choose a character here or click a portrait in the character pool.", "tourney-empty-hint"));
-    panel.append(member);
+    panel.append(member,leagueEditor(team,row));
     return panel;
   }
   const label = el("input","","tourney-label");
@@ -784,7 +849,7 @@ function inspector(team, faceFor) {
   }, "tourney-clear-player");
   member.append(fields,clear,confirmation);
   const customization = texturePanel(team,row,i);
-  panel.append(member,customization);
+  panel.append(member,leagueEditor(team,row),customization);
   const stats = el("div","","tourney-stats");
   const overrides = Object.entries(row.stats || {});
   stats.append(el("h4","Character stats"));
@@ -881,6 +946,7 @@ function readyToBuild() {
 dialog.querySelector(".tourney-build").onclick = () => { if (readyToBuild()) return run(buildMatchup); };
 async function buildMatchup() {
   const away = validateTeam(teams.Away), home = validateTeam(teams.Home);
+  if (!!away.league !== !!home.league) throw Error("Use League setup on both teams before building a league matchup.");
   status.textContent = "Choose your clean retail ISO and an output folder to build the matchup.";
   const stop = await window.__TAURI__.event?.listen("tournament-progress", event => {
     status.textContent = event.payload;
@@ -891,6 +957,7 @@ async function buildMatchup() {
   if (!result) {status.textContent="Build canceled."; return;}
   const location = result.folder || result.isoPath;
   status.replaceChildren(el("strong","Matchup built"),el("p",location),
+    ...(away.league ? [el("p","Broadcast manifest · matchup.mssb.json")] : []),
     el("p","ISO SHA-256 · "+result.sha256),
     el("p","Rio lineup SHA-256 · "+result.hudSha256),
     el("p","Compare both hashes, then open the finished-game roster in Game plan. Load hud.json with the built ISO and select Use in Rio on both computers."));

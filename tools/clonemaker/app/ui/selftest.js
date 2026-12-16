@@ -488,6 +488,21 @@ export async function run(options, app) {
     tournamentField(".tourney-stat-reset").click();
     applyBatterStats();
     check(!tournamentField(".tourney-stats summary"), "resetting all stats restores the original batter");
+    const leagueField = name => tournamentField(`.league-settings input[name="${name}"]`);
+    const leagueApply = () => tournamentField(".league-apply").click();
+    check(leagueField("Team name").value === "", "the public name does not default to the Rio lobby name");
+    leagueField("Team name").value = "North";
+    leagueField("Abbreviation").value = "NOR";
+    leagueApply();
+    const originalId = leagueField("Player ID").value;
+    leagueField("Jersey number").value = "07";
+    leagueApply();
+    choose(tournamentField(".tourney-bat"), 1);
+    check(leagueField("Player ID").value === originalId && leagueField("Jersey number").value === "07",
+      "league IDs and uniform numbers follow the selected player through batting edits");
+    slot("row",2).querySelector(".tourney-pick").click();
+    check(leagueField("Player ID").value !== originalId, "separate DK clones have different league IDs");
+    say("checked league enrollment, player numbers and persistent IDs");
     finishedRoster.click();
     await waitFor(() => plan.open, "the finished-game roster reopens for ISO-specific controls");
     // Exercise the same DOM controls that the native WebView uses for edits and drops.

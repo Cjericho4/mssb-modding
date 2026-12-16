@@ -18,6 +18,8 @@ use std::{
     sync::{atomic::AtomicBool, LazyLock},
 };
 
+pub(crate) mod league;
+
 const FORMAT: &str = "mssb-tournament-team-v1";
 const BASE_SHA256: &str = "e3cd4dc92dd85f72b3dd10a95f2e075f612c197862b94c86466c64970f4efae9";
 const CAPTAINS: [usize; 12] = [0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 17, 19];
@@ -29,6 +31,8 @@ pub(super) const MAX_TEAM_PIXELS: usize = 16 * 1024 * 1024;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Team<S = usize> {
     pub(crate) format: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) league: Option<league::LeagueTeam>,
     pub(crate) player: String,
     pub(crate) rows: Vec<Batter<S>>,
 }
@@ -36,6 +40,10 @@ pub(crate) struct Team<S = usize> {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Batter<S = usize> {
+    #[serde(default, rename = "playerId", skip_serializing_if = "Option::is_none")]
+    pub(crate) player_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) number: Option<String>,
     pub(crate) source: S,
     pub(crate) pos: u8,
     pub(crate) captain: bool,
@@ -184,9 +192,7 @@ fn validate_roster<S: Copy + Into<Option<usize>>>(
     team: &Team<S>,
     for_match: bool,
 ) -> Result<(), String> {
-    if team.format != FORMAT {
-        return Err("Choose a version 1 tournament team submission.".into());
-    }
+    league::validate_team(team)?;
     let player = team.player.trim();
     if (for_match && (player.is_empty() || ["CPU", "No Player Selected"].contains(&player)))
         || team.player.encode_utf16().count() > 30
@@ -431,6 +437,7 @@ pub(crate) fn build(
 ) -> Result<BuildSummary, String> {
     validate(away)?;
     validate(home)?;
+    league::validate_pair(away, home)?;
     if away.player.trim() == home.player.trim() {
         return Err("Choose two different human Rio lobby names.".into());
     }
@@ -542,11 +549,13 @@ pub(crate) fn build(
         return Err("The copied base image changed.".into());
     }
     let mut hud_file = File::create(stage.path().join("hud.json")).map_err(message)?;
-    let json = encode_rio_matchup(hud(away, home, &slots, &hands, &sha256))?;
+    let starting = hud(away, home, &slots, &hands, &sha256);
+    let json = encode_rio_matchup(starting.clone())?;
     let hud_sha256 = format!("{:x}", Sha256::digest(json.as_bytes()));
     hud_file.write_all(json.as_bytes()).map_err(message)?;
     hud_file.sync_all().map_err(message)?;
     drop(hud_file);
+    league::export(stage.path(), away, home, &starting, &hud_sha256)?;
     drop(image);
     publish(stage.path(), output)?;
     Ok(BuildSummary {
@@ -562,17 +571,21 @@ pub(crate) fn build(
 mod tests {
     use super::*;
 
+    mod league_export;
     mod multi_dk;
 
     fn team(name: &str, sources: [usize; 9]) -> Team {
         Team {
             format: FORMAT.into(),
+            league: None,
             player: name.into(),
             rows: sources
                 .into_iter()
                 .enumerate()
                 .map(|(i, source)| Batter {
                     source,
+                    player_id: None,
+                    number: None,
                     pos: ((i + 2) % 9) as u8,
                     captain: i == 0,
                     star: i == 3,

@@ -103,6 +103,7 @@ pub(crate) async fn build_tournament_matchup(
     tauri::async_runtime::spawn_blocking(move || {
         tournament::validate(&away)?;
         tournament::validate(&home)?;
+        tournament::league::validate_pair(&away, &home)?;
         let Some(base) = app
             .dialog()
             .file()

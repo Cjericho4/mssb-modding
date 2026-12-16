@@ -1,0 +1,41 @@
+export const leagueFormat = "mssb-tournament-team-v2";
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const color = /^#[0-9a-f]{6}$/i;
+
+export function newId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  return Array.from(bytes, (n,i) => ([4,6,8,10].includes(i) ? "-" : "") + n.toString(16).padStart(2,"0")).join("");
+}
+
+export function enroll(team, profile) {
+  if (team.league) throw Error("This team already has league IDs.");
+  const result = {...team, format:leagueFormat, league:{...profile,teamId:newId()},
+    rows:team.rows.map(row=>row.source === null ? row : {...row,playerId:newId()})};
+  validateLeague(result);
+  return result;
+}
+
+export function validateLeague(team) {
+  const info = team.league;
+  if (team.format !== leagueFormat) {
+    if (info !== undefined || team.rows.some(r=>r?.playerId !== undefined || r?.number !== undefined))
+      throw Error("League IDs require a version 2 team.");
+    return;
+  }
+  if (!info || Object.keys(info).length !== 6 || Object.values(info).some(v=>typeof v !== "string") ||
+      !uuid.test(info.teamId) || !info.displayName?.trim() || info.displayName.length > 64 ||
+      /\p{Cc}/u.test(info.displayName) || !/^[A-Z0-9]{2,5}$/.test(info.abbreviation || "") ||
+      !/^[a-z0-9_-]{1,32}$/.test(info.uniformId || "") || !color.test(info.primaryColor) || !color.test(info.secondaryColor))
+    throw Error("Check the team name, ID, abbreviation, uniform and colors.");
+  const used = new Set();
+  for (const row of team.rows) {
+    if (row?.source === null && row.playerId === undefined && row.number === undefined) continue;
+    if (row?.source == null || typeof row.playerId !== "string" || !uuid.test(row.playerId) || used.has(row.playerId))
+      throw Error("Use one unique player ID per occupied batting spot.");
+    used.add(row.playerId);
+    if (row.number !== undefined && (typeof row.number !== "string" || !/^[0-9]{1,3}$/.test(row.number)))
+      throw Error("Use one to three digits for the jersey number.");
+  }
+}
