@@ -51,6 +51,8 @@ pub struct CloneArgs {
     pub dry_run: bool,
     /// Painted texture folders by donor slot (`custom_textures`), empty for recolours only.
     pub textures: Vec<(usize, PathBuf)>,
+    /// Fitted uniforms by donor slot.
+    pub jerseys: BTreeMap<usize, crate::jersey::Jersey>,
     /// "Animations from" by donor slot (#9, `anims`): the charID whose ANIM banks that clone
     /// plays; slots not listed play the source's.
     pub anims: Vec<(usize, usize)>,
@@ -86,6 +88,7 @@ impl Default for CloneArgs {
             force: false,
             dry_run: false,
             textures: Vec::new(),
+            jerseys: BTreeMap::new(),
             anims: Vec::new(),
             from: Vec::new(),
         }
@@ -404,6 +407,16 @@ pub fn clone(
     stats::patch(&mut table, &slots, &srcs, !args.no_stats, &args.stats)?;
     let stat_table = (!args.no_stats || !args.stats.is_empty()).then_some(table);
     let use_overlay = !args.no_aram_overlay;
+    for (slot, kit) in &args.jerseys {
+        let index = slots
+            .iter()
+            .position(|s| s == slot)
+            .filter(|_| use_overlay)
+            .ok_or_else(|| {
+                Error::new("A fitted jersey requires a donor with private ARAM storage.".into())
+            })?;
+        kit.validate_for(srcs[index], args.textures.iter().any(|(s, _)| s == slot))?;
+    }
     let default_case = dol.u32(ADDR_JUMPTABLE)?;
     let case_of = |c: usize| -> Result<u32> {
         if c < 48 {
@@ -546,6 +559,7 @@ pub fn clone(
                 &source.body,
                 colour,
                 painted.get(slot),
+                args.jerseys.get(slot),
                 use_overlay,
             )?);
         }
@@ -708,6 +722,7 @@ pub fn clone(
         } = &loaded[src];
         let (c, src_case) = (*c, *src_case);
         let plan = plan_of(*s);
+        let fitted = args.jerseys.get(s);
         log(&format!(
             "clone -> slot {s} {}  ({}; recolours {})",
             CHAR_NAMES[*s],
@@ -725,7 +740,9 @@ pub fn clone(
         for (t, src_track) in src_tracks.iter().enumerate() {
             let mut g = src_track.clone();
             // A painted clone keeps the source's colours wherever it was not painted.
-            if !painted.contains_key(s) {
+            if let Some(kit) = fitted {
+                kit.apply(c, &mut g)?;
+            } else if !painted.contains_key(s) {
                 rc.recolour_gpc(&mut g)?;
             }
             if let Some(p) = painted.get(s) {
@@ -765,7 +782,9 @@ pub fn clone(
         if use_overlay {
             let o = dol.private_entry(*s)?.unwrap();
             let mut g = src_body.clone();
-            if !painted.contains_key(s) {
+            if let Some(kit) = fitted {
+                kit.apply(c, &mut g)?;
+            } else if !painted.contains_key(s) {
                 rc.recolour_gpc(&mut g)?;
             }
             if let Some(p) = painted.get(s) {
@@ -774,7 +793,11 @@ pub fn clone(
                     p.paint(src_body, src_body, &mut g)?
                 ));
             }
-            let archive = g.archive_bytes();
+            let archive = if fitted.is_some() {
+                g.data.as_slice()
+            } else {
+                g.archive_bytes()
+            };
             let comp = compress_checked(archive, false, "")?;
             let packed = comp.len();
             let off = align(blob.len(), 0x20);
@@ -790,11 +813,18 @@ pub fn clone(
                     packed as u32,
                 ]),
             )?;
-            dol.set_pair(*s, src_body_entry, o as i8)?;
-            log(&format!(
-                "  ARAM overlay -> master[{o}] blob+0x{off:08X} ({} -> {packed} B); pair = {{{src_body_entry}, {o}}}",
-                archive.len()
-            ));
+            if fitted.is_some() {
+                dol.set_pair(*s, o as i8, -1)?;
+                log(&format!(
+                    "  Fitted ARAM body -> master[{o}] blob+0x{off:08X} ({packed} B)"
+                ));
+            } else {
+                dol.set_pair(*s, src_body_entry, o as i8)?;
+                log(&format!(
+                    "  ARAM overlay -> master[{o}] blob+0x{off:08X} ({} -> {packed} B); pair = {{{src_body_entry}, {o}}}",
+                    archive.len()
+                ));
+            }
         } else {
             let (b, o) = dol.pair(c)?;
             dol.set_pair(*s, b, o)?;
@@ -835,6 +865,11 @@ pub fn clone(
     if use_overlay {
         blob.resize(align(blob.len(), 0x20), 0);
         let size = blob.len();
+        if !args.jerseys.is_empty() && size > 0x1000000 - 0x804000 {
+            return Err(Error::new(
+                "The fitted bodies exceed the available GameCube ARAM.".into(),
+            ));
+        }
         let off = appendix.place(blob, 0x800);
         dol.set_desc(
             ADDR_MASTER,

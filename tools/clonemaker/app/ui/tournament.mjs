@@ -1,4 +1,4 @@
-import {leagueFormat, enroll, newId, validateLeague, kits, validateUniforms, updateUniform} from "./league.mjs";
+import {leagueFormat, enroll, newId, validateLeague, kits, validateUniforms, updateUniform, jerseySources, hasJersey, setJersey} from "./league.mjs";
 import {sides, positions, captainSlots, moveBatter, swapFieldPosition} from "./rio-roster.mjs";
 import {loadDraft, saveDraft} from "./game-plan-draft.mjs";
 import {playerPool, resetPoolSearch} from "./game-plan-pool.mjs";
@@ -144,7 +144,7 @@ function validateStats(stats, batter) {
 }
 function validateTeam(team, draft = false) {
   if (!record(team) || ![format,leagueFormat].includes(team.format)) throw Error("Choose a .team.json file created with Export team… in Game Plan.");
-  if (!draft && Object.keys(team).some(key => !["format","player","rows","league","uniforms"].includes(key)))
+  if (!draft && Object.keys(team).some(key => !["format","player","rows","league","uniforms","dkJerseys","fittedJerseys"].includes(key)))
     throw Error("This team file has an unsupported field. Ask the sender to export their team in Game Plan.");
   if (typeof team.player !== "string" || team.player.length > 30 || /\p{Cc}/u.test(team.player)) throw Error("Use a Rio lobby name of up to 30 characters without control characters.");
   const player = draft ? team.player : team.player.trim();
@@ -176,7 +176,7 @@ function validateTeam(team, draft = false) {
   if (captains.length > 1 || captains.some(r => !captainSlots.has(r.source)))
     throw Error("Choose one captain from the twelve captain characters.");
   validateTextures([...rows,...(team.uniforms || [])]);
-  return {format:team.format, player, rows, ...(team.uniforms?.length ? {uniforms:team.uniforms} : {}), ...(team.league ? {league:team.league} : {})};
+  return {format:team.format, player, rows, ...(team.fittedJerseys?.length ? {fittedJerseys:team.fittedJerseys} : {}), ...(team.dkJerseys ? {dkJerseys:true} : {}), ...(team.uniforms?.length ? {uniforms:team.uniforms} : {}), ...(team.league ? {league:team.league} : {})};
 }
 function readPng(file) {
   if (file.size > 2 * MiB) throw Error(file.name + " exceeds 2 MiB.");
@@ -600,6 +600,7 @@ function textureGallery(row, removeTexture) {
 
 function texturePanel(team, row, i) {
   const area = el("div", "", "tourney-textures");
+  if (hasJersey(team,row.source)) return area;
   const count = Object.keys(row.textures || {}).length;
   const source = row.source;
   const active = () => area.isConnected && dialog.open && teams[side] === team &&
@@ -742,7 +743,21 @@ function uniformsPanel(team, row) {
   const uniforms = team.uniforms || [];
   const active = uniforms.filter(u => u.source === source && (u.kit === "shared" || u.kit === side.toLowerCase()));
   const labels = {shared:"Both sides", home:"Home", away:"Away"};
-  panel.append(el("summary","Team uniforms · " + (active.map(u => labels[u.kit]).join(" + ") || "No kit for this spot")));
+  const fitted = hasJersey(team,source);
+  panel.classList.add("uniform-panel");
+  panel.append(el("summary","Team uniforms · " + (fitted ? "Fitted jerseys" : active.map(u => labels[u.kit]).join(" + ") || "No kit for this spot")));
+  if (jerseySources.includes(source)) {
+    const painted = uniforms.some(u => u.source === source) ||
+      team.rows.some(r => r.source === source && Object.keys(r.textures || {}).length);
+    panel.append(checkbox("Fit numbered jerseys to every " + names.get(source), "checkbox", fitted, painted, "fitted-jerseys", checked => {
+      teams[side] = setJersey(team,source,checked);
+      draw();
+      editor.querySelector(".uniform-panel").open = true;
+    }));
+    panel.append(el("p", painted ? "Remove the team and player textures for this character to enable fitted jerseys." :
+      "Set each player’s number and the team colors in League. Shirts are white at home and gray away."));
+    if (fitted) return panel;
+  }
   panel.append(el("p","Choose a painted Studio folder for every " + names.get(source) +
     " on this team. Home or Away replaces matching files in Both sides. Own textures take priority."));
   function change(kit, character, textures) {
@@ -755,7 +770,6 @@ function uniformsPanel(team, row) {
     if (next) next.open = true;
     status.textContent = "Updated " + names.get(character) + " uniforms. Export the team to keep both kits.";
   }
-  panel.classList.add("uniform-panel");
   for (const kit of kits) {
     const existing = uniforms.find(u => u.kit === kit && u.source === source);
     const group = el("div","","kit-row");
@@ -963,6 +977,17 @@ function draw(focus, persist = true) {
 function readyToBuild() {
   for (const s of sides) {
     const team = teams[s];
+    const unnumbered = team.rows.findIndex(row => hasJersey(team,row.source) && !row.number);
+    if (unnumbered !== -1) {
+      side = s;
+      selected[s] = unnumbered;
+      draw();
+      const number = editor.querySelector('[name="Jersey number"]');
+      number.closest("details").open = true;
+      number.focus();
+      status.textContent = "Enter a jersey number for " + s + " batter " + (unnumbered + 1) + " and save league settings.";
+      return false;
+    }
     const missing = team.rows.findIndex(row => row.source === null);
     if (missing !== -1) {
       side = s;

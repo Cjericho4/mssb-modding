@@ -42,7 +42,38 @@ export function validateLeague(team) {
 
 export const kits = ["shared", "home", "away"];
 
+export const jerseySources = [1,2,5,15,29,37,38,39];
+
+export function hasJersey(team, source) {
+  return (source === 2 && !!team.dkJerseys) || (team.fittedJerseys || []).includes(source);
+}
+
+export function setJersey(team, source, enabled) {
+  const selected = new Set(team.fittedJerseys || []);
+  if (team.dkJerseys) selected.add(2);
+  if (enabled) selected.add(source);
+  else selected.delete(source);
+  const next = {...team, fittedJerseys:Array.from(selected).sort((a,b)=>a-b)};
+  delete next.dkJerseys;
+  if (!selected.size) delete next.fittedJerseys;
+  validateUniforms(next);
+  return next;
+}
+
 export function validateUniforms(team) {
+  if (team.dkJerseys !== undefined && typeof team.dkJerseys !== "boolean")
+    throw Error("Check the DK jersey setting.");
+  if (team.fittedJerseys !== undefined && !Array.isArray(team.fittedJerseys))
+    throw Error("Choose a list of characters for fitted jerseys.");
+  const sources = [...(team.fittedJerseys || [])];
+  if (team.dkJerseys) sources.push(2);
+  if (new Set(sources).size !== sources.length || sources.some(s=>!jerseySources.includes(s)))
+    throw Error("Choose each supported character only once.");
+  for (const source of sources) {
+    if (!team.league || team.rows.some(r => r.source === source && Object.keys(r.textures || {}).length) ||
+        (Array.isArray(team.uniforms) && team.uniforms.some(u => u.source === source)))
+      throw Error("Fitted jerseys require a league team without painted textures for the same character.");
+  }
   if (team.uniforms === undefined) return;
   if (!team.league || !Array.isArray(team.uniforms)) throw Error("Uniforms need a league team.");
   const used = new Set();

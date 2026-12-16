@@ -165,3 +165,88 @@ fn broadcast_contains_only_verified_art_and_manifest() {
         assert_eq!(rgba[(128 * 256 + 128) * 4 + 3], 255);
     }
 }
+
+#[test]
+fn fitted_dks_have_private_slots_and_keep_their_numbers() {
+    let mut away = enrolled("Away", 0);
+    let mut home = enrolled("Home", 9);
+    away.dk_jerseys = true;
+    home.dk_jerseys = true;
+    away.rows.swap(1, 5);
+    let rows: Vec<_> = away.rows.iter().chain(&home.rows).collect();
+    let jerseys: Vec<_> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| league::jersey(if i < 9 { &away } else { &home }, r, i >= 9).unwrap())
+        .collect();
+    let donors = BTreeMap::from([(2, (0..54).collect())]);
+    let slots = plan_with_jerseys(&rows, &donors, &jerseys).unwrap();
+    assert!(!slots.contains(&2));
+    assert_eq!(slots.iter().collect::<BTreeSet<_>>().len(), 18);
+    assert_eq!(jerseys[5].as_ref().unwrap().number, "01");
+    assert_eq!(jerseys[5].as_ref().unwrap().primary, [18, 52, 86]);
+    assert!(!jerseys[5].as_ref().unwrap().home);
+    assert!(jerseys[9].as_ref().unwrap().home);
+    let start = hud(&away, &home, &slots, &[[1, 0]; 54], BASE_SHA256);
+    let dir = tempfile::tempdir().unwrap();
+    league::export(dir.path(), &away, &home, &start, BASE_SHA256).unwrap();
+    let doc: Value =
+        serde_json::from_reader(File::open(dir.path().join("matchup.mssb.json")).unwrap()).unwrap();
+    assert_eq!(doc["away"]["uniformId"], "dk-away");
+    assert_eq!(doc["home"]["uniformId"], "dk-home");
+    assert_eq!(doc["away"]["players"][5]["number"], "01");
+    away.rows[1].number = None;
+    assert!(validate(&away).is_err());
+    assert!(league::jersey(&away, &away.rows[1], false).is_err());
+    away.rows[1].source = 1;
+    assert!(league::jersey(&away, &away.rows[1], false)
+        .unwrap()
+        .is_none());
+}
+
+pub(super) fn mixed_team(name: &str, start: usize) -> Team {
+    let mut team = enrolled(name, start);
+    team.fitted_jerseys = vec![1, 2, 5, 15, 29, 37, 38, 39];
+    for (i, source) in [2, 2, 38, 37, 1, 5, 15, 29, 39].into_iter().enumerate() {
+        team.rows[i].source = source;
+        team.rows[i].captain = i == 4;
+        team.rows[i].number = Some(format!("{:02}", start + i));
+    }
+    team
+}
+
+#[test]
+fn mixed_fitted_lineup_preserves_ids_numbers_and_captain() {
+    let mut team = mixed_team("Home", 0);
+    let sheet =
+        portable_sheet(serde_json::from_value(serde_json::to_value(&team).unwrap()).unwrap())
+            .unwrap();
+    let restored: Team = serde_json::from_value(serde_json::to_value(sheet).unwrap()).unwrap();
+    validate(&restored).unwrap();
+    let rows: Vec<_> = restored.rows.iter().collect();
+    let jerseys: Vec<_> = rows
+        .iter()
+        .map(|r| league::jersey(&restored, r, true).unwrap())
+        .collect();
+    let donors = restored
+        .fitted_jerseys
+        .iter()
+        .map(|&id| (id, (0..54).collect()))
+        .collect();
+    let slots = plan_with_jerseys(&rows, &donors, &jerseys).unwrap();
+    assert_eq!(slots.iter().collect::<BTreeSet<_>>().len(), 9);
+    assert!(CAPTAINS.contains(&slots[4]));
+    for (i, shirt) in jerseys.into_iter().enumerate() {
+        assert!(!team.fitted(slots[i]));
+        assert_eq!(shirt.unwrap().number, format!("{i:02}"));
+        assert_eq!(team.rows[i].player_id, rows[i].player_id);
+    }
+    team.fitted_jerseys.push(0);
+    assert!(validate(&team).is_err());
+    team.fitted_jerseys.pop();
+    team.dk_jerseys = true;
+    assert!(validate(&team).is_err());
+    team.dk_jerseys = false;
+    team.rows[3].number = None;
+    assert!(validate(&team).is_err());
+}

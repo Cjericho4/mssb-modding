@@ -36,8 +36,26 @@ pub(crate) struct Team<S = usize> {
     pub(crate) league: Option<league::LeagueTeam>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     uniforms: Vec<uniform::Uniform>,
+    #[serde(
+        default,
+        rename = "dkJerseys",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    dk_jerseys: bool,
+    #[serde(
+        default,
+        rename = "fittedJerseys",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    fitted_jerseys: Vec<usize>,
     pub(crate) player: String,
     pub(crate) rows: Vec<Batter<S>>,
+}
+
+impl<S> Team<S> {
+    fn fitted(&self, source: usize) -> bool {
+        (source == 2 && self.dk_jerseys) || self.fitted_jerseys.contains(&source)
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -204,6 +222,29 @@ fn validate_roster<S: Copy + Into<Option<usize>>>(
     for_match: bool,
 ) -> Result<(), String> {
     league::validate_team(team)?;
+    let mut selected = BTreeSet::new();
+    for source in team
+        .fitted_jerseys
+        .iter()
+        .copied()
+        .chain(team.dk_jerseys.then_some(2))
+    {
+        if !mssb_clone_core::jersey::SOURCES.contains(&source) || !selected.insert(source) {
+            return Err("Choose a supported character once for each fitted jersey.".into());
+        }
+        if team.league.is_none()
+            || team.uniforms.iter().any(|u| u.source == source)
+            || team
+                .rows
+                .iter()
+                .any(|row| row.source.into() == Some(source) && !row.textures.is_empty())
+        {
+            return Err(format!(
+                "Fitted jerseys require a league team without {} texture overrides.",
+                api::pretty_name(source)
+            ));
+        }
+    }
     uniform::validate(team)?;
     let player = team.player.trim();
     if (for_match && (player.is_empty() || ["CPU", "No Player Selected"].contains(&player)))
@@ -220,6 +261,12 @@ fn validate_roster<S: Copy + Into<Option<usize>>>(
     let mut pixel_count = 0;
     for (i, row) in team.rows.iter().enumerate() {
         let source = row.source.into();
+        if for_match && source.is_some_and(|id| team.fitted(id)) && row.number.is_none() {
+            return Err(format!(
+                "Give the player at batting spot {} a jersey number.",
+                i + 1
+            ));
+        }
         if source.is_some_and(|id| id >= 54) || row.pos >= 9 || !positions.insert(row.pos) {
             return Err(format!(
                 "Check the source and unique field position of batter {}.",
@@ -311,14 +358,27 @@ fn assign(
 }
 
 // Resolve all texture layers before assigning stock slots.
+#[cfg(test)]
 fn plan(rows: &[&Batter], donors: &BTreeMap<usize, Vec<usize>>) -> Result<Vec<usize>, String> {
+    plan_with_jerseys(rows, donors, &[])
+}
+fn plan_with_jerseys(
+    rows: &[&Batter],
+    donors: &BTreeMap<usize, Vec<usize>>,
+    jerseys: &[Option<mssb_clone_core::jersey::Jersey>],
+) -> Result<Vec<usize>, String> {
     let sources: BTreeSet<_> = rows.iter().map(|r| r.source).collect();
     let mut owners = vec![None; 54];
     for &source in &sources {
         let stock = rows
             .iter()
             .enumerate()
-            .filter(|(_, r)| r.source == source && r.stats.is_empty() && r.textures.is_empty())
+            .filter(|(i, r)| {
+                jerseys.get(*i).is_none_or(Option::is_none)
+                    && r.source == source
+                    && r.stats.is_empty()
+                    && r.textures.is_empty()
+            })
             .min_by_key(|(i, r)| (!r.captain, *i));
         if let Some((i, _)) = stock {
             owners[source] = Some(i);
@@ -475,12 +535,17 @@ pub(crate) fn build(
     let visitors = uniform::resolve(away, uniform::Kit::Away)?;
     let hosts = uniform::resolve(home, uniform::Kit::Home)?;
     let rows: Vec<_> = visitors.iter().chain(&hosts).collect();
+    let jerseys = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| league::jersey(if i < 9 { away } else { home }, r, i >= 9))
+        .collect::<Result<Vec<_>, _>>()?;
     let mut available = BTreeMap::new();
     for source in rows.iter().map(|r| r.source).collect::<BTreeSet<_>>() {
         let donors = api::donor_choices(&dol, source).map_err(message)?;
         available.insert(source, donors.into_iter().map(|d| d.id).collect());
     }
-    let slots = plan(&rows, &available)?;
+    let slots = plan_with_jerseys(&rows, &available, &jerseys)?;
     let stage = tempfile::Builder::new()
         .prefix(".mssb-match-")
         .tempdir_in(parent)
@@ -490,7 +555,7 @@ pub(crate) fn build(
         .tempdir_in(stage.path())
         .map_err(message)?;
     let mut clones = Vec::new();
-    for (&slot, row) in slots.iter().zip(rows.iter()) {
+    for (i, (&slot, row)) in slots.iter().zip(rows.iter()).enumerate() {
         if slot == row.source {
             continue;
         }
@@ -505,6 +570,7 @@ pub(crate) fn build(
             textures = Some(dir);
         }
         clones.push(CloneRow {
+            jersey: jerseys[i].clone(),
             slot,
             source: Some(row.source),
             colour: "original".into(),
@@ -594,6 +660,8 @@ mod tests {
 
     fn team(name: &str, sources: [usize; 9]) -> Team {
         Team {
+            dk_jerseys: false,
+            fitted_jerseys: Vec::new(),
             format: FORMAT.into(),
             league: None,
             uniforms: Vec::new(),
@@ -885,11 +953,21 @@ mod tests {
             |key: &str| serde_json::from_reader::<_, Team>(File::open(env(key)).unwrap()).unwrap();
         let away = read("MSSB_TOURNAMENT_AWAY");
         let home = read("MSSB_TOURNAMENT_HOME");
-        let base = env("MSSB_TOURNAMENT_BASE");
-        let result = build(&away, &home, &base, &env("MSSB_TOURNAMENT_OUTPUT"), |s| {
-            println!("{s}")
-        })
-        .unwrap();
+        check_fixture(away, home, &env("MSSB_TOURNAMENT_OUTPUT"));
+    }
+
+    #[test]
+    #[ignore = "requires the clean USA ISO at MSSB_TOURNAMENT_BASE"]
+    fn mixed_jerseys_survive_both_sides_of_the_finished_disc() {
+        let dir = tempfile::tempdir().unwrap();
+        let away = league_export::mixed_team("Away", 0);
+        let home = league_export::mixed_team("Home", 9);
+        check_fixture(away, home, &dir.path().join("match"));
+    }
+
+    fn check_fixture(away: Team, home: Team, output: &Path) {
+        let base = PathBuf::from(std::env::var_os("MSSB_TOURNAMENT_BASE").unwrap());
+        let result = build(&away, &home, &base, output, |s| println!("{s}")).unwrap();
 
         // Verify the actual texture bytes written on disc, before any game renderer or HUD.
         let original = Disc::iso(&base).unwrap();
@@ -897,6 +975,14 @@ mod tests {
         let orig_dol = Dol::new(original.system("main.dol").unwrap()).unwrap();
         let patch_dol = Dol::new(patched.system("main.dol").unwrap()).unwrap();
         let doc: Value = serde_json::from_reader(File::open(&result.hud_path).unwrap()).unwrap();
+        if [&away, &home]
+            .iter()
+            .any(|t| t.rows.iter().any(|r| t.fitted(r.source)))
+        {
+            let bytes = patch_dol.blob_alloc_size().unwrap();
+            println!("ARAM blob {bytes} bytes");
+            assert!(bytes <= 0x1000000 - 0x804000);
+        }
         for (side, team, kit) in [
             ("Away", &away, uniform::Kit::Away),
             ("Home", &home, uniform::Kit::Home),
@@ -905,6 +991,51 @@ mod tests {
                 let slot = doc[format!("{side} Roster {i}")]["CharID"]
                     .as_u64()
                     .unwrap() as usize;
+                if team.fitted(row.source) {
+                    assert_ne!(slot, row.source);
+                    let (body, overlay) = patch_dol.pair(slot).unwrap();
+                    assert_eq!(overlay, -1);
+                    assert_eq!(
+                        body as usize,
+                        orig_dol.private_entry(slot).unwrap().unwrap()
+                    );
+                    let actual = patched.effective_body(&patch_dol, slot).unwrap();
+                    assert!(actual == patched.load_subfile(&patch_dol, slot * 19).unwrap());
+                    let number = row.number.as_deref().unwrap();
+                    let far = patched.load_subfile(&patch_dol, slot * 19 + 1).unwrap();
+                    multi_dk::check_number(&actual, number, row.source, false);
+                    multi_dk::check_number(&far, number, row.source, true);
+                    let clean = original.effective_body(&orig_dol, row.source).unwrap();
+                    assert!(actual != clean);
+                    let clean_far = original
+                        .load_subfile(&orig_dol, row.source * 19 + 1)
+                        .unwrap();
+                    assert!(far != clean_far);
+                    for (before, after) in [(&clean, &actual), (&clean_far, &far)] {
+                        let tail = |data: &[u8]| {
+                            let skin = mssb_clone_core::binary::u32_at(data, 12).unwrap();
+                            let effects = mssb_clone_core::binary::u32_at(data, 16).unwrap();
+                            (
+                                skin as usize,
+                                (effects != 0).then(|| effects.checked_sub(skin).unwrap()),
+                            )
+                        };
+                        let (old, old_effects) = tail(before);
+                        let (new, new_effects) = tail(after);
+                        assert_eq!(
+                            old_effects, new_effects,
+                            "source {} effect offset",
+                            row.source
+                        );
+                        assert!(
+                            before[old..] == after[new..],
+                            "source {} skin and effects",
+                            row.source
+                        );
+                    }
+                    assert!(patched.effective_body(&patch_dol, row.source).unwrap() == clean);
+                    continue;
+                }
                 if slot == row.source || !row.textures.is_empty() {
                     continue;
                 }

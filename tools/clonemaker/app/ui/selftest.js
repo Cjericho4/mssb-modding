@@ -504,7 +504,17 @@ export async function run(options, app) {
       "league IDs and uniform numbers follow the selected player through batting edits");
     slot("row",2).querySelector(".tourney-pick").click();
     check(leagueField("Player ID").value !== originalId, "separate DK clones have different league IDs");
-    say("checked league enrollment, player numbers and persistent IDs");
+    const jersey = () => tournamentField(".fitted-jerseys");
+    check(jersey() && !jersey().checked && !jersey().disabled, "DK jerseys require an explicit choice");
+    jersey().click();
+    check(jersey().checked && !tournamentField(".kit-shared") && tournamentField(".tourney-edit-stats"),
+      "fitted DKs retain their stat controls and exclude painted kits");
+    slot("row",1).querySelector(".tourney-pick").click();
+    check(jersey().checked && leagueField("Jersey number").value === "07",
+      "the jersey setting follows the team and the number follows the player");
+    jersey().click();
+    check(!jersey().checked && tournamentField(".kit-shared"), "disabling jerseys restores the texture picker");
+    say("checked fitted DK jerseys, league enrollment, player numbers and persistent IDs");
     finishedRoster.click();
     await waitFor(() => plan.open, "the finished-game roster reopens for ISO-specific controls");
     // Exercise the same DOM controls that the native WebView uses for edits and drops.

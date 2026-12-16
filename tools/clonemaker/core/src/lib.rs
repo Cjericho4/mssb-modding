@@ -17,6 +17,7 @@ pub mod disc;
 mod game_code;
 pub mod gltf;
 mod goomba;
+pub mod jersey;
 pub mod lzss;
 pub mod menu;
 mod menu_identity;

@@ -5,7 +5,7 @@ type Color = [u8; 4];
 const SIZE: usize = 256;
 const SCALE: usize = 2;
 
-fn color(hex: &str) -> Color {
+pub(super) fn color(hex: &str) -> Color {
     let channel = |offset| u8::from_str_radix(&hex[offset..offset + 2], 16).unwrap();
     [channel(1), channel(3), channel(5), 255]
 }

@@ -1,5 +1,7 @@
 # Matchup manifest v1
 
+See the [custom league architecture and acceptance plan](architecture.md).
+
 Clone Maker exports this file for two version 2 team sheets.
 Use the local Stream Helper test build for [the 18-player demo](showcase/README.md).
 The importer is separate from the published Stream Helper release.
