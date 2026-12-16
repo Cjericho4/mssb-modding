@@ -26,7 +26,12 @@ fn unexpected() -> Error {
     Error::new("Unrecognized GYQE01 ball attachment instructions or game.rel layout.".into())
 }
 
-pub(crate) fn patch(rel: &mut Vec<u8>, slots: &[usize], sources: &[usize]) -> Result<bool> {
+pub(crate) fn patch(
+    code: &mut crate::game_code::GameCode,
+    rel: &mut [u8],
+    slots: &[usize],
+    sources: &[usize],
+) -> Result<bool> {
     let mut models: [u8; COUNT] = std::array::from_fn(|i| i as u8);
     let mut needed = false;
     for (&slot, &source) in slots.iter().zip(sources) {
@@ -54,9 +59,9 @@ pub(crate) fn patch(rel: &mut Vec<u8>, slots: &[usize], sources: &[usize]) -> Re
     extra.extend_from_slice(&models);
     extra.resize(COUNT.next_multiple_of(4), 0);
     for &(site, load, reg) in &READS {
-        let entry = text_len + extra.len();
+        let entry = code.next() + extra.len();
         let pc = entry + 16; // address put in LR by the local bl
-        let table_displacement = (text_len as isize - pc as isize) as u16;
+        let table_displacement = (code.next() as isize - pc as isize) as u16;
         let body = [
             load,
             0x28000035 | (reg << 16), // cmplwi reg, 53
@@ -72,7 +77,7 @@ pub(crate) fn patch(rel: &mut Vec<u8>, slots: &[usize], sources: &[usize]) -> Re
         }
         put_u32(rel, text_start + site, branch(site, entry))?;
     }
-    GAME_TEXT.append(rel, extra)?;
+    code.push(extra);
     Ok(true)
 }
 
@@ -107,25 +112,29 @@ mod tests {
             put_u32(&mut rel, 0xd4 + site, word).unwrap();
         }
         rel[end..imports].fill(0x5a);
-        rel[imports + 16..].fill(0xc3);
+        put_u32(&mut rel, imports + 16, 0xcb00).unwrap();
+        crate::game_code::fixture_imports(&mut rel);
         rel
     }
 
     #[test]
     fn keeps_the_retail_module_for_equivalent_attachments() {
-        let mut bytes = vec![];
-        assert!(!patch(&mut bytes, &[2, 33, 38], &[0, 36, 38]).unwrap());
-        assert!(bytes.is_empty());
+        let mut bytes = fixture();
+        let original = bytes.clone();
+        let mut code = crate::game_code::GameCode::new(&bytes).unwrap();
+        assert!(!patch(&mut code, &mut bytes, &[2, 33, 38], &[0, 36, 38]).unwrap());
+        assert_eq!(bytes, original);
     }
 
     #[test]
     fn preserves_sections_and_relocations_and_routes_bodies_in_both_directions() {
         let mut rel = fixture();
         let original = rel.clone();
-        assert!(patch(&mut rel, &[30, 34, 31, 38], &[38, 2, 33, 2]).unwrap());
-        let delta = rel.len() - original.len();
-        assert_eq!(delta % 32, 0);
-        let table = 0xd4 + RETAIL_TEXT_SIZE;
+        let mut code = crate::game_code::GameCode::new(&rel).unwrap();
+        let table = 0xd4 + code.next();
+        assert!(patch(&mut code, &mut rel, &[30, 34, 31, 38], &[38, 2, 33, 2]).unwrap());
+        code.install(&mut rel).unwrap();
+        assert_eq!(rel.len(), original.len());
         for slot in 0..COUNT {
             let source = match slot {
                 30 => 38,
@@ -145,39 +154,25 @@ mod tests {
                 branch(target + 28, site + 4)
             );
         }
-        let old_sections = crate::binary::rel_header(&original).unwrap();
-        let new_sections = crate::binary::rel_header(&rel).unwrap();
+        assert_eq!(&rel[..0x84], &original[..0x84]);
+        let imports = u32_at(&rel, 0x28).unwrap() as usize;
         assert_eq!(
-            new_sections.sections[1].1,
-            (RETAIL_TEXT_SIZE + delta) as u32
+            &rel[0xd4 + RETAIL_TEXT_SIZE..imports + 24],
+            &original[0xd4 + RETAIL_TEXT_SIZE..imports + 24]
         );
-        let (data, size) = new_sections.sections[2];
-        assert_eq!(data as usize, table + delta);
-        assert_eq!(
-            &rel[data as usize..][..size as usize],
-            &original[table..][..size as usize]
-        );
-        for ((module, before), (new_module, after)) in
-            old_sections.imports.iter().zip(&new_sections.imports)
-        {
-            assert_eq!(new_module, module);
-            assert_eq!(*after as usize, *before as usize + delta);
-            assert_eq!(rel[*after as usize..], original[*before as usize..]);
-        }
-        for offset in [0x24, 0x28, 0x48] {
-            assert_eq!(
-                u32_at(&rel, offset).unwrap(),
-                u32_at(&original, offset).unwrap() + delta as u32
-            );
-        }
+        assert_eq!(u32_at(&rel, 0xd4).unwrap(), 0x8012);
+        assert_eq!(u32_at(&rel, 0xd8).unwrap(), 0x8001);
+        assert_eq!(u32_at(&rel, imports + 32).unwrap(), (161 * 4) << 16 | 0xa04);
+        assert_eq!(u32_at(&rel, table - 16).unwrap(), 0xca07);
+        assert_eq!(u32_at(&rel, table - 8).unwrap(), 0xcb00);
     }
-
     #[test]
     fn refuses_an_unrecognized_release_instruction() {
         let mut rel = fixture();
         put_u32(&mut rel, 0xd4 + READS[3].0, 0).unwrap();
         let original = rel.clone();
-        assert!(patch(&mut rel, &[30], &[38]).is_err());
+        let mut code = crate::game_code::GameCode::new(&rel).unwrap();
+        assert!(patch(&mut code, &mut rel, &[30], &[38]).is_err());
         assert_eq!(rel, original);
     }
 }

@@ -1045,19 +1045,22 @@ pub fn clone(
             }
             crate::roster_identity::patch(&mut rel, &slots, &srcs, changed_voice_bank)?;
         }
-        if i == 1 && crate::release_points::patch(&mut rel, &slots, &srcs)? {
-            lines.push("matched held-ball and release attachments to the cloned bodies".into());
-        }
-        if i == 1
-            && crate::charid_switches::patch(
+        if i == 1 {
+            let mut code = crate::game_code::GameCode::new(&rel)?;
+            if crate::release_points::patch(&mut code, &mut rel, &slots, &srcs)? {
+                lines.push("matched held-ball and release attachments to the cloned bodies".into());
+            }
+            if crate::charid_switches::patch(
+                &mut code,
                 &mut rel,
                 &slots,
                 &srcs,
                 !args.no_stats,
                 !args.ui_source && !args.no_gameplay,
-            )?
-        {
-            lines.push("character special cases follow the cloned bodies".into());
+            )? {
+                lines.push("character special cases follow the cloned bodies".into());
+            }
+            code.install(&mut rel)?;
         }
         if i == 2 {
             catalog.patch(&mut rel, &choices, &clean, &dol)?;

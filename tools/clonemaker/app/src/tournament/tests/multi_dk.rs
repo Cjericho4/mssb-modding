@@ -68,6 +68,16 @@ fn painted_dks_survive_the_finished_disc_and_rio_lineup() {
     assert_eq!(result.clone_count, 18);
     let disc = Disc::iso(&result.iso_path).unwrap();
     let dol = Dol::new(disc.system("main.dol").unwrap()).unwrap();
+    let retail = Disc::iso(&base).unwrap();
+    let original = Dol::new(retail.system("main.dol").unwrap()).unwrap();
+    let before = retail.load_rel(&original, 1).unwrap();
+    let after = disc.load_rel(&dol, 1).unwrap();
+    assert_eq!(before.len(), after.len());
+    assert_eq!(&before[..0x84], &after[..0x84]);
+    assert_eq!(&before[0x8c..0xd4], &after[0x8c..0xd4]);
+    let layout = mssb_clone_core::binary::rel_header(&after).unwrap();
+    let (start, size) = layout.sections[7];
+    assert!(size > 0 && (start + size) as usize <= after.len());
     let doc: Value = serde_json::from_reader(File::open(&result.hud_path).unwrap()).unwrap();
     assert_eq!(doc["Clone Maker SHA256"], result.sha256);
     let mut slots = BTreeSet::new();
