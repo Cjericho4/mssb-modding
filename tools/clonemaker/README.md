@@ -197,6 +197,7 @@ For a file that contains both lineups, choose **Matchup files → Import matchup
 Colors and jersey numbers describe the team for the broadcast. Paint the numbers on the game textures if you want them on the field.
 Two original sheets still work together. They do not produce a manifest.
 See the [manifest specification](docs/matchup/README.md) for the file format and live tracking limits.
+Try the [18-player DK demonstration](docs/matchup/showcase/README.md) with the sample matchup.
 
 ### Set up team uniforms
 

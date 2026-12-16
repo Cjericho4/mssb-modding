@@ -1,0 +1,345 @@
+{
+  "format": "mssb-tournament-matchup-v1",
+  "away": {
+    "format": "mssb-tournament-team-v2",
+    "player": "Away",
+    "rows": [
+      {
+        "source": 2,
+        "pos": 2,
+        "captain": true,
+        "star": false,
+        "label": "Ash",
+        "stats": {
+          "batting_hand": 0,
+          "throwing_hand": 0
+        },
+        "playerId": "5e00b2c3-08ac-4393-93f3-48d4b44e1734",
+        "number": "00"
+      },
+      {
+        "source": 2,
+        "pos": 3,
+        "captain": false,
+        "star": false,
+        "label": "Vale",
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABMElEQVR4nO3SIQEAIBDAwI9CBKLR30AMxE6cn9ictS9d8zsAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkg7gFRj8aCWsCttQAAAABJRU5ErkJggg=="
+        },
+        "stats": {
+          "batting_hand": 1,
+          "throwing_hand": 0
+        },
+        "playerId": "984152f1-e189-4d83-9dda-38e4802289d8",
+        "number": "01"
+      },
+      {
+        "source": 2,
+        "pos": 4,
+        "captain": false,
+        "star": false,
+        "label": "Beck",
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABMElEQVR4nO3SIQEAIBDAwI9CBPormkEMxE6cn9ictS9d8zsAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkg7gGnG8eunaDl6gAAAABJRU5ErkJggg=="
+        },
+        "stats": {
+          "batting_hand": 0,
+          "throwing_hand": 1
+        },
+        "playerId": "cfe6d7b2-f0c5-4050-a5b1-534d4036168e",
+        "number": "02"
+      },
+      {
+        "source": 2,
+        "pos": 5,
+        "captain": false,
+        "star": true,
+        "label": "Cole",
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABMElEQVR4nO3SIQEAIBDAwI9CBKLR30AMxE6cn9issy9d8zsAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkg7gFQY8aCUuTBcQAAAABJRU5ErkJggg=="
+        },
+        "stats": {
+          "batting_hand": 1,
+          "throwing_hand": 1
+        },
+        "playerId": "d1ded4d3-d8e2-42bf-9567-9d3f370e7d9b",
+        "number": "03"
+      },
+      {
+        "source": 2,
+        "pos": 6,
+        "captain": false,
+        "star": false,
+        "label": "Glen",
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABLklEQVR4nO3SoQEAIAzAsJ3EafvfwBmIRsRXdHbPpWt+B2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8Q9pe/HroTDc5MAAAAASUVORK5CYII="
+        },
+        "stats": {
+          "batting_hand": 0,
+          "throwing_hand": 0
+        },
+        "playerId": "4211d86f-2b51-487b-9191-c069e0b9deee",
+        "number": "04"
+      },
+      {
+        "source": 2,
+        "pos": 7,
+        "captain": false,
+        "star": false,
+        "label": "Fox",
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABL0lEQVR4nO3SIQEAIBDAwI9ENCLSDGIgduL8xObsdema3wEYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2CAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxD/t7yNpyhupzAAAAAElFTkSuQmCC"
+        },
+        "stats": {
+          "batting_hand": 1,
+          "throwing_hand": 0
+        },
+        "playerId": "63898109-a04e-45d7-a758-4926382f0b37",
+        "number": "05"
+      },
+      {
+        "source": 2,
+        "pos": 8,
+        "captain": false,
+        "star": false,
+        "label": "Drew",
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABMElEQVR4nO3SIQEAIBDAwI9CBPormkEMxE6cn9issy9d8zsAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkg7gGkw8euHO8M6QAAAABJRU5ErkJggg=="
+        },
+        "stats": {
+          "batting_hand": 0,
+          "throwing_hand": 1
+        },
+        "playerId": "12088f0f-2b71-4315-b0e4-ea88b4f77978",
+        "number": "06"
+      },
+      {
+        "source": 2,
+        "pos": 0,
+        "captain": false,
+        "star": false,
+        "label": "Nash",
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABL0lEQVR4nO3SIQEAIBDAwI9ENCLSDGIgduL8xGafdema3wEYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2CAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxD/pPyNr8BBNsAAAAAElFTkSuQmCC"
+        },
+        "stats": {
+          "batting_hand": 1,
+          "throwing_hand": 1
+        },
+        "playerId": "c7bd6ed4-1347-4d80-b25c-36b49c22e603",
+        "number": "07"
+      },
+      {
+        "source": 2,
+        "pos": 1,
+        "captain": false,
+        "star": false,
+        "label": "Rory",
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABLklEQVR4nO3SoQEAIAzAsJ3E/2qfwRmIRsRXdHbPpWt+B2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8Q9T+rKBn4Cg9UAAAAASUVORK5CYII="
+        },
+        "stats": {
+          "batting_hand": 0,
+          "throwing_hand": 0
+        },
+        "playerId": "1283e031-8a66-4e14-83bb-273e5f8cbdf2",
+        "number": "08"
+      }
+    ],
+    "league": {
+      "displayName": "Summit",
+      "abbreviation": "SUM",
+      "uniformId": "standard",
+      "primaryColor": "#263452",
+      "secondaryColor": "#FFC65A",
+      "teamId": "88ab41f6-8950-4ca6-ab8d-4a47553d7bb8"
+    },
+    "uniforms": [
+      {
+        "kit": "away",
+        "source": 2,
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABL0lEQVR4nO3SMQEAIAzAsEmZBPybAxkczZG/R2f3XLrmdwAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABggzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0DcA/v0xVbmtPGDAAAAAElFTkSuQmCC"
+        }
+      },
+      {
+        "kit": "shared",
+        "source": 2,
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABMElEQVR4nO3SIQEAIBDAwI9CBKLR30AMxE6cn9ictS9d8zsAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkg7gFRj8aCWsCttQAAAABJRU5ErkJggg=="
+        }
+      }
+    ]
+  },
+  "home": {
+    "format": "mssb-tournament-team-v2",
+    "player": "Home",
+    "rows": [
+      {
+        "source": 2,
+        "pos": 2,
+        "captain": true,
+        "star": false,
+        "label": "Kit",
+        "stats": {
+          "batting_hand": 1,
+          "throwing_hand": 0
+        },
+        "playerId": "7e39a7e6-4347-4850-a599-478634df1d98",
+        "number": "00"
+      },
+      {
+        "source": 2,
+        "pos": 3,
+        "captain": false,
+        "star": false,
+        "label": "Ray",
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABL0lEQVR4nO3SIQEAIBDAwI9CRKLSCGIgduL8xGavc+ma3wEYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2CAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxD/f3yNoA9uFkAAAAAElFTkSuQmCC"
+        },
+        "stats": {
+          "batting_hand": 0,
+          "throwing_hand": 1
+        },
+        "playerId": "d888d715-42ad-4109-9127-b79cf8545ffb",
+        "number": "01"
+      },
+      {
+        "source": 2,
+        "pos": 4,
+        "captain": false,
+        "star": false,
+        "label": "Lou",
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABMElEQVR4nO3SIQEAIBDAwI9C/xREoBHEQOzE+YnNXufSNb8DMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4h5NksoGzUy6DQAAAABJRU5ErkJggg=="
+        },
+        "stats": {
+          "batting_hand": 1,
+          "throwing_hand": 1
+        },
+        "playerId": "bdc5adaf-56fe-49cb-8b5e-157db15728e1",
+        "number": "02"
+      },
+      {
+        "source": 2,
+        "pos": 5,
+        "captain": false,
+        "star": true,
+        "label": "Reed",
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABL0lEQVR4nO3SIQEAIBDAwI9CRKLSCGIgduL8xGbtc+ma3wEYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2CAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxD/bLyNoDZlrrAAAAAElFTkSuQmCC"
+        },
+        "stats": {
+          "batting_hand": 0,
+          "throwing_hand": 0
+        },
+        "playerId": "78c703f5-020d-4db3-a37d-8af3299babec",
+        "number": "03"
+      },
+      {
+        "source": 2,
+        "pos": 6,
+        "captain": false,
+        "star": false,
+        "label": "Finn",
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABLklEQVR4nO3SoQEAIAzAsJ28U/kIzkA0Ir6is3suXfM7AANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIO4BTGbKBuMCw0cAAAAASUVORK5CYII="
+        },
+        "stats": {
+          "batting_hand": 1,
+          "throwing_hand": 0
+        },
+        "playerId": "12526924-034c-4ba8-b417-2c08921fa173",
+        "number": "04"
+      },
+      {
+        "source": 2,
+        "pos": 7,
+        "captain": false,
+        "star": false,
+        "label": "Ari",
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABL0lEQVR4nO3SIQEAIBDAwI9MRCLQCGIgduL8xGavc+ma3wEYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2CAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxD6HyyzJgL1FTAAAAAElFTkSuQmCC"
+        },
+        "stats": {
+          "batting_hand": 0,
+          "throwing_hand": 1
+        },
+        "playerId": "246458e5-d6ef-4d49-b002-12d48903643d",
+        "number": "05"
+      },
+      {
+        "source": 2,
+        "pos": 8,
+        "captain": false,
+        "star": false,
+        "label": "Sky",
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABMElEQVR4nO3SIQEAIBDAwI9C/xREoBHEQOzE+YnN2ufSNb8DMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4h5LOsoGyIZvdAAAAABJRU5ErkJggg=="
+        },
+        "stats": {
+          "batting_hand": 1,
+          "throwing_hand": 1
+        },
+        "playerId": "4ec54088-44a7-4a5d-84b4-559aada115a4",
+        "number": "06"
+      },
+      {
+        "source": 2,
+        "pos": 0,
+        "captain": false,
+        "star": false,
+        "label": "Kai",
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABL0lEQVR4nO3SIQEAIBDAwI9MRCLQCGIgduL8xGbtc+ma3wEYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2CAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxD6DGyzJtrLtkAAAAAElFTkSuQmCC"
+        },
+        "stats": {
+          "batting_hand": 0,
+          "throwing_hand": 0
+        },
+        "playerId": "0838e2de-01b5-413e-8d3b-949f1bd7e389",
+        "number": "07"
+      },
+      {
+        "source": 2,
+        "pos": 1,
+        "captain": false,
+        "star": false,
+        "label": "Lane",
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABL0lEQVR4nO3SMQEAIAzAsPlXNQk4AhkczZG/R2f3XLrmdwAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABggzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0DcA/ZSzF5EnYArAAAAAElFTkSuQmCC"
+        },
+        "stats": {
+          "batting_hand": 1,
+          "throwing_hand": 0
+        },
+        "playerId": "2d083890-17c9-4f80-aac8-9ca5826a85ae",
+        "number": "08"
+      }
+    ],
+    "league": {
+      "displayName": "Harbor",
+      "abbreviation": "HBR",
+      "uniformId": "standard",
+      "primaryColor": "#076B72",
+      "secondaryColor": "#B2F6DD",
+      "teamId": "79e3198a-efa6-49c3-a825-071e99432c48"
+    },
+    "uniforms": [
+      {
+        "kit": "home",
+        "source": 2,
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABL0lEQVR4nO3SMQEAIAzAsEmZfzU4AhkczZG/R2f3XLrmdwAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABggzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0DcA6Jrx67Y08q+AAAAAElFTkSuQmCC"
+        }
+      },
+      {
+        "kit": "shared",
+        "source": 2,
+        "textures": {
+          "t08_128x128.png": "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABL0lEQVR4nO3SIQEAIBDAwI9CRKLSCGIgduL8xGavc+ma3wEYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2AADIABMAAGwAAYAANgAAyAATAABsAAGAADYAAMgAEwAAbAABgAA2CAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxBogzQJwB4gwQZ4A4A8QZIM4AcQaIM0CcAeIMEGeAOAPEGSDOAHEGiDNAnAHiDBBngDgDxBkgzgBxD/f3yNoA9uFkAAAAAElFTkSuQmCC"
+        }
+      }
+    ]
+  }
+}
