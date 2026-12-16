@@ -34,19 +34,11 @@ Keep the original player ID when you change a number or texture.
 ## Prepare the broadcast
 
 Use the local Stream Helper test build for this section.
-The regular game build exports a manifest without optional artwork.
-Use the following command from this directory to add the sample graphics.
-Set `GAME` to the finished game folder. Choose a new output folder.
-
-```sh
-GAME="/path/to/Tournament matchup"
-uv run --python 3.12 --with 'Pillow==10.4.0' --with jsonschema python prepare.py "$GAME" "$GAME/Broadcast"
-```
-
-The tool checks the starting HUD and reads the complete image to verify its hash.
-It writes a separate copy of the manifest and the PNG files. The original files stay intact.
-The sample contains 18 numbered jerseys and two team logos. A player without a number gets no generated jersey.
-Send only the files in `Broadcast` to the operator. Check public names first.
+Clone Maker creates `Broadcast` when you build a matchup with two league sheets.
+Use its manifest for artwork. Use the top-level manifest for text only.
+Check that the sample has 18 numbered jersey icons and two team badges.
+A blank number omits the icon. Identical icons use one file.
+Check public names. Send only the files in `Broadcast` to the operator.
 Keep the image, starting HUD and account data private.
 
 ## Run an offline check
@@ -55,7 +47,7 @@ Keep the image, starting HUD and account data private.
 2. Select **Load matchup…**. Open the starting HUD. Select **Use in Rio…**. Choose the test profile's `HudFiles` folder.
 3. Start Project Rio 2.2.0. Set ports 1 and 2 to **Standard Controller**. Select the two local players in **Rio Config**.
 4. Use **No Game Mode Selected**. Select **Enable Fast Reset from HUD**. Verify that Rio loaded the game state. Repeat this step after a port change.
-5. Start the finished image. Press the mapped A button on both controllers through setup. The draft can show other characters.
+5. Start the finished image. Press Start to skip the opening movie. Press the mapped A button on both controllers through setup. The draft can show other characters.
 6. Pitch once. Check that Rio updates `hud.json` and `decoded.hud.json`. Keep the saved starting copy intact.
 7. In Stream Helper, enable **Follow local HUD** on **Connections**. Select the live decoded file. Select **Scoreboard 1 → Import league**. Select all 21 files in `Broadcast`.
 8. Check both club names and the game ID. Confirm the selection. Compare the scoreboard and both stat cards.
@@ -78,8 +70,10 @@ Run these commands from this directory. The tests need no game files.
 
 ```sh
 uv run --python 3.12 --with jsonschema python ../check_example.py
-uv run --python 3.12 --with 'Pillow==10.4.0' --with jsonschema python test_prepare.py
+uv run --python 3.12 --with 'Pillow==10.4.0' --with jsonschema python test_broadcast.py
 node --test ../../../app/selftest/*.test.mjs
+cd ../../../app
+cargo test --locked league_export
 ```
 
 For the browser check, use the local demonstration folder and the Stream Helper guide in `docs/clone-maker.md`.

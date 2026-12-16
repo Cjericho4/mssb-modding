@@ -1,3 +1,4 @@
+mod art;
 use super::*;
 use uuid::{Uuid, Variant, Version};
 
@@ -122,6 +123,16 @@ pub(super) fn export(
     let (Some(a), Some(h)) = (&away.league, &home.league) else {
         return Ok(());
     };
+    let broadcast = folder.join("Broadcast");
+    fs::create_dir(&broadcast).map_err(message)?;
+    let save_art = |info: &LeagueTeam, number: Option<&str>| -> Result<Value, String> {
+        let png = art::draw(info, number)?;
+        let digest = format!("{:x}", Sha256::digest(&png));
+        let mut file = File::create(broadcast.join(format!("{digest}.png"))).map_err(message)?;
+        file.write_all(&png).map_err(message)?;
+        file.sync_all().map_err(message)?;
+        Ok(Value::String(digest))
+    };
     let mut used = BTreeSet::new();
     let mut side = |name: &str, team: &Team, info: &LeagueTeam| -> Result<Value, String> {
         let mut value = serde_json::to_value(info).map_err(message)?;
@@ -161,8 +172,28 @@ pub(super) fn export(
     };
     let doc = json!({"format":"mssb-matchup-v1","isoSha256":starting["Clone Maker SHA256"],"hudSha256":hud_hash,
         "away":side("Away",away,a)?,"home":side("Home",home,h)?});
+    write_manifest(folder, &doc)?;
+    let mut with_art = doc;
+    for (side, team, info) in [("away", away, a), ("home", home, h)] {
+        let club = &mut with_art[side];
+        club["logoSha256"] = save_art(info, None)?;
+        for (player, row) in club["players"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .zip(&team.rows)
+        {
+            if let Some(n) = &row.number {
+                player["portraitSha256"] = save_art(info, Some(n))?;
+            }
+        }
+    }
+    write_manifest(&broadcast, &with_art)
+}
+
+fn write_manifest(folder: &Path, doc: &Value) -> Result<(), String> {
     let mut file = File::create(folder.join("matchup.mssb.json")).map_err(message)?;
-    serde_json::to_writer_pretty(&mut file, &doc).map_err(message)?;
+    serde_json::to_writer_pretty(&mut file, doc).map_err(message)?;
     file.write_all(b"\n").map_err(message)?;
     file.sync_all().map_err(message)
 }

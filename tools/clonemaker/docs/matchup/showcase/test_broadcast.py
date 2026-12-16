@@ -10,8 +10,8 @@ import unittest
 
 from PIL import Image
 
-from prepare import prepare
-from check_example import EXAMPLE, check_hud
+from check_broadcast import check
+from check_example import EXAMPLE
 
 
 class Broadcast(unittest.TestCase):
@@ -39,37 +39,41 @@ class Broadcast(unittest.TestCase):
         self.source = self.game / "matchup.mssb.json"
         self.source.write_text(json.dumps(self.doc))
 
-    def test_export_and_repeat(self):
-        prepare(self.game, self.output)
-        self.assertEqual(json.loads(self.source.read_bytes()), self.doc)
-        doc = json.loads((self.output / self.source.name).read_bytes())
-        check_hud(doc, self.start, starting=True)
-        keys = set()
-        for club in (doc["away"], doc["home"]):
-            keys.add(club.pop("logoSha256"))
+        self.output.mkdir()
+        icon = io.BytesIO()
+        Image.new("RGBA", (256, 256)).save(icon, "PNG")
+        key = sha256(icon.getvalue()).hexdigest()
+        self.image = self.output / f"{key}.png"
+        self.image.write_bytes(icon.getvalue())
+        broadcast = deepcopy(self.doc)
+        for club in (broadcast["away"], broadcast["home"]):
+            club["logoSha256"] = key
             for row in club["players"]:
-                keys.add(row.pop("portraitSha256"))
-        self.assertEqual(doc, self.doc)
-        self.assertEqual(len(keys), 20)
-        self.assertEqual(len(list(self.output.iterdir())), 21)
-        for key in keys:
-            file = self.output / f"{key}.png"
-            self.assertEqual(sha256(file.read_bytes()).hexdigest(), key)
-            with Image.open(file) as im:
-                self.assertEqual(im.size, (256, 256))
-                im.verify()
-        with self.assertRaises(FileExistsError):
-            prepare(self.game, self.output)
+                row["portraitSha256"] = key
+        self.manifest = self.output / self.source.name
+        self.manifest.write_text(json.dumps(broadcast))
 
-    def test_changed_files_never_publish(self):
-        for name in ("hud.json", "matchup.iso"):
-            with self.subTest(name=name):
-                path = self.game / name
+    def test_shared_art(self):
+        check(self.game)
+        self.assertEqual(json.loads(self.source.read_bytes()), self.doc)
+
+    def test_wrong_manifest(self):
+        self.manifest.write_bytes(self.source.read_bytes())
+        with self.assertRaises(ValueError):
+            check(self.game)
+
+    def test_extra_file(self):
+        (self.output / "hud.json").write_bytes(self.start)
+        with self.assertRaises(ValueError):
+            check(self.game)
+
+    def test_changed_files(self):
+        for path in (self.game / "hud.json", self.game / "matchup.iso", self.image):
+            with self.subTest(path=path):
                 data = path.read_bytes()
                 path.write_bytes(data + b" ")
                 with self.assertRaises(ValueError):
-                    prepare(self.game, self.output)
-                self.assertFalse(self.output.exists())
+                    check(self.game)
                 path.write_bytes(data)
 
     def test_showcase(self):

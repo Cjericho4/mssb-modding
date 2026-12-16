@@ -192,7 +192,7 @@ For a file that contains both lineups, choose **Matchup files → Import matchup
 3. Select a player. Open the league settings. Enter an optional jersey number. Choose **Save league settings** before you change players.
 4. Keep the player ID when you change a name, character or batting order. For a transfer, copy the ID to the new team and remove the player from the old team. For a replacement, remove the old player first.
 5. Export each updated team. Share the saved matchup with both players. Do not create separate IDs on each computer.
-6. Build the matchup with two league sheets. Give the broadcaster `matchup.mssb.json`. Check the public names before you share it.
+6. Build the matchup with two league sheets. Check the public names. Give the broadcaster only the files in `Broadcast`. Use the top-level `matchup.mssb.json` for a text-only overlay.
 
 Colors and jersey numbers describe the team for the broadcast. Paint the numbers on the game textures if you want them on the field.
 Two original sheets still work together. They do not produce a manifest.

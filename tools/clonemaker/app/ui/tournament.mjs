@@ -1007,7 +1007,7 @@ async function buildMatchup() {
   if (!result) {status.textContent="Build canceled."; return;}
   const location = result.folder || result.isoPath;
   status.replaceChildren(el("strong","Matchup built"),el("p",location),
-    ...(away.league ? [el("p","Broadcast manifest · matchup.mssb.json")] : []),
+    ...(away.league ? [el("p","Share the Broadcast folder with Stream Helper. Select its matchup.mssb.json and PNG files together.")] : []),
     el("p","ISO SHA-256 · "+result.sha256),
     el("p","Rio lineup SHA-256 · "+result.hudSha256),
     el("p","Compare both hashes, then open the finished-game roster in Game plan. Load hud.json with the built ISO and select Use in Rio on both computers."));

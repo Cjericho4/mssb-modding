@@ -40,9 +40,12 @@ number, portrait and statistics record.
 4. Verify the finished image. Use its final slot assignments and the exact
    starting `hud.json` bytes. Compute both SHA-256 values before Rio starts.
    Keep the portable HUD outside Rio's writable directory.
-5. Write `matchup.mssb.json` into the staged output. Clone Maker omits optional art.
-   Publish the directory only after validation. Share only the manifest and
-   supplied broadcast artwork with a broadcaster. Exclude game data and local paths.
+5. Write the text-only `matchup.mssb.json` to the staged output.
+   Write a second manifest to `Broadcast`. Include a club badge for each team.
+   Include a jersey icon for each player with a number. Keep leading zeros.
+   Use the SHA-256 digest of each PNG as its file name. Store identical files once.
+   Publish the directory only after validation. Share only the files in `Broadcast`.
+   Exclude game data and local paths.
 
 Use UTF-8 JSON. Reject duplicate keys. Validate against
 [the schema](matchup.schema.json). Reject unknown formats. Use a new format

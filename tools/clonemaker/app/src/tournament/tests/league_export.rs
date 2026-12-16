@@ -50,6 +50,7 @@ fn exported_ids_follow_players_and_match_the_starting_hud() {
     let regular = team("Legacy", [2; 9]);
     league::export(dir.path(), &regular, &regular, &start, &digest).unwrap();
     assert!(!path.exists());
+    assert!(!dir.path().join("Broadcast").exists());
     league::export(dir.path(), &away, &home, &start, &digest).unwrap();
     let doc: Value = serde_json::from_reader(File::open(path).unwrap()).unwrap();
     assert_eq!(doc["hudSha256"], digest);
@@ -93,4 +94,74 @@ fn team_and_side_layers_survive_export_and_player_overrides_win() {
     assert!(team.rows[0].textures.is_empty());
     team.uniforms.push(paint(Kit::Home, 9));
     assert!(validate(&team).is_err());
+}
+
+#[test]
+fn broadcast_contains_only_verified_art_and_manifest() {
+    let mut away = enrolled("Away", 0);
+    let home = enrolled("Home", 10);
+    away.rows[0].number = None;
+    away.rows[1].number = Some("007".into());
+    away.rows[2].number = Some("8".into());
+    away.rows[3].number = Some("8".into());
+    let start = hud(
+        &away,
+        &home,
+        &(0..18).collect::<Vec<_>>(),
+        &[[1, 0]; 54],
+        BASE_SHA256,
+    );
+    let digest = format!(
+        "{:x}",
+        Sha256::digest(encode_rio_matchup(start.clone()).unwrap())
+    );
+    let dir = tempfile::tempdir().unwrap();
+    league::export(dir.path(), &away, &home, &start, &digest).unwrap();
+    let load = |folder: &Path| -> Value {
+        serde_json::from_reader(File::open(folder.join("matchup.mssb.json")).unwrap()).unwrap()
+    };
+    let folder = dir.path().join("Broadcast");
+    let mut broadcast = load(&folder);
+    assert!(broadcast["away"]["players"][0]
+        .get("portraitSha256")
+        .is_none());
+    let mut keys = BTreeSet::new();
+    for side in ["home", "away"] {
+        let club = &mut broadcast[side];
+        keys.insert(
+            club.as_object_mut()
+                .unwrap()
+                .remove("logoSha256")
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .to_string(),
+        );
+        for row in club["players"].as_array_mut().unwrap() {
+            if row.get("number").is_some() {
+                keys.insert(
+                    row.as_object_mut()
+                        .unwrap()
+                        .remove("portraitSha256")
+                        .unwrap()
+                        .as_str()
+                        .unwrap()
+                        .to_string(),
+                );
+            }
+        }
+    }
+    assert_eq!(load(dir.path()), broadcast);
+    assert_eq!(keys.len() + 1, fs::read_dir(&folder).unwrap().count());
+    for key in keys {
+        let path = folder.join(format!("{key}.png"));
+        assert_eq!(
+            format!("{:x}", Sha256::digest(fs::read(&path).unwrap())),
+            key
+        );
+        let (w, h, rgba) = custom_textures::read_png(&path).unwrap();
+        assert_eq!((w, h), (256, 256));
+        assert_eq!(rgba[3], 0);
+        assert_eq!(rgba[(128 * 256 + 128) * 4 + 3], 255);
+    }
 }
