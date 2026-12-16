@@ -51,8 +51,8 @@ pub struct CloneArgs {
     pub dry_run: bool,
     /// Painted texture folders by donor slot (`custom_textures`), empty for recolours only.
     pub textures: Vec<(usize, PathBuf)>,
-    /// Fitted DK uniforms by donor slot.
-    pub jerseys: BTreeMap<usize, crate::jersey::DkJersey>,
+    /// Fitted uniforms by donor slot.
+    pub jerseys: BTreeMap<usize, crate::jersey::Jersey>,
     /// "Animations from" by donor slot (#9, `anims`): the charID whose ANIM banks that clone
     /// plays; slots not listed play the source's.
     pub anims: Vec<(usize, usize)>,
@@ -741,7 +741,7 @@ pub fn clone(
             let mut g = src_track.clone();
             // A painted clone keeps the source's colours wherever it was not painted.
             if let Some(kit) = fitted {
-                kit.apply(&mut g)?;
+                kit.apply(c, &mut g)?;
             } else if !painted.contains_key(s) {
                 rc.recolour_gpc(&mut g)?;
             }
@@ -783,7 +783,7 @@ pub fn clone(
             let o = dol.private_entry(*s)?.unwrap();
             let mut g = src_body.clone();
             if let Some(kit) = fitted {
-                kit.apply(&mut g)?;
+                kit.apply(c, &mut g)?;
             } else if !painted.contains_key(s) {
                 rc.recolour_gpc(&mut g)?;
             }

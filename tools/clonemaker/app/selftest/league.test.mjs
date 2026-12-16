@@ -73,3 +73,23 @@ test("fitted jerseys apply only to unpainted league DKs",async()=>{
   saved.rows[1].textures={"kit.png":"blue"};
   assert.throws(()=>validateUniforms(saved));
 });
+
+test("mixed league kits preserve existing DKs and leave other players independent",async()=>{
+  const {hasJersey, setJersey, validateUniforms, jerseySources} = await import("../ui/league.mjs");
+  const original={...enroll(team(),profile),dkJerseys:true};
+  original.rows[4].source=29;
+  let club=original;
+  for (const id of [1,5,15,29,37,38,39]) club=setJersey(club,id,true);
+  const copy=JSON.parse(JSON.stringify(club));
+  assert.deepEqual(copy.fittedJerseys, jerseySources);
+  assert.equal(hasJersey(copy,2),true);
+  assert.equal(hasJersey(copy,14),false);
+  assert.equal(hasJersey(original,29),false);
+  assert.throws(()=>setJersey(copy,14,true));
+  assert.throws(()=>validateUniforms({...copy,dkJerseys:true}));
+  const painted=setJersey(copy,29,false);
+  painted.rows[4].textures={"kit.png":"x"};
+  validateUniforms(painted);
+  assert.throws(()=>setJersey(painted,29,true));
+  assert.ok(hasJersey(painted,2));
+});

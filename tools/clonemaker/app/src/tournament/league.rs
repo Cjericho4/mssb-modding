@@ -19,26 +19,26 @@ pub(super) fn jersey(
     team: &Team,
     row: &Batter,
     home: bool,
-) -> Result<Option<mssb_clone_core::jersey::DkJersey>, String> {
-    if !team.dk_jerseys || row.source != 2 {
+) -> Result<Option<mssb_clone_core::jersey::Jersey>, String> {
+    if !team.fitted(row.source) {
         return Ok(None);
     }
     let info = team
         .league
         .as_ref()
-        .ok_or("Choose a league team for DK jerseys.")?;
+        .ok_or("Choose a league team for fitted jerseys.")?;
     let rgb = |v: &str| {
         let [r, g, b, _] = art::color(v);
         [r, g, b]
     };
-    Ok(Some(mssb_clone_core::jersey::DkJersey {
+    Ok(Some(mssb_clone_core::jersey::Jersey {
         home,
         primary: rgb(&info.primary_color),
         secondary: rgb(&info.secondary_color),
         number: row
             .number
             .clone()
-            .ok_or("Give each fitted DK a jersey number.")?,
+            .ok_or("Give each fitted player a jersey number.")?,
     }))
 }
 
@@ -168,7 +168,17 @@ pub(super) fn export(
         } else {
             uniform::Kit::Home
         };
-        if team.dk_jerseys && team.rows.iter().any(|r| r.source == 2) {
+        if team
+            .rows
+            .iter()
+            .any(|r| r.source != 2 && team.fitted(r.source))
+        {
+            value["uniformId"] = json!(if name == "Away" {
+                "fitted-away"
+            } else {
+                "fitted-home"
+            });
+        } else if team.fitted(2) && team.rows.iter().any(|r| r.source == 2) {
             value["uniformId"] = json!(if name == "Away" { "dk-away" } else { "dk-home" });
         } else if team.uniforms.iter().any(|u| u.kit == side) {
             value["uniformId"] = json!(side);

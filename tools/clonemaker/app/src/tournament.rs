@@ -42,8 +42,20 @@ pub(crate) struct Team<S = usize> {
         skip_serializing_if = "std::ops::Not::not"
     )]
     dk_jerseys: bool,
+    #[serde(
+        default,
+        rename = "fittedJerseys",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    fitted_jerseys: Vec<usize>,
     pub(crate) player: String,
     pub(crate) rows: Vec<Batter<S>>,
+}
+
+impl<S> Team<S> {
+    fn fitted(&self, source: usize) -> bool {
+        (source == 2 && self.dk_jerseys) || self.fitted_jerseys.contains(&source)
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -210,15 +222,28 @@ fn validate_roster<S: Copy + Into<Option<usize>>>(
     for_match: bool,
 ) -> Result<(), String> {
     league::validate_team(team)?;
-    if team.dk_jerseys
-        && (team.league.is_none()
-            || team.uniforms.iter().any(|u| u.source == 2)
+    let mut selected = BTreeSet::new();
+    for source in team
+        .fitted_jerseys
+        .iter()
+        .copied()
+        .chain(team.dk_jerseys.then_some(2))
+    {
+        if !mssb_clone_core::jersey::SOURCES.contains(&source) || !selected.insert(source) {
+            return Err("Choose a supported character once for each fitted jersey.".into());
+        }
+        if team.league.is_none()
+            || team.uniforms.iter().any(|u| u.source == source)
             || team
                 .rows
                 .iter()
-                .any(|row| row.source.into() == Some(2) && !row.textures.is_empty()))
-    {
-        return Err("Fitted DK jerseys require a league team without DK texture overrides.".into());
+                .any(|row| row.source.into() == Some(source) && !row.textures.is_empty())
+        {
+            return Err(format!(
+                "Fitted jerseys require a league team without {} texture overrides.",
+                api::pretty_name(source)
+            ));
+        }
     }
     uniform::validate(team)?;
     let player = team.player.trim();
@@ -236,9 +261,9 @@ fn validate_roster<S: Copy + Into<Option<usize>>>(
     let mut pixel_count = 0;
     for (i, row) in team.rows.iter().enumerate() {
         let source = row.source.into();
-        if for_match && team.dk_jerseys && source == Some(2) && row.number.is_none() {
+        if for_match && source.is_some_and(|id| team.fitted(id)) && row.number.is_none() {
             return Err(format!(
-                "Give DK at batting spot {} a jersey number.",
+                "Give the player at batting spot {} a jersey number.",
                 i + 1
             ));
         }
@@ -340,7 +365,7 @@ fn plan(rows: &[&Batter], donors: &BTreeMap<usize, Vec<usize>>) -> Result<Vec<us
 fn plan_with_jerseys(
     rows: &[&Batter],
     donors: &BTreeMap<usize, Vec<usize>>,
-    jerseys: &[Option<mssb_clone_core::jersey::DkJersey>],
+    jerseys: &[Option<mssb_clone_core::jersey::Jersey>],
 ) -> Result<Vec<usize>, String> {
     let sources: BTreeSet<_> = rows.iter().map(|r| r.source).collect();
     let mut owners = vec![None; 54];
@@ -636,6 +661,7 @@ mod tests {
     fn team(name: &str, sources: [usize; 9]) -> Team {
         Team {
             dk_jerseys: false,
+            fitted_jerseys: Vec::new(),
             format: FORMAT.into(),
             league: None,
             uniforms: Vec::new(),
@@ -927,11 +953,21 @@ mod tests {
             |key: &str| serde_json::from_reader::<_, Team>(File::open(env(key)).unwrap()).unwrap();
         let away = read("MSSB_TOURNAMENT_AWAY");
         let home = read("MSSB_TOURNAMENT_HOME");
-        let base = env("MSSB_TOURNAMENT_BASE");
-        let result = build(&away, &home, &base, &env("MSSB_TOURNAMENT_OUTPUT"), |s| {
-            println!("{s}")
-        })
-        .unwrap();
+        check_fixture(away, home, &env("MSSB_TOURNAMENT_OUTPUT"));
+    }
+
+    #[test]
+    #[ignore = "requires the clean USA ISO at MSSB_TOURNAMENT_BASE"]
+    fn mixed_jerseys_survive_both_sides_of_the_finished_disc() {
+        let dir = tempfile::tempdir().unwrap();
+        let away = league_export::mixed_team("Away", 0);
+        let home = league_export::mixed_team("Home", 9);
+        check_fixture(away, home, &dir.path().join("match"));
+    }
+
+    fn check_fixture(away: Team, home: Team, output: &Path) {
+        let base = PathBuf::from(std::env::var_os("MSSB_TOURNAMENT_BASE").unwrap());
+        let result = build(&away, &home, &base, output, |s| println!("{s}")).unwrap();
 
         // Verify the actual texture bytes written on disc, before any game renderer or HUD.
         let original = Disc::iso(&base).unwrap();
@@ -939,7 +975,10 @@ mod tests {
         let orig_dol = Dol::new(original.system("main.dol").unwrap()).unwrap();
         let patch_dol = Dol::new(patched.system("main.dol").unwrap()).unwrap();
         let doc: Value = serde_json::from_reader(File::open(&result.hud_path).unwrap()).unwrap();
-        if away.dk_jerseys || home.dk_jerseys {
+        if [&away, &home]
+            .iter()
+            .any(|t| t.rows.iter().any(|r| t.fitted(r.source)))
+        {
             let bytes = patch_dol.blob_alloc_size().unwrap();
             println!("ARAM blob {bytes} bytes");
             assert!(bytes <= 0x1000000 - 0x804000);
@@ -952,8 +991,8 @@ mod tests {
                 let slot = doc[format!("{side} Roster {i}")]["CharID"]
                     .as_u64()
                     .unwrap() as usize;
-                if team.dk_jerseys && row.source == 2 {
-                    assert_ne!(slot, 2);
+                if team.fitted(row.source) {
+                    assert_ne!(slot, row.source);
                     let (body, overlay) = patch_dol.pair(slot).unwrap();
                     assert_eq!(overlay, -1);
                     assert_eq!(
@@ -963,20 +1002,38 @@ mod tests {
                     let actual = patched.effective_body(&patch_dol, slot).unwrap();
                     assert!(actual == patched.load_subfile(&patch_dol, slot * 19).unwrap());
                     let number = row.number.as_deref().unwrap();
-                    multi_dk::check_number(&actual, number);
-                    multi_dk::check_number(
-                        &patched.load_subfile(&patch_dol, slot * 19 + 1).unwrap(),
-                        number,
-                    );
-                    assert!(actual != original.effective_body(&orig_dol, 2).unwrap());
-                    assert!(
-                        patched.load_subfile(&patch_dol, slot * 19 + 1).unwrap()
-                            != original.load_subfile(&orig_dol, 39).unwrap()
-                    );
-                    assert!(
-                        patched.effective_body(&patch_dol, 2).unwrap()
-                            == original.effective_body(&orig_dol, 2).unwrap()
-                    );
+                    let far = patched.load_subfile(&patch_dol, slot * 19 + 1).unwrap();
+                    multi_dk::check_number(&actual, number, row.source, false);
+                    multi_dk::check_number(&far, number, row.source, true);
+                    let clean = original.effective_body(&orig_dol, row.source).unwrap();
+                    assert!(actual != clean);
+                    let clean_far = original
+                        .load_subfile(&orig_dol, row.source * 19 + 1)
+                        .unwrap();
+                    assert!(far != clean_far);
+                    for (before, after) in [(&clean, &actual), (&clean_far, &far)] {
+                        let tail = |data: &[u8]| {
+                            let skin = mssb_clone_core::binary::u32_at(data, 12).unwrap();
+                            let effects = mssb_clone_core::binary::u32_at(data, 16).unwrap();
+                            (
+                                skin as usize,
+                                (effects != 0).then(|| effects.checked_sub(skin).unwrap()),
+                            )
+                        };
+                        let (old, old_effects) = tail(before);
+                        let (new, new_effects) = tail(after);
+                        assert_eq!(
+                            old_effects, new_effects,
+                            "source {} effect offset",
+                            row.source
+                        );
+                        assert!(
+                            before[old..] == after[new..],
+                            "source {} skin and effects",
+                            row.source
+                        );
+                    }
+                    assert!(patched.effective_body(&patch_dol, row.source).unwrap() == clean);
                     continue;
                 }
                 if slot == row.source || !row.textures.is_empty() {

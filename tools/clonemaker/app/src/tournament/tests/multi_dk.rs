@@ -141,7 +141,7 @@ fn painted_dks_survive_the_finished_disc_and_rio_lineup() {
     }
 }
 
-pub(super) fn check_number(bytes: &[u8], number: &str) {
+pub(super) fn check_number(bytes: &[u8], number: &str, source: usize, far: bool) {
     const GLYPHS: [u64; 10] = [
         0b11111_10001_10001_10001_10001_10001_11111,
         0b00110_01110_00110_00110_00110_00110_11111,
@@ -155,19 +155,43 @@ pub(super) fn check_number(bytes: &[u8], number: &str) {
         0b11111_10001_10001_11111_00001_00001_11111,
     ];
     let model = Gpc::new(bytes.to_vec()).unwrap();
-    let shirt = &model.textures[8];
+    let (texture, dx, dy, w, h) = match (source, far) {
+        (1, false) => (8, 0, 0, 128, 64),
+        (1, true) => (8, 0, 0, 64, 32),
+        (2, _) => (8, 0, 0, 64, 20),
+        (5, _) => (1, 0, 0, 64, 64),
+        (15, _) => (9, 0, 0, 64, 64),
+        (29, false) => (12, 0, 0, 64, 64),
+        (29, true) => (8, 64, 0, 64, 64),
+        (37, _) => (11, 0, 0, 64, 64),
+        (38, _) => (4, 0, 64, 128, 64),
+        (39, _) => (9, 0, 0, 64, 64),
+        _ => panic!("No jersey for source {source}"),
+    };
+    let shirt = &model.textures[texture];
     let pixels = decode_texture_rgba(&shirt.bytes(&model.data).unwrap(), shirt).unwrap();
-    let left = match number.len() {
-        1 => 30,
-        2 => 26,
-        3 => 23,
+    let (left, step) = match (source, number.len()) {
+        (2, 1) => (30, 1),
+        (2, 2) => (26, 1),
+        (2, 3) => (23, 1),
+        (_, 1) => (25, 3),
+        (_, 2) => (16, 3),
+        (_, 3) => (15, 2),
         _ => panic!("invalid number"),
     };
     for (index, digit) in number.bytes().enumerate() {
         let mut bits = 0u64;
-        for y in 5..12 {
-            for x in 0..5 {
-                let at = 4 * (y * shirt.w + left + 7 * index + x);
+        for row in 0..7 {
+            for col in 0..5 {
+                let (x, y) = if source == 2 {
+                    (left + index * 7 + col, 5 + row)
+                } else {
+                    (
+                        dx + (left + (index * 6 + col) * step + step / 2) * w / 64,
+                        dy + (15 + row * 5) * h / 64,
+                    )
+                };
+                let at = 4 * (y * shirt.w + x);
                 let [r, g, b] = [pixels[at], pixels[at + 1], pixels[at + 2]].map(u32::from);
                 bits = (bits << 1) | u64::from(299 * r + 587 * g + 114 * b < 180000);
             }
@@ -175,7 +199,7 @@ pub(super) fn check_number(bytes: &[u8], number: &str) {
         assert_eq!(
             bits,
             GLYPHS[(digit - b'0') as usize],
-            "jersey {number} digit {index}"
+            "source {source}, distant {far}, jersey {number} digit {index}"
         );
     }
 }

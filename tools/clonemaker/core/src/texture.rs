@@ -157,6 +157,29 @@ impl Gpc {
         Ok(())
     }
 }
+// fn_80017814 relocates five section pointers, including the optional actor effects.
+pub(crate) fn insert_model_data(data: &mut Vec<u8>, at: usize, bytes: Vec<u8>) -> Result<()> {
+    if at < 20
+        || at > data.len()
+        || !bytes.len().is_multiple_of(32)
+        || data.len().saturating_add(bytes.len()) > u32::MAX as usize
+    {
+        return Err(Error::new("Invalid character section insertion".into()));
+    }
+    let original_len = data.len();
+    for field in data[..20].as_chunks_mut::<4>().0 {
+        let offset = u32::from_be_bytes(*field) as usize;
+        if offset >= at {
+            if offset > original_len {
+                return Err(Error::new("Invalid character section offset".into()));
+            }
+            field.copy_from_slice(&((offset + bytes.len()) as u32).to_be_bytes());
+        }
+    }
+    data.splice(at..at, bytes);
+    Ok(())
+}
+
 /// Expand RGB565 endpoints using GX bit replication.
 pub fn rgb565(c: u16) -> [u8; 3] {
     let r = (c >> 11) as u8;

@@ -1,4 +1,6 @@
-# Show two teams of nine DKs
+# Verify numbered jerseys
+
+## Show two teams of nine DKs
 
 Use [the numbered matchup](DK-jerseys.matchup.json) in Game Plan.
 Summit bats first. Harbor fields first. Ash wears 27. Kai wears 34.
@@ -46,6 +48,29 @@ jq .away docs/matchup/showcase/DK-jerseys.matchup.json > "$MSSB_TOURNAMENT_AWAY"
 jq .home docs/matchup/showcase/DK-jerseys.matchup.json > "$MSSB_TOURNAMENT_HOME"
 cargo test --manifest-path app/Cargo.toml --release --locked build_local_fixture -- --ignored --nocapture
 ```
+
+## Test a mixed lineup
+
+Select each character once per team. The optional `fittedJerseys` array stores source IDs.
+Use 1 for Luigi, 2 for DK, 5 for Daisy, 15 for Toadette, 29 for Blue Toad,
+37 for King Boo, 38 for Petey Piranha and 39 for Dixie Kong.
+Existing sheets can use `dkJerseys` for DK. Do not select DK twice.
+A mixed team uses `fitted-home` or `fitted-away` in the manifest.
+
+Set `MSSB_TOURNAMENT_BASE` to the clean USA image. Run this test from `tools/clonemaker`.
+
+```sh
+cargo test --manifest-path app/Cargo.toml --release --locked mixed_jerseys_survive_both_sides -- --ignored --nocapture
+```
+
+The test uses two DKs and seven other characters on each team.
+It reads the digits from each finished model. It compares the near model to the private ARAM body.
+The game relocates up to five model sections. An extended texture or coordinate table can move the skin and optional actor effects.
+The test compares the effects offset relative to the skin and all bytes from the skin to the end of the original model.
+
+In Rio, check both DK numbers during the swing. Watch the transition from Luigi to Daisy.
+Continue to the ninth batter. Check the live roster after the side changes.
+Record which numbers you can read at normal camera distance.
 
 ## Test the painted texture layers
 

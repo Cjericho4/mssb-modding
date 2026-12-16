@@ -616,9 +616,9 @@ pub struct CloneRow {
     /// Folder of painted textures for this clone (`export_textures`), if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub textures: Option<PathBuf>,
-    /// Fit a numbered shirt to a DK clone.
+    /// Fit a numbered shirt to a supported clone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub jersey: Option<crate::jersey::DkJersey>,
+    pub jersey: Option<crate::jersey::Jersey>,
     /// "Animations from" (#9): the charID whose animations this clone plays; none = the source's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anims: Option<usize>,

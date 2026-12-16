@@ -504,7 +504,7 @@ export async function run(options, app) {
       "league IDs and uniform numbers follow the selected player through batting edits");
     slot("row",2).querySelector(".tourney-pick").click();
     check(leagueField("Player ID").value !== originalId, "separate DK clones have different league IDs");
-    const jersey = () => tournamentField(".dk-jerseys");
+    const jersey = () => tournamentField(".fitted-jerseys");
     check(jersey() && !jersey().checked && !jersey().disabled, "DK jerseys require an explicit choice");
     jersey().click();
     check(jersey().checked && !tournamentField(".kit-shared") && tournamentField(".tourney-edit-stats"),

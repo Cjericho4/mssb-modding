@@ -45,13 +45,13 @@ impl SlotAssets {
         body: &Gpc,
         colour: &Recolour,
         paint: Option<&Painted>,
-        jersey: Option<&crate::jersey::DkJersey>,
+        jersey: Option<&crate::jersey::Jersey>,
         overlay: bool,
     ) -> Result<Self> {
         let make = |original: &Gpc| -> Result<Fingerprint> {
             let mut target = original.clone();
             if let Some(kit) = jersey {
-                kit.apply(&mut target)?;
+                kit.apply(choice.body, &mut target)?;
                 return Ok(Fingerprint::of(&target.data));
             }
             match paint {
