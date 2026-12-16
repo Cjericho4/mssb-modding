@@ -260,3 +260,13 @@ Each of these has a reader in Nino's source that indexes it the way Clone Maker 
 - menus 0x241C `menu_char_a`: `rep_0568.c:1030`, `:1076`.
 - Minigame voice dedupe by baseID (`m_sound.c:438-477`): the site `roster_identity.rs` rewrites.
 - Whole stat row and chemistry row/column copy: consistent with `CharacterStats` in Nino's headers.
+
+## Hand equipment checks
+
+Use [the hand loader at c7b03edd0](https://github.com/LittleCoaks/mssb-dtk/blob/c7b03edd0/src/Unknown/model.c#L2354-L2428).
+Run `emu/hand_sets.py` on the finished DOL. Check all 54 roster slots.
+Reuse each actor with all four combinations of fielding arm and batting stance.
+Check each of the three equipment pairs. Hold the transfer queue busy for
+one call. Check that the next call completes the same request.
+The test intercepts external calls. Use `emu/hand_files.py` to check the
+requested files. Use Rio to check the rendered equipment.
