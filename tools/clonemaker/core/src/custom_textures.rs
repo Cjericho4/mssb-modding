@@ -5,6 +5,7 @@
 //! and the ARAM body hold the same textures by index; the low-detail track 1 sometimes holds
 //! smaller versions, which get a shrunk copy of the painted texture when the retail low-detail
 //! texture really is a shrunk copy of the body texture (see [`Painted::paint`]).
+mod packed;
 use crate::texture::{Gpc, Texture};
 use crate::texture_encode::{decode_texture_rgba, encode_texture};
 use crate::{Error, Result};
@@ -188,9 +189,8 @@ fn readme(source: &str, body: &Gpc) -> String {
          \x20 there is either see-through (alpha below 128) or solid.\r\n\
          - Delete a file, or leave it unchanged, to keep that texture as it was.\r\n\
          - Your pictures are used as painted; a clone with its own textures gets no colour change.\r\n\
-         - Fielders and runners far away use a low-detail model. Where its texture is a smaller\r\n\
-         \x20 copy of yours, a shrunk copy of your picture is used there; otherwise it keeps the\r\n\
-         \x20 original.\r\n\
+         - Distant models use matching textures and known uniform regions. Check the build\r\n\
+         \x20 log for edits without a matching region.\r\n\
          \r\n\
          Textures:\r\n{}",
         list.replace('\n', "\r\n")
@@ -389,7 +389,8 @@ impl Painted {
     /// `original` the unrecoloured source copy that `target` was made from (track 0, track 1 or
     /// the ARAM body). A target texture takes the painted picture when the original holds the
     /// same picture at that size, or a shrunk copy when the original is a shrunk copy of the
-    /// body texture (at least 25 dB); otherwise it is left as it was. Returns a log summary.
+    /// body texture (at least 25 dB). Recognized packed uniforms use individual regions.
+    /// Leave other textures unchanged. Return a log summary.
     pub fn paint(&self, body: &Gpc, original: &Gpc, target: &mut Gpc) -> Result<String> {
         let mut replaced = Vec::new();
         let mut used = std::collections::BTreeSet::new();
@@ -420,6 +421,10 @@ impl Painted {
             } else {
                 format!("t{:02} (t{source:02} shrunk to {}x{})", t.index, t.w, t.h)
             });
+        }
+        for (index, source) in packed::paint(self, body, original, target)? {
+            used.insert(source);
+            replaced.push(format!("t{index:02} (panel from t{source:02})"));
         }
         let kept: Vec<_> = self
             .edited
