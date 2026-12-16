@@ -116,8 +116,16 @@ TABLES = [
        "fn_2_5ED3C"),
     _t("menu_scene_2e9a4", "menus", 0x2E9A4, 1, "ZZZZ", "menu 3D scene", "-", "fn_2_8563C / fn_2_85D6C"),
     _t("menu_2f944", "menus", 0x2F944, 2, "ZZZZ", "menu UI pair", "-", "fn_2_8ABFC"),
-    _t("menu_scene_2f990", "menus", 0x2F990, 67, "ZZZZ", "menu 3D scene models (67)", "scene id",
-       "fn_2_8DB14 / fn_2_8DC00 / fn_2_8DCD8 / fn_2_8E8A4 / fn_2_8EA80"),
+    # Two tables (nlopez99/mssb-decomp src/menus/rep_0F60.c): lbl_2_data_2F990[13] and
+    # lbl_2_data_2FA60[54]. Row 0 of each names the same file (Mario).
+    _t("menu_scene_2f990", "menus", 0x2F990, 13, "ZZZZ", "menu 3D scene models (13)",
+       "scene model: Mario, Peach, Wario, DK, Yoshi, Bowser, Bowser Jr, Blue Pianta, Red Toad, Blue Magikoopa, "
+       "Green Koopa, Red Shy Guy, Toadsworth",
+       "fn_2_8DB14 / fn_2_8DC00 / fn_2_8DCD8 (buffer sizes) / fn_2_8E8A4 / fn_2_8EA80"),
+    _t("menu_char_c", "menus", 0x2FA60, NUM_CHARS, "ZZZZ", "per-character menu 3D models C (larger files than A)",
+       "charID; only the 32 base charIDs are read, through lbl_2_data_2FDC0[unique index]",
+       "fn_2_8E6A4 (queued by fn_2_5A224)",
+       "row 22 (PiantaR) repeats row 20 (ParatroopaR's file)"),
     _t("menu_2fe48", "menus", 0x2FE48, 2, "ZZZZ", "menu 3D scene pair", "-", "fn_2_8E478"),
     # ---- game.rel -------------------------------------------------------------------------------
     _t("stats_game", "game", 0x0, 1, "ZZZZ", "CharacterStats block (copy)", "-", "maybeProcessTeamData"),
@@ -252,7 +260,7 @@ class File:
             return STADIUMS[i] if i < len(STADIUMS) else "stadium %d" % i
         if tid == "model_script":
             return "model script %d" % i
-        if tid in ("menu_char_a", "menu_char_b"):
+        if tid in ("menu_char_a", "menu_char_b", "menu_char_c"):
             return CHAR_NAMES[i]
         if tid == "rel":
             return ("menus.rel", "game.rel", "challenge.rel")[i]

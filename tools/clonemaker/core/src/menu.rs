@@ -456,9 +456,123 @@ pub fn patch_menu_models(
     }
     Ok((out, skipped))
 }
+/// menus.rel `.data` offset of the second per-character menu model table (`lbl_2_data_2FA60`,
+/// 54 x 16-byte disc descriptors, larger files than `menu_char_a`'s; `menu_char_c` in
+/// `tools/datamap/catalog.py`). `fn_2_8E6A4` loads row `lbl_2_data_2FDC0[unique index]`, one of
+/// the 32 base charIDs, for the character picked on a 32-character grid (`fn_2_5A224`; which
+/// screen that is was not identified), then `fn_2_8D9DC` / `fn_2_8D270` set the model up from the
+/// main.dol tables of that charID, which a clone has replaced with its source's. Rows of
+/// colour-variant charIDs are never read.
+pub const MENU_MODELS_C: usize = 0x2fa60;
+/// Point each donor's `MENU_MODELS_C` row at its source's file. `donors` are (slot, the character
+/// it copies), the pairs whose `menu_char_a` row `patch_menu_models` redirected, so both menu
+/// models of a slot stay the same character (Petey in Luigi's slot keeps Luigi in both; whether
+/// this scene has that problem too is untested). Returns the edited rows' file offsets.
+///
+/// No size check is needed: `fn_2_8E6A4` passes `ARAMTransfer` a null destination, which
+/// allocates the file's own unpacked size (retail row 1, 0x62C34 B, is already larger than the
+/// 0x61CC0 B slot `fn_2_8DCD8` sizes from the 13-row scene table at 0x2F990).
+///
+/// Retail row 22 (Red Pianta, never read) names Red Paratroopa's file, the same descriptor as
+/// row 20, so a Red Pianta clone gets row 21, the file retail shows for the Pianta family.
+pub fn patch_menu_models_c(rel: &mut [u8], donors: &[(usize, usize)]) -> Result<Vec<usize>> {
+    let (data, size) = rel_header(rel)?.sections[5];
+    let table = data as usize + MENU_MODELS_C;
+    if (size as usize) < MENU_MODELS_C + 54 * 16 {
+        return Err(Error::new(
+            "menus.rel: .data is too small for the second menu model table".into(),
+        ));
+    }
+    for k in 0..54 {
+        let row = table + k * 16;
+        let (w0, w1, w2, w3) = (
+            u32_at(rel, row)?,
+            u32_at(rel, row + 4)?,
+            u32_at(rel, row + 8)?,
+            u32_at(rel, row + 12)?,
+        );
+        if w0 != 0x40b || w1 & 0xf0000000 != 0x40000000 || w2 == 0 || w2 % 0x800 != 0 || w3 == 0 {
+            return Err(Error::new(format!(
+                "menus.rel: second menu model row {k} is not a retail descriptor"
+            )));
+        }
+    }
+    // A source is never a slot, but row 21 (used for a Red Pianta clone) can be one.
+    let old = rel[table..table + 54 * 16].to_vec();
+    let mut out = Vec::new();
+    for &(s, c) in donors {
+        let from = if c == 22 { 21 } else { c };
+        let row = table + s * 16;
+        rel[row..row + 16].copy_from_slice(&old[from * 16..from * 16 + 16]);
+        out.push(row);
+    }
+    Ok(out)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn second_menu_models_follow_the_source() {
+        let mut rel = vec![0u8; 0x100 + MENU_MODELS_C + 54 * 16 + 0x80];
+        put_u32(&mut rel, 0xc, 6).unwrap();
+        put_u32(&mut rel, 0x10, 0x40).unwrap();
+        put_u32(&mut rel, 0x40 + 5 * 8, 0x100).unwrap();
+        put_u32(
+            &mut rel,
+            0x40 + 5 * 8 + 4,
+            (MENU_MODELS_C + 54 * 16 + 0x80) as u32,
+        )
+        .unwrap();
+        let table = 0x100 + MENU_MODELS_C;
+        for k in 0..54 {
+            // like retail, row 22 repeats row 20
+            let file = if k == 22 { 20 } else { k as u32 };
+            let row = table + k * 16;
+            put_u32(&mut rel, row, 0x40b).unwrap();
+            put_u32(&mut rel, row + 4, 0x40001000 + file).unwrap();
+            put_u32(&mut rel, row + 8, 0x800 * (file + 1)).unwrap();
+            put_u32(&mut rel, row + 12, 0x100).unwrap();
+        }
+        // the 32 base charIDs that follow the table (lbl_2_data_2FDC0) must not move
+        for k in 0..32 {
+            put_u32(&mut rel, table + 54 * 16 + k * 4, k as u32).unwrap();
+        }
+        let clean = rel.clone();
+        let row = |rel: &[u8], k: usize| rel[table + k * 16..table + k * 16 + 16].to_vec();
+        // Luigi's slot is Mario, Blue Pianta's slot is Bowser, Mario... and a Red Pianta clone
+        let rows = patch_menu_models_c(&mut rel, &[(1, 0), (21, 9), (14, 22)]).unwrap();
+        assert_eq!(rows, vec![table + 16, table + 21 * 16, table + 14 * 16]);
+        assert_eq!(row(&rel, 1), row(&clean, 0));
+        assert_eq!(row(&rel, 21), row(&clean, 9));
+        // Red Pianta's own row is Paratroopa's file: the family's clean row 21 is used instead
+        assert_eq!(row(&rel, 14), row(&clean, 21));
+        for k in (0..54).filter(|k| ![1, 21, 14].contains(k)) {
+            assert_eq!(row(&rel, k), row(&clean, k), "row {k}");
+        }
+        assert_eq!(rel[..table], clean[..table]);
+        assert_eq!(rel[table + 54 * 16..], clean[table + 54 * 16..]);
+        // no donors, nothing written; a broken row or a short section is refused
+        let mut same = clean.clone();
+        assert!(patch_menu_models_c(&mut same, &[]).unwrap().is_empty());
+        assert_eq!(same, clean);
+        let mut bad = clean.clone();
+        put_u32(&mut bad, table + 5 * 16, 0).unwrap();
+        assert!(
+            patch_menu_models_c(&mut bad, &[(1, 0)])
+                .err()
+                .unwrap()
+                .message
+                .contains("row 5 is not a retail descriptor")
+        );
+        let mut short = clean.clone();
+        put_u32(
+            &mut short,
+            0x40 + 5 * 8 + 4,
+            (MENU_MODELS_C + 54 * 16 - 1) as u32,
+        )
+        .unwrap();
+        assert!(patch_menu_models_c(&mut short, &[(1, 0)]).is_err());
+    }
     #[test]
     fn name_box_labels() {
         let spec = |s: &str| label_for_hue(Recolour::new(s).unwrap().hue());

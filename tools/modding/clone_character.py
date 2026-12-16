@@ -25,7 +25,7 @@ How a clone works (all verified against the matched decompilation, see .agent/ch
     and master[O] points at a recoloured archive appended to the blob.  Because other data follows
     the blob on disc, the whole blob is moved to the end of ZZZZ.dat; master[515] (the blob
     descriptor) and the hard-coded ARAM allocation size in fn_800227E4 are updated to match.
-  * lbl_800EEAAC (glove bone list), lbl_800EEB18 (stadium-object model map), lbl_800F743C
+  * lbl_800EEAAC (hand file base), lbl_800EEB18 (hand pose event selector), lbl_800F743C
     (sub-item row kind), lbl_800F5D98 (disc-path sub-item files), jumptable_800EEC40 (per-charID
     setup switch, cases 0..47) and lbl_800FB798 (15 per-character s16 animation parameters) are
     copied from the source.
@@ -94,8 +94,8 @@ ADDR_MASTER = 0x800EFD38         # DiskFileDesc[516] (515 = lbl_800F1D68, the bl
 ADDR_PAIRS = 0x800F73B8          # s8[54][2] {bodyEntry, overlayEntry|-1}
 ADDR_ROWKIND = 0x800F743C        # u8[54]
 ADDR_SUBITEM_FILES = 0x800F5D98  # DiskFileDesc[54*6]
-ADDR_GLOVE = 0x800EEAAC          # u16[54]
-ADDR_MODELMAP = 0x800EEB18       # s16[54]
+ADDR_GLOVE = 0x800EEAAC          # s16[54], first of six hand files
+ADDR_MODELMAP = 0x800EEB18       # s16[54], pose event index or -1
 ADDR_JUMPTABLE = 0x800EEC40      # u32[48]
 ADDR_ANIMPARAMS = 0x800FB798     # s16[15][54]
 ADDR_FAMILY = 0x800E8558         # u8[54][6] {family, baseID, uniqueIdx, isBase, isCaptain, colour}
@@ -204,7 +204,23 @@ REL_TABLES = [                   # (offset, row size)
     (0x7870, 6),                 # runner timing
     (0x7E34, 4),
     (0x17000, 4),
+    # The cloned body on screen (evidence: BODY_ROWS in tools/clonemaker/core/src/clone.rs).
+    # Rows 0..53 only; the 55-row camera tables end in a "no character" row.
+    (0x111C8, 8),                # f32[2] per-actor texture size (most likely the shadow)
+    (0x172EC, 8),                # s32[2] effect height
+    (0x27ED8, 1),                # marker size class
+    (0x285A8, 4),                # s32 object y offset
+    (0x1F1F0, 4),                # f32 camera move rate
+    (0x1F2C8, 4),                # f32 camera value
+    (0x37AC, 4),                 # s32 camera script id
+    (0x3888, 4),
+    (0x3964, 4),
+    (0x3A40, 4),
+    (0x3B4C, 4),                 # s32 bone the camera follows
+    (0x6940, 1),                 # effect texture index (a colour)
+    (0x7760, 5),                 # runner slide: window, clip frame, countdown, clip frame
 ]
+REL_MATCHUPS = 0x2BD8            # u8[55][55] [batter charID][pitcher charID]; row/column 54 = no character
 REL_VOICE_SIGNATURE = (324, 311, 298, 285)  # Mario, Luigi, DK, Diddy
 
 CHAR_NAMES = [
@@ -2207,9 +2223,6 @@ def clone(args, log=print, progress=None):
             raise SystemExit("slot %d (%s) shares its ARAM body with other slots; pick a colour variant "
                              "(Toads 29-32, Shy Guys 44-47, ...) or a stand-alone character, or use --no-aram-overlay"
                              % (S, CHAR_NAMES[S]))
-        if S >= JUMPTABLE_CASES and src_case != default_case:
-            raise SystemExit("slot %d is outside the per-character setup switch (0..47) but %s needs its own case"
-                             % (S, CHAR_NAMES[C]))
 
     # --- source data
     if patch_step:
@@ -2359,6 +2372,10 @@ def clone(args, log=print, progress=None):
                 dol.write(ADDR_ANIMPARAMS + (k * NUM_CHARS + S) * 2, dol.read(ADDR_ANIMPARAMS + (k * NUM_CHARS + C) * 2, 2))
         report.append((S, rc))
 
+    # --- character special cases (setup/frame hooks, hit by pitch, captain star, ...) follow the body
+    import charid_switches
+    charid_switches.patch_dol(dol, [(S, C) for S, _ in report], ui_source)
+
     if patch_step:
         patch_step(2, 4)
     # --- blob relocation
@@ -2382,8 +2399,17 @@ def clone(args, log=print, progress=None):
                     raise SystemExit("game.rel table at 0x%X is outside .data" % off)
                 for S, _ in report:
                     rel[base + off + S * rs:base + off + (S + 1) * rs] = rel[base + off + C * rs:base + off + (C + 1) * rs]
+            # Matchups as batter (row) and as pitcher (column), like the chemistry copy.
+            if REL_MATCHUPS + 55 * 55 > size:
+                raise SystemExit("game.rel table at 0x%X is outside .data" % REL_MATCHUPS)
+            table = base + REL_MATCHUPS
+            for S, _ in report:
+                rel[table + S * 55:table + S * 55 + NUM_CHARS] = rel[table + C * 55:table + C * 55 + NUM_CHARS]
+            for S, _ in report:
+                for j in range(NUM_CHARS):
+                    rel[table + j * 55 + S] = rel[table + j * 55 + C]
             # The clips come from C. Only these five slide and throw frame values
-            # belong to the clips; the other bytes retain the slot's gameplay.
+            # belong to the clips (the slide row's other bytes were copied above).
             for off, stride, count in ((0x7760 + 2, 5, 1), (0x7760 + 4, 5, 1), (0x7D24, 5, 3)):
                 if off + (NUM_CHARS - 1) * stride + count > size:
                     raise SystemExit("game.rel animation timing at 0x%X is outside .data" % off)
@@ -2394,6 +2420,12 @@ def clone(args, log=print, progress=None):
                     rel[dst:dst + count] = frames
             return "copied voice/hitbox/timing tables"
         rel_edits[1].append(("gameplay tables", gameplay_tables))
+    def special_cases(rel):
+        changed = charid_switches.patch_rel(rel, [(S, C) for S, _ in report], not args.no_stats,
+                                            not ui_source and not args.no_gameplay)
+        return "character special cases follow the cloned bodies" if changed else "no character special cases to redirect"
+    if any(S != C for S, _ in report):
+        rel_edits[1].append(("special cases", special_cases))
     for label, addr, old, new in desc_moves:
         for i in range(3):
             def move(rel, label=label, addr=addr, old=old, new=new, i=i):

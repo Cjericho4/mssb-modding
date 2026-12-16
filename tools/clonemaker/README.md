@@ -156,6 +156,8 @@ Use the stats checkbox in **Advanced options** to select that baseline.
 
 Use **0–140** for throwing arm, **110–223** for fastball speed, and **110–235** for curveball speed.
 Star Player adds 50 to several other stats. Use **0–205** for slap and charge contact, slap and charge power, bunt contact, running speed, cursed ball strength, curve and curve control.
+Star Player adds 50 to throwing arm and 20 to each pitch speed, so these limits keep every boosted value within 255.
+A clone can be made a Star Player only if the character whose slot it takes can be one in your save. The unlock follows the slot, not the source character.
 If an older team sheet exceeds a limit, open the named batter’s stats and correct the value before building.
 
 Each clone keeps its own overrides, including clones with painted textures.
@@ -258,7 +260,8 @@ with several characters, each clone follows the character it copies.
 - **Show clones as … (recommended):** the roster screen, select grid, lineup and in-match card show
   the cloned character's name and a picture in the clone's colour, and the announcer says that name.
   Untick it if a menu shows something odd; clones then keep the replaced character's name and
-  picture in menus.
+  picture in menus. The player card follows that choice. The field effects
+  still follow the character you cloned.
   - **Keep the donor's name-box colour (e.g. Purple Toad's purple):** off by default. On the roster
     screen a colour variant's name sits on a coloured box; normally a clone's box takes the colour
     closest to the clone's (red, blue, yellow, green or purple). Tick it to keep the replaced

@@ -94,18 +94,9 @@ pub struct SlotChoice {
 pub fn donor_choices(dol: &Dol, source: usize) -> Result<Vec<SlotChoice>> {
     check_id(source)?;
     let main: HashSet<_> = dol.read(0x80108db8, 32)?.iter().copied().collect();
-    let default_case = dol.u32(ADDR_JUMPTABLE)?;
-    let src_case = if source < 48 {
-        dol.u32(ADDR_JUMPTABLE + source as u32 * 4)?
-    } else {
-        default_case
-    };
     let mut out = Vec::new();
     for s in 0..54 {
-        if s == source
-            || dol.private_entry(s)?.is_none()
-            || (s >= 48 && src_case != default_case && !crate::goomba::is_goomba(source))
-        {
+        if s == source || dol.private_entry(s)?.is_none() {
             continue;
         }
         let fam = dol.family(s)?;
