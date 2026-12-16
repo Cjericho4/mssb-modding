@@ -239,7 +239,20 @@ unedited export gives a byte-identical ISO. A clone with a texture folder is not
 each edited PNG is encoded with `encode_texture` into every body copy: track 0 and the ARAM body by index, and track 1 (the
 low-detail model of fielders and runners) wherever its retail texture is the same picture or a
 shrunk copy of it (whole factor, at least 25 dB after a box filter); a box-filtered copy of the
-PNG goes there. Low-detail textures drawn separately (Mario's eyes, 128x128 in the body, 32x32 in
+PNG goes there.
+
+Some distant models combine several textures in one image.
+Clone Maker checks the clean body and track 1 before it changes these regions.
+It maps the vest and trim for the five Toad colors.
+It maps the chest and shell panels for both Koopas and both Paratroopas.
+It preserves the compressed tiles outside each region.
+Use the clean USA image to run the local test.
+
+```sh
+MSSB_TOURNAMENT_BASE="/path/to/game.iso" cargo test --release --locked retail_packed_uniforms -- --ignored
+```
+
+Low-detail textures drawn separately (Mario's eyes, 128x128 in the body, 32x32 in
 track 1) keep the original, and the log says so. Bad folders fail before any game data is copied
 (`validate_job` in the window, before the copy in the CLI) with a friendly message: unknown
 names, wrong sizes, files that are not PNGs, textures exported from another source.
