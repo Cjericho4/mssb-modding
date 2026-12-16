@@ -562,6 +562,8 @@ pub(crate) fn build(
 mod tests {
     use super::*;
 
+    mod multi_dk;
+
     fn team(name: &str, sources: [usize; 9]) -> Team {
         Team {
             format: FORMAT.into(),

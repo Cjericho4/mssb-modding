@@ -74,3 +74,24 @@ in CI, so the full walk-through is run locally.
   (the system's own; its title cannot be set, and on a Mac it may need a double-click), the quit-while-busy confirm, hover glow on Windows, and
   dragging the window by hand: part of the user's Rio walk-through (#34).
 - Dialogs are overlays inside the window, not separate OS windows (styled like Tk's).
+
+## Check independent DK uniforms
+
+Run the planning test from this directory.
+
+```sh
+cargo test multi_dk
+```
+
+Set `MSSB_TOURNAMENT_BASE` to the path of a clean USA revision 0 ISO.
+Allow space for a temporary extraction and a second ISO. Run both tests.
+
+```sh
+cargo test --release multi_dk -- --include-ignored
+```
+
+The fixture assigns each player a different solid color on texture 8.
+It uses both teams and all four hand combinations. The disc test checks
+the two disc models and the ARAM model for each player. It allows eight
+levels of error per channel for RGB565 compression. Check the uniforms
+in Rio separately. This test does not render a game.
