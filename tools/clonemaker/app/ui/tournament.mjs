@@ -321,6 +321,7 @@ function makeToolbar() {
     return loadSheet(validateTeam(doc), filename, trigger, true);
   });
   const loadMatch = importButton("Import matchup…", "tourney-matchup-import", 48, async (doc, filename, trigger) => {
+    if (doc?.format === "mssb-league-game-v1") return playLeague(doc);
     if ([format,leagueFormat].includes(doc?.format)) throw Error("This file contains one team. Choose Away or Home and use the Import team button for that side.");
     if (doc?.format !== matchupFormat) throw Error("Choose a .matchup.json file created with Save matchup.");
     const [away, home] = await Promise.all([doc.away, doc.home].map(team => invoke("prepare_team_sheet", {team:validateTeam(team)})));
@@ -349,7 +350,8 @@ function makeToolbar() {
   }), "tourney-save-matchup");
   const matchupFiles = el("details","","tourney-matchup-files");
   const matchupActions = el("div","","tourney-new-choices");
-  matchupActions.append(loadMatch,saveMatch);
+  const play = importButton("Play league game…", "tourney-play-league", 48, playLeague);
+  matchupActions.append(play,loadMatch,saveMatch);
   matchupFiles.append(el("summary", "Matchup files"), matchupActions);
   const newSheets = el("details","","tourney-new-sheets");
   const newMenu = el("summary","Start new…");
@@ -1018,24 +1020,95 @@ function readyToBuild() {
   }
   return true;
 }
-dialog.querySelector(".tourney-build").onclick = () => { if (readyToBuild()) return run(buildMatchup); };
-async function buildMatchup() {
-  const away = validateTeam(teams.Away), home = validateTeam(teams.Home);
+async function previewLeague(away, home, expected) {
+  const panel = el("dialog", "", "league-preview");
+  const heading = el("h2", expected ? "Check your league game" : "Review the matchup");
+  panel.setAttribute("aria-label", heading.textContent);
+  const clubs = el("div", "", "league-lineups");
+  for (const [side, team] of [["Away", away], ["Home", home]]) {
+    const club = el("section");
+    club.style.setProperty("--club", team.league.primaryColor);
+    club.style.setProperty("--trim", team.league.secondaryColor);
+    const list = el("ol");
+    for (const row of team.rows) {
+      const item = el("li");
+      const name = title(row);
+      const character = names.get(row.source);
+      item.append(el("b", row.number ? "#" + row.number : "—"), el("span", name));
+      if (character !== name) item.append(el("small", character));
+      list.append(item);
+    }
+    club.append(el("small", side + " · " + team.player), el("h3", team.league.displayName), list);
+    if (team.rows.some(r => Object.keys(r.stats || {}).length)) {
+      club.append(el("strong", "Custom stats enabled"));
+    }
+    clubs.append(club);
+  }
+  const actions = el("div", "", "league-actions");
+  actions.append(button("Cancel", () => panel.close()),
+    button(expected ? "Build and verify…" : "Build and export…", () => panel.close("build")));
+  panel.append(heading, clubs, el("p", expected
+    ? "Choose your original USA ISO. Clone Maker will check your game against the organizer’s file. Your draft stays open."
+    : "The build includes a file for both players and a separate Broadcast folder for Stream Helper."), actions);
+  dialog.append(panel);
+  try {
+    const result = new Promise(resolve => panel.onclose = () => resolve(panel.returnValue === "build"));
+    panel.showModal();
+    return await result;
+  } finally { panel.remove(); }
+}
+
+async function playLeague(doc) {
+  if (doc?.format !== "mssb-league-game-v1" || typeof doc.broadcastSha256 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(doc.broadcastSha256)) {
+    throw Error("Select Players.league.json from the organizer.");
+  }
+  const teams = [doc.away, doc.home].map(team => validateTeam(team));
+  if (teams.some(t => !t.league || t.rows.some(row => row.source === null)))
+    throw Error("Ask the organizer for a complete league game.");
+  await buildMatchup(teams[0], teams[1], doc);
+}
+
+dialog.querySelector(".tourney-build").onclick = () => {
+  if (readyToBuild()) return run(() => buildMatchup(validateTeam(teams.Away), validateTeam(teams.Home)));
+};
+
+async function buildMatchup(away, home, playerFile) {
   if (!!away.league !== !!home.league) throw Error("Use League setup on both teams before building a league matchup.");
+  if (away.league && !await previewLeague(away, home, playerFile)) return;
   status.textContent = "Choose your clean retail ISO and an output folder to build the matchup.";
   const stop = await window.__TAURI__.event?.listen("tournament-progress", event => {
     status.textContent = event.payload;
   });
   let result;
-  try { result = await invoke("build_tournament_matchup",{away,home}); }
-  finally { if (stop) stop(); }
+  try {
+    result = playerFile ? await invoke("build_league_game", {package:playerFile})
+                        : await invoke("build_tournament_matchup", {away,home});
+  } finally { if (stop) stop(); }
   if (!result) {status.textContent="Build canceled."; return;}
   const location = result.folder || result.isoPath;
-  status.replaceChildren(el("strong","Matchup built"),el("p",location),
-    ...(away.league ? [el("p","Share the Broadcast folder with Stream Helper. Select its matchup.mssb.json and PNG files together.")] : []),
-    el("p","ISO SHA-256 · "+result.sha256),
-    el("p","Rio lineup SHA-256 · "+result.hudSha256),
-    el("p","Compare both hashes, then open the finished-game roster in Game plan. Load hud.json with the built ISO and select Use in Rio on both computers."));
+  status.replaceChildren(el("strong", playerFile ? "Verified against the organizer’s game" : "Matchup built"),el("p",location));
+  if (away.league) {
+    if (!playerFile) status.append(el("p","Send Players.league.json to both players. Send only the Broadcast folder to the broadcaster. Keep the ISO private."));
+    const installed = el("p");
+    const use = button("Use in Rio…", async () => {
+      if (busy) return;
+      use.disabled = true;
+      try {
+        const path = await invoke("install_rio_matchup", {json: result.startingHud});
+        if (path) installed.textContent = path + " · Use Fast Reset from HUD. Repeat before each rematch.";
+      } catch (e) { installed.textContent = errorText(e); }
+      finally { use.disabled = false; }
+    });
+    const details = el("details");
+    details.append(el("summary", "Build checksums"), el("p","ISO SHA-256 · "+result.sha256),
+      el("p","Rio lineup SHA-256 · "+result.hudSha256), el("p","Broadcast SHA-256 · "+result.broadcastSha256));
+    status.append(use, installed, details);
+  } else {
+    status.append(el("p","ISO SHA-256 · "+result.sha256),
+      el("p","Rio lineup SHA-256 · "+result.hudSha256),
+      el("p","Compare both hashes, then open the finished-game roster in Game plan. Load hud.json with the built ISO and select Use in Rio on both computers."));
+  }
 }
 function setCurrentPage(active) {
   for (const button of nav.querySelectorAll("[data-open-studio],[data-open-plan],[data-open-tournament]")) {

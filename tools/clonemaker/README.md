@@ -191,8 +191,9 @@ For a file that contains both lineups, choose **Matchup files → Import matchup
 2. Choose **Create league IDs** once per team. Export the team. Use this version 2 sheet for future games.
 3. Select a player. Open the league settings. Enter an optional jersey number. Choose **Save league settings** before you change players.
 4. Keep the player ID when you change a name, character or batting order. For a transfer, copy the ID to the new team and remove the player from the old team. For a replacement, remove the old player first.
-5. Export each updated team. Share the saved matchup with both players. Do not create separate IDs on each computer.
-6. Build the matchup with two league sheets. Check the public names. Give the broadcaster only the files in `Broadcast`. Use the top-level `matchup.mssb.json` for a text-only overlay.
+5. Export each updated team. Build the matchup. Review the 18-player preview.
+6. Give both players the same `Players.league.json`. Give the broadcaster only the contents of `Broadcast`.
+7. Use [the league weekend guide](docs/matchup/league-weekend.md) to verify each player build and run the series.
 
 Colors and numbers also appear on the field when you enable fitted jerseys.
 See the [custom league architecture and acceptance plan](docs/matchup/architecture.md).
@@ -240,7 +241,9 @@ The team file stores each folder once. The 16 MiB and 16 megapixel team
 limits include both kits and all player textures. Use the same version of
 Clone Maker on both computers.
 
-### Play the matchup in Project Rio
+### Play a standard matchup in Project Rio
+
+For a league game, follow the [league weekend guide](docs/matchup/league-weekend.md).
 
 1. Fill all nine spots on each side, choose a captain for each team, and enter both Rio lobby names.
 2. Save the matchup under **Matchup files** and share it. On each computer, use **Build tournament matchup…** with the same clean USA ISO.

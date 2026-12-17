@@ -360,6 +360,28 @@ export async function run(options, app) {
     const {loadDraft} = await import("./game-plan-draft.mjs");
     await sleep(300);
     const snapshot = await loadDraft();
+    const {enroll} = await import("./league.mjs");
+    function club(name) {
+      const roster = enroll({format:"mssb-tournament-team-v1", player:name, rows:Array.from({length:9},
+        (_,i) => ({source:2,pos:i,captain:i===0,star:false,label:name+" DK "+i}))},
+        {displayName:name,abbreviation:name.toUpperCase(),uniformId:"first",primaryColor:"#003366",secondaryColor:"#e0faff"});
+      roster.rows.forEach((r,i) => r.number = String(i).padStart(2,"0"));
+      return roster;
+    }
+    const leagueFile = {format:"mssb-league-game-v1",away:club("Blue"),home:club("Red"),broadcastSha256:"a".repeat(64)};
+    const readLeague = file => importSheet(file, "Players.league.json", ".tourney-play-league input");
+    await readLeague({...leagueFile,broadcastSha256:""});
+    check(tournamentField('[role="status"]').textContent.includes("Players.league.json"), "invalid game file rejected");
+    const preview = readLeague(leagueFile);
+    await waitFor(() => tournamentField(".league-preview")?.open, "player file lineup preview");
+    const lineups = tournamentField(".league-preview");
+    check(lineups.querySelectorAll("li").length === 18 && lineups.textContent.includes("#07Blue DK 7")
+      && lineups.textContent.includes("#07Red DK 7"), "two distinct lineups in the league preview");
+    lineups.querySelector("button").click();
+    await preview;
+    check(!tournamentField(".league-preview") && tournamentField(".tourney-lobby").value === "Local Player"
+      && JSON.stringify(await loadDraft()) === JSON.stringify(snapshot), "cancel player build preserves both drafts");
+    say("checked player file rejection, the 18-player preview and draft preservation");
     const bothSheets = {format:"mssb-tournament-matchup-v1", away:snapshot.teams.Away, home:firstTeam};
     await importSheet(bothSheets, "Opponent.matchup.json");
     check(!tournamentField(".tourney-confirm") && tournamentField(".tourney-lobby").value === "Local Player",
