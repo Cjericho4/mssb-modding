@@ -62,3 +62,8 @@ A mismatch discards the staged output. An earlier successful build stays availab
 The digest checks reproducibility. It does not authenticate the sender.
 Use the original player file from a trusted organizer. Use the editable matchup format for team changes.
 The preview shows lineups and numbers. Use gameplay to check how the uniforms fit.
+
+## Test a rehearsal
+
+Use the [rehearsal runner](rehearsal/README.md) to check live event coverage.
+Use the OBS option for a dedicated Linux recording session.
