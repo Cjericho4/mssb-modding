@@ -369,6 +369,30 @@ export async function run(options, app) {
       return roster;
     }
     const leagueFile = {format:"mssb-league-game-v1",away:club("Blue"),home:club("Red"),broadcastSha256:"a".repeat(64)};
+    const {openSeasons} = await import("./league-store.mjs");
+    const {createSeason,saveClub} = await import("./league-book.mjs");
+    const seasons = await openSeasons();
+    const season = saveClub(saveClub(createSeason("Summer Series"),leagueFile.away),leagueFile.home);
+    await seasons.put(season,0);
+    seasons.close();
+    const manager = () => document.querySelector(".league-manager[open]");
+    const leagueButton = name => [...manager().querySelectorAll("button")].find(b=>b.textContent===name);
+    tournamentField(".league-open").click();
+    await waitFor(()=>manager()?.querySelectorAll(".lm-club").length === 2,"saved clubs reopen");
+    leagueButton("Trade").click();
+    leagueButton("Confirm trade").click();
+    await waitFor(()=>manager().querySelector("td:nth-child(3)").textContent.includes("Red DK"),"player trade");
+    leagueButton("Schedule").click();
+    leagueButton("Schedule game").click();
+    await waitFor(()=>manager().querySelector(".lm-game"),"schedule two clubs");
+    await shot("league_schedule");
+    leagueButton("Back to editor").click();
+    await waitFor(()=>!manager(),"league manager closes");
+    const reopened = await openSeasons();
+    const savedSeason = await reopened.get(season.id);
+    reopened.close();
+    check(savedSeason.book.games.length===1 && savedSeason.book.teams[0].rows[0].playerId===leagueFile.home.rows[0].playerId,
+      "season persists trades and schedule without changing player IDs");
     const readLeague = file => importSheet(file, "Players.league.json", ".tourney-play-league input");
     await readLeague({...leagueFile,broadcastSha256:""});
     check(tournamentField('[role="status"]').textContent.includes("Players.league.json"), "invalid game file rejected");

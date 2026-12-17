@@ -7,6 +7,25 @@ use tauri::{AppHandle, Emitter};
 use tauri_plugin_dialog::DialogExt;
 
 #[tauri::command]
+pub(crate) async fn save_season_backup(
+    app: AppHandle,
+    json: String,
+) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if json.len() > 128 * 1024 * 1024 {
+            return Err("The season exceeds the 128 MiB backup limit.".into());
+        }
+        let value: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+        if value["format"] != "mssb-league-season-v1" {
+            return Err("Invalid season format.".into());
+        }
+        save_json_dialog(&app, json.as_bytes(), "League.season.json")
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub(crate) async fn save_tournament_team(
     app: AppHandle,
     team: TeamSheet,

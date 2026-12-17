@@ -1,3 +1,4 @@
+import {openManager} from "./league-manager.mjs";
 import {leagueFormat, enroll, newId, validateLeague, kits, validateUniforms, updateUniform, jerseySources, hasJersey, setJersey} from "./league.mjs";
 import {sides, positions, captainSlots, moveBatter, swapFieldPosition} from "./rio-roster.mjs";
 import {loadDraft, saveDraft} from "./game-plan-draft.mjs";
@@ -378,6 +379,16 @@ function makeToolbar() {
   const sharing = el("div", "", "tourney-share-actions");
   sharing.append(load, save);
   toolbar.replaceChildren(el("span","Edit team","tourney-side-label"), tabs, labeled("Rio lobby name",name), newSheets, matchupFiles, sharing);
+  const leagues = button("Leagues", () => run(() => openManager({
+    names, teams, side, validateTeam, invoke,
+    loadTeam(which, team) {
+      replaceTeam(which, team);
+      side = which;
+      draw();
+    },
+    loadMatchup:replaceMatchup,
+  })), "league-open");
+  toolbar.append(leagues);
   if (mode === "tournament") toolbar.append(libraryPicker());
   const confirmation = el("div", "", "tourney-replace");
   confirmation.setAttribute("aria-live","polite");

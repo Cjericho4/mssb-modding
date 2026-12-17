@@ -213,6 +213,7 @@ fn main() {
             planner_textures::pick_tournament_texture_folder,
             tournament_files::save_tournament_team,
             tournament_files::save_tournament_matchup_sheet,
+            tournament_files::save_season_backup,
             tournament_library::list_tournament_teams,
             tournament_library::load_tournament_team,
             tournament_library::remember_imported_team,

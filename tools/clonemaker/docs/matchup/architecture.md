@@ -1,5 +1,7 @@
 # Custom league architecture
 
+Use [Leagues](seasons.md) to save clubs, trade players, schedule games and record season stats.
+
 Give each league player a permanent identity and an individual uniform.
 Keep the same identity when a player changes team, character or field position.
 Two players can use the same character in the same game.

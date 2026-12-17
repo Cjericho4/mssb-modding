@@ -55,6 +55,25 @@ class ObserverTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare([self.out, other])
 
+    def test_receipt_omits_private_fields_and_keeps_all_slots(self):
+        snapshot = {}
+        ready = Event()
+        self.out.write_text(json.dumps({"format": "rio-broadcast-v1", "phase": "waiting"}))
+        frames = rio_frames(self.out, ready, Event(), snapshot=snapshot)
+        self.assertIsNone(next(frames))
+        hud = {"Away Player": "private", "GameID": "12", "Event Num": "0b",
+               "Home Score": 1, "Away Score": 0}
+        for side in ("Away", "Home"):
+            for i in range(9):
+                hud[f"{side} Roster {i}"] = {"RosterID": i, "CharID": "DK", "Extra": "private"}
+        self.out.write_text(json.dumps({
+            "format": "rio-broadcast-v1", "phase": "frame", "gameOver": True,
+            "hudSha256": "f" * 64, "hud": hud,
+        }))
+        self.assertEqual(next(frames), ("12", "0b", True, 0, 1))
+        self.assertEqual(len(snapshot["hud"]), 22)
+        self.assertNotIn("private", json.dumps(snapshot))
+
     def test_no_ready_for_already_live_feed(self):
         ready = Event()
         self.out.write_text(

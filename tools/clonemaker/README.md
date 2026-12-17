@@ -187,6 +187,8 @@ For a file that contains both lineups, choose **Matchup files → Import matchup
 
 ### Set up league players
 
+Use [Leagues](docs/matchup/seasons.md) to save clubs, trade players, schedule games and record season stats.
+
 1. Open **League setup** in Game Plan. Enter the public team name, abbreviation, uniform ID and colors.
 2. Choose **Create league IDs** once per team. Export the team. Use this version 2 sheet for future games.
 3. Select a player. Open the league settings. Enter an optional jersey number. Choose **Save league settings** before you change players.
