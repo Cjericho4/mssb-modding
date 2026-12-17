@@ -19,6 +19,7 @@ use std::{
 };
 
 pub(crate) mod league;
+pub(crate) mod package;
 mod uniform;
 
 const FORMAT: &str = "mssb-tournament-team-v1";
@@ -85,6 +86,9 @@ pub(crate) struct BuildSummary {
     pub(crate) sha256: String,
     pub(crate) hud_sha256: String,
     pub(crate) clone_count: usize,
+    pub(crate) broadcast_sha256: Option<String>,
+    #[serde(skip)]
+    pub(crate) starting_hud: String,
 }
 
 fn message(e: impl std::fmt::Display) -> String {
@@ -509,6 +513,7 @@ pub(crate) fn build(
     home: &Team,
     base: &Path,
     output: &Path,
+    expected: Option<&str>,
     progress: impl Fn(&str),
 ) -> Result<BuildSummary, String> {
     validate(away)?;
@@ -640,6 +645,7 @@ pub(crate) fn build(
     hud_file.sync_all().map_err(message)?;
     drop(hud_file);
     league::export(stage.path(), away, home, &starting, &hud_sha256)?;
+    let broadcast_sha256 = package::finish(stage.path(), away, home, expected)?;
     drop(image);
     publish(stage.path(), output)?;
     Ok(BuildSummary {
@@ -648,6 +654,8 @@ pub(crate) fn build(
         sha256,
         hud_sha256,
         clone_count,
+        broadcast_sha256,
+        starting_hud: json,
     })
 }
 
@@ -779,7 +787,9 @@ mod tests {
         assert!(!bytes.windows(7).any(|part| part == b"private"));
         let (w, h, rgba) = custom_textures::decode_png(&bytes, name).unwrap();
         assert_eq!((w, h), (16, 16));
-        assert!(rgba.chunks_exact(4).all(|p| p == [0x3c, 0x79, 0xc0, 0xff]));
+        let (pixels, remainder) = rgba.as_chunks::<4>();
+        assert!(remainder.is_empty());
+        assert!(pixels.iter().all(|p| *p == [0x3c, 0x79, 0xc0, 0xff]));
         assert_eq!(
             portable_sheet(clean.clone()).unwrap().rows[0].textures,
             clean.rows[0].textures
@@ -967,7 +977,7 @@ mod tests {
 
     fn check_fixture(away: Team, home: Team, output: &Path) {
         let base = PathBuf::from(std::env::var_os("MSSB_TOURNAMENT_BASE").unwrap());
-        let result = build(&away, &home, &base, output, |s| println!("{s}")).unwrap();
+        let result = build(&away, &home, &base, output, None, |s| println!("{s}")).unwrap();
 
         // Verify the actual texture bytes written on disc, before any game renderer or HUD.
         let original = Disc::iso(&base).unwrap();

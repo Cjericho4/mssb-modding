@@ -416,3 +416,18 @@ body.planning .top .pages span { display: inline; }
 #tournament-plan .league-settings p { font-size: 12px; line-height: 1.4; margin: 8px 0; }
 #tournament-plan .kit-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-block: 6px; }
 #tournament-plan .kit-row small { flex-basis: 100%; overflow-wrap: anywhere; }
+
+#tournament-plan .league-preview {
+  color: var(--ink); background: var(--paper); width: min(780px, 94vw);
+  max-height: 90vh; overflow: auto; border: 1px solid var(--rule); padding: 20px;
+}
+#tournament-plan .league-preview::backdrop { background: #081323ad; }
+.league-preview h2 { font: 700 25px/1.1 var(--display); margin: 0 0 16px; }
+.league-lineups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px,100%),1fr)); gap: 18px; }
+.league-lineups section { border-top: 6px solid var(--club); box-shadow: inset 0 3px var(--trim); padding-top: 12px; overflow-wrap: anywhere; }
+.league-lineups h3 { margin: 3px 0 8px; }
+.league-lineups ol { padding: 0; margin: 0; }
+.league-lineups li { display: grid; grid-template-columns: 5ch 1fr; padding: 5px 0; border-top: 1px solid var(--rule); }
+.league-lineups small { grid-column: 2; }
+.league-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.league-actions button:last-child { background: var(--rail); color: var(--rail-text); }

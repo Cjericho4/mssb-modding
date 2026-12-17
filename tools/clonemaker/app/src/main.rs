@@ -218,6 +218,7 @@ fn main() {
             tournament_library::remember_imported_team,
             tournament::prepare_team_sheet,
             tournament_files::build_tournament_matchup,
+            tournament_files::build_league_game,
             open_game,
             sources,
             source_info,

@@ -80,7 +80,7 @@ fn painted_dks_survive_the_finished_disc_and_rio_lineup() {
     }
     let tmp = tempfile::tempdir().unwrap();
     let base = PathBuf::from(std::env::var_os("MSSB_TOURNAMENT_BASE").unwrap());
-    let result = build(&away, &home, &base, &tmp.path().join("match"), |s| {
+    let result = build(&away, &home, &base, &tmp.path().join("match"), None, |s| {
         println!("{s}")
     })
     .unwrap();
@@ -130,9 +130,10 @@ fn painted_dks_survive_the_finished_disc_and_rio_lineup() {
             let pixels =
                 decode_texture_rgba(&texture.bytes(&model.data).unwrap(), texture).unwrap();
             let expected = colour(player);
+            let (rgba, remainder) = pixels.as_chunks::<4>();
+            assert!(!rgba.is_empty() && remainder.is_empty());
             assert!(
-                pixels
-                    .chunks_exact(4)
+                rgba.iter()
                     .all(|p| p.iter().zip(expected).all(|(a, b)| a.abs_diff(b) <= 8)),
                 "{side} #{index}, slot {slot}, copy {copy}: expected {expected:?}, got {:?}",
                 &pixels[..4]

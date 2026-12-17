@@ -1,3 +1,4 @@
+use super::package::{finish, PlayerPackage};
 use super::*;
 
 pub(super) fn enrolled(name: &str, start: usize) -> Team {
@@ -249,4 +250,57 @@ fn mixed_fitted_lineup_preserves_ids_numbers_and_captain() {
     team.dk_jerseys = false;
     team.rows[3].number = None;
     assert!(validate(&team).is_err());
+}
+
+#[test]
+fn verify_the_manifest_before_publishing_the_game() {
+    let away = enrolled("Visitors", 0);
+    let home = enrolled("Hosts", 9);
+    let dir = tempfile::tempdir().unwrap();
+    let stage = dir.path();
+    let folder = stage.join("Broadcast");
+    fs::create_dir(&folder).unwrap();
+    let manifest = folder.join("matchup.mssb.json");
+    fs::write(&manifest, b"original").unwrap();
+    let digest = finish(stage, &away, &home, None).unwrap().unwrap();
+    let bytes = fs::read(stage.join("Players.league.json")).unwrap();
+    let package: PlayerPackage = serde_json::from_slice(&bytes).unwrap();
+    let (a, h, expected) = package.into_game().unwrap();
+    assert_eq!(expected, digest);
+    assert_eq!(a.rows[0].player_id, away.rows[0].player_id);
+    assert_eq!(h.rows[8].number, home.rows[8].number);
+    assert_eq!(
+        finish(stage, &a, &h, Some(&expected)).unwrap(),
+        Some(digest)
+    );
+    fs::write(&manifest, b"other").unwrap();
+    assert!(finish(stage, &a, &h, Some(&expected)).is_err());
+    for field in ["broadcastSha256", "format"] {
+        let mut invalid: Value = serde_json::from_slice(&bytes).unwrap();
+        invalid[field] = json!("");
+        let package: PlayerPackage = serde_json::from_value(invalid).unwrap();
+        assert!(package.into_game().is_err());
+    }
+}
+
+#[test]
+#[ignore = "requires a local clean disc and an organizer's player file"]
+fn rebuild_player_package() {
+    let env = |key: &str| PathBuf::from(std::env::var_os(key).expect(key));
+    let package: PlayerPackage =
+        serde_json::from_reader(File::open(env("MSSB_PLAYER_PACKAGE")).unwrap()).unwrap();
+    let (away, home, expected) = package.into_game().unwrap();
+    let out = env("MSSB_PLAYER_OUTPUT");
+    let base = env("MSSB_TOURNAMENT_BASE");
+    let result = build(&away, &home, &base, &out, Some(&expected), |_| {}).unwrap();
+    assert_eq!(result.broadcast_sha256, Some(expected));
+    let wrong = out.with_file_name("rejected-game");
+    assert!(!wrong.exists());
+    assert!(
+        build(&away, &home, &base, &wrong, Some(&"0".repeat(64)), |_| {})
+            .err()
+            .unwrap()
+            .contains("differs")
+    );
+    assert!(!wrong.exists());
 }

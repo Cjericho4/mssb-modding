@@ -74,6 +74,10 @@ pub(crate) struct BuildLocation {
     sha256: String,
     #[serde(rename = "hudSha256")]
     hud_sha256: String,
+    #[serde(rename = "broadcastSha256")]
+    broadcast_sha256: Option<String>,
+    #[serde(rename = "startingHud")]
+    starting_hud: String,
 }
 
 // Each build gets a new directory. A retry leaves a previous completed build available for play.
@@ -100,6 +104,24 @@ pub(crate) async fn build_tournament_matchup(
     away: Team,
     home: Team,
 ) -> Result<Option<BuildLocation>, String> {
+    build_game(app, away, home, None).await
+}
+
+#[tauri::command]
+pub(crate) async fn build_league_game(
+    app: AppHandle,
+    package: tournament::package::PlayerPackage,
+) -> Result<Option<BuildLocation>, String> {
+    let (away, home, expected) = package.into_game()?;
+    build_game(app, away, home, Some(expected)).await
+}
+
+async fn build_game(
+    app: AppHandle,
+    away: Team,
+    home: Team,
+    expected: Option<String>,
+) -> Result<Option<BuildLocation>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         tournament::validate(&away)?;
         tournament::validate(&home)?;
@@ -123,13 +145,16 @@ pub(crate) async fn build_tournament_matchup(
         };
         let base = base.into_path().map_err(|e| e.to_string())?;
         let output = next_output(&parent.into_path().map_err(|e| e.to_string())?)?;
-        let result = tournament::build(&away, &home, &base, &output, |step| {
-            let _ = app.emit("tournament-progress", step);
-        })?;
+        let result =
+            tournament::build(&away, &home, &base, &output, expected.as_deref(), |step| {
+                let _ = app.emit("tournament-progress", step);
+            })?;
         Ok(Some(BuildLocation {
             folder: output,
             sha256: result.sha256,
             hud_sha256: result.hud_sha256,
+            broadcast_sha256: result.broadcast_sha256,
+            starting_hud: result.starting_hud,
         }))
     })
     .await
