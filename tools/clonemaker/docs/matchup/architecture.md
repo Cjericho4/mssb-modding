@@ -6,6 +6,9 @@ Give each league player a permanent identity and an individual uniform.
 Keep the same identity when a player changes team, character or field position.
 Two players can use the same character in the same game.
 
+Use the [native league design](native-design.md) for the launch contract, memory map and release checks.
+Use the [operator guide](native-dk.md) for the features in the current build.
+
 ## Responsibilities
 
 | Component | Input | Output |
@@ -22,15 +25,15 @@ Keep integration changes in the forks during validation.
 ## Native draft package
 
 Use the [native draft workflow](native-dk.md) with the private Rio fork.
-Use the original disc for play. Keep both model sizes in the retail allocation.
+Use the original disc for play. Keep each model inside its assigned game slot.
 The core lists compatible characters in `native_league::SOURCES`.
-The window reads that list before it offers a build. The exporter checks the model size and header again.
+The window reads that list before it offers a build. The exporter checks each fitted model before publication.
 
 | File | Consumer | Check |
 | --- | --- | --- |
 | `Players.league.json` | Clone Maker on each computer | Require `mssb-native-game-v1`, `broadcastSha256` and `nativeSha256` for a native build. |
 | `models/league.json` | Rio and League Manager | Preserve team IDs, player IDs, numbers and `sourceCharId`. Put Home first. |
-| `models/*.far` and `models/*.near` | Rio | Match the source model size and the first 20 bytes. |
+| `models/*.far` and `models/*.near` | Rio | Validate section offsets and check the slot capacity before each copy. |
 | `Broadcast/matchup.mssb.json` and PNG files | Stream Helper | Match all 18 player identities for a native draft. |
 
 Compute `nativeSha256` in the order that Rio reads each file.
