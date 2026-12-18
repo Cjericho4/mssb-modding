@@ -16,7 +16,9 @@ def final_snapshot(frame):
     for side in ("Away", "Home"):
         for index in range(9):
             key = f"{side} Roster {index}"
-            summary[key] = {k: hud[key][k] for k in ("RosterID", "CharID")}
+            fields = ("RosterID", "CharID", "LeagueTeamID", "LeaguePlayerID", "LeagueClub",
+                      "LeaguePlayerName", "LeagueCharID", "JerseyNumber")
+            summary[key] = {k: hud[key][k] for k in fields if k in hud[key]}
     return {
         "format": frame["format"],
         "phase": frame["phase"],
