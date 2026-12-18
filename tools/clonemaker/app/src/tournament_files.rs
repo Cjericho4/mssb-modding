@@ -1,10 +1,29 @@
 //! Native file pickers for sharing team submissions and building both sides of a tournament game.
 use crate::rio_teams::save_json_dialog;
-use crate::tournament::{self, Team, TeamSheet};
+use crate::tournament::{self, package::BuildPlan, Team, TeamSheet};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_dialog::DialogExt;
+
+#[tauri::command]
+pub(crate) async fn save_season_backup(
+    app: AppHandle,
+    json: String,
+) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if json.len() > 128 * 1024 * 1024 {
+            return Err("The season exceeds the 128 MiB backup limit.".into());
+        }
+        let value: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+        if value["format"] != "mssb-league-season-v1" {
+            return Err("Invalid season format.".into());
+        }
+        save_json_dialog(&app, json.as_bytes(), "League.season.json")
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
 
 #[tauri::command]
 pub(crate) async fn save_tournament_team(
@@ -76,6 +95,10 @@ pub(crate) struct BuildLocation {
     hud_sha256: String,
     #[serde(rename = "broadcastSha256")]
     broadcast_sha256: Option<String>,
+    #[serde(rename = "nativeSha256")]
+    native_sha256: Option<String>,
+    #[serde(rename = "modelsPath")]
+    models_path: Option<PathBuf>,
     #[serde(rename = "startingHud")]
     starting_hud: String,
 }
@@ -103,8 +126,14 @@ pub(crate) async fn build_tournament_matchup(
     app: AppHandle,
     away: Team,
     home: Team,
+    native: bool,
 ) -> Result<Option<BuildLocation>, String> {
-    build_game(app, away, home, None).await
+    let plan = if native {
+        BuildPlan::Native
+    } else {
+        BuildPlan::Standard
+    };
+    build_game(app, away, home, plan).await
 }
 
 #[tauri::command]
@@ -112,20 +141,18 @@ pub(crate) async fn build_league_game(
     app: AppHandle,
     package: tournament::package::PlayerPackage,
 ) -> Result<Option<BuildLocation>, String> {
-    let (away, home, expected) = package.into_game()?;
-    build_game(app, away, home, Some(expected)).await
+    let (away, home, plan) = package.into_game()?;
+    build_game(app, away, home, plan).await
 }
 
 async fn build_game(
     app: AppHandle,
     away: Team,
     home: Team,
-    expected: Option<String>,
+    plan: BuildPlan,
 ) -> Result<Option<BuildLocation>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        tournament::validate(&away)?;
-        tournament::validate(&home)?;
-        tournament::league::validate_pair(&away, &home)?;
+        plan.validate_teams(&away, &home)?;
         let Some(base) = app
             .dialog()
             .file()
@@ -145,11 +172,15 @@ async fn build_game(
         };
         let base = base.into_path().map_err(|e| e.to_string())?;
         let output = next_output(&parent.into_path().map_err(|e| e.to_string())?)?;
-        let result =
-            tournament::build(&away, &home, &base, &output, expected.as_deref(), |step| {
-                let _ = app.emit("tournament-progress", step);
-            })?;
+        let result = tournament::build(&away, &home, &base, &output, &plan, |step| {
+            let _ = app.emit("tournament-progress", step);
+        })?;
+        if let Some(digest) = &result.native_sha256 {
+            crate::native_launch::remember(&app, output.join("models"), digest.clone());
+        }
         Ok(Some(BuildLocation {
+            models_path: result.native_sha256.as_ref().map(|_| output.join("models")),
+            native_sha256: result.native_sha256,
             folder: output,
             sha256: result.sha256,
             hud_sha256: result.hud_sha256,

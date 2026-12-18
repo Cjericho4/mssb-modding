@@ -2,6 +2,7 @@
 //! core (`tools/clonemaker/core`, `api::Core`) as described in `tools/clonemaker/API.md`.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod native_launch;
 mod planner_textures;
 mod portrait_assets;
 mod portraits;
@@ -33,6 +34,11 @@ async fn blocking<T: Send + 'static>(
 #[tauri::command]
 async fn open_game(app: AppHandle, path: PathBuf) -> OpenGame {
     blocking(move |core| core.open_game(&path), app).await
+}
+
+#[tauri::command]
+fn native_draft_sources() -> &'static [usize] {
+    mssb_clone_core::native_league::SOURCES
 }
 
 #[tauri::command]
@@ -195,6 +201,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Core::default())
+        .manage(native_launch::Launcher::default())
         .manage(options)
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
@@ -213,6 +220,7 @@ fn main() {
             planner_textures::pick_tournament_texture_folder,
             tournament_files::save_tournament_team,
             tournament_files::save_tournament_matchup_sheet,
+            tournament_files::save_season_backup,
             tournament_library::list_tournament_teams,
             tournament_library::load_tournament_team,
             tournament_library::remember_imported_team,
@@ -221,6 +229,8 @@ fn main() {
             tournament_files::build_league_game,
             open_game,
             sources,
+            native_draft_sources,
+            native_launch::launch_native_league,
             source_info,
             stat_schema,
             character_stats,

@@ -10,7 +10,25 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def rio_frames(path, ready, stop):
+def final_snapshot(frame):
+    hud = frame["hud"]
+    summary = {key: hud[key] for key in ("GameID", "Event Num", "Away Score", "Home Score")}
+    for side in ("Away", "Home"):
+        for index in range(9):
+            key = f"{side} Roster {index}"
+            fields = ("RosterID", "CharID", "LeagueTeamID", "LeaguePlayerID", "LeagueClub",
+                      "LeaguePlayerName", "LeagueCharID", "JerseyNumber")
+            summary[key] = {k: hud[key][k] for k in fields if k in hud[key]}
+    return {
+        "format": frame["format"],
+        "phase": frame["phase"],
+        "gameOver": frame["gameOver"],
+        "hudSha256": frame["hudSha256"],
+        "hud": summary,
+    }
+
+
+def rio_frames(path, ready, stop, *, snapshot=None):
     initial = True
     previous = None
     while not stop.is_set():
@@ -26,6 +44,8 @@ def rio_frames(path, ready, stop):
                 initial = False
             if phase == "frame":
                 hud = frame["hud"]
+                if frame["gameOver"] is True and snapshot is not None:
+                    snapshot.update(final_snapshot(frame))
                 yield (
                     str(hud["GameID"]).replace(",", ""),
                     hud["Event Num"],

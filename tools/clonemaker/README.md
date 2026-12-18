@@ -187,6 +187,8 @@ For a file that contains both lineups, choose **Matchup files → Import matchup
 
 ### Set up league players
 
+Use [Leagues](docs/matchup/seasons.md) to save clubs, trade players, schedule games and record season stats.
+
 1. Open **League setup** in Game Plan. Enter the public team name, abbreviation, uniform ID and colors.
 2. Choose **Create league IDs** once per team. Export the team. Use this version 2 sheet for future games.
 3. Select a player. Open the league settings. Enter an optional jersey number. Choose **Save league settings** before you change players.
@@ -194,6 +196,11 @@ For a file that contains both lineups, choose **Matchup files → Import matchup
 5. Export each updated team. Build the matchup. Review the 18-player preview.
 6. Give both players the same `Players.league.json`. Give the broadcaster only the contents of `Broadcast`.
 7. Use [the league weekend guide](docs/matchup/league-weekend.md) to verify each player build and run the series.
+
+For the Rio duplicate draft, select **Include native draft package** during the review.
+Use the [native draft guide](docs/matchup/native-dk.md) for painted textures on all 54 characters or automatic jerseys on eight characters.
+Select **Launch in Rio** after verification. Check the fingerprint on both computers.
+Clone Maker builds and checks the local models on each computer.
 
 Colors and numbers also appear on the field when you enable fitted jerseys.
 See the [custom league architecture and acceptance plan](docs/matchup/architecture.md).

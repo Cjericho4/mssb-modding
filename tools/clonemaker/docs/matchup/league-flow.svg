@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1170" height="570" viewBox="0 0 1170 570" role="img" aria-labelledby="title desc">
+<title id="title">How a league game reaches the broadcast and the season record</title>
+<desc id="desc">Clone Maker sends one player file to both players and a separate Broadcast folder to Stream Helper. Project Rio supplies live data to Stream Helper and video to OBS. The organizer checks the final snapshot, decoded game report and manifest before recording the game.</desc>
+<defs>
+  <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#4277ab"/></marker>
+  <style>
+    text{font-family:Inter,Arial,sans-serif;fill:#152e47;font-size:16px}
+    .cap{letter-spacing:2px;font-weight:bold;fill:#1d6f6b;font-size:13px}
+    .title{font-size:23px;font-weight:bold}
+    .sub{fill:#426178}
+    .node{fill:white;stroke:#c6d9e4;stroke-width:1.5}
+    .edge{fill:none;stroke:#4277ab;stroke-width:2.5;marker-end:url(#arrow)}
+    .white{fill:white}.mint{fill:#8cead1}
+  </style>
+</defs>
+<rect width="1170" height="570" rx="24" fill="#f1f6fa"/>
+<text x="36" y="44" class="cap">01   /   ORGANIZE</text>
+<text x="385" y="44" class="cap">02   /   PLAY AND PUBLISH</text>
+<text x="807" y="44" class="cap">03   /   BROADCAST</text>
+<rect x="32" y="68" width="296" height="301" rx="16" fill="#10263f"/>
+<text x="55" y="108" class="title white">Clone Maker</text>
+<text x="55" y="139" class="white">Save clubs and player IDs.</text>
+<text x="55" y="165" class="white">Select a scheduled matchup.</text>
+<path d="M55 185H305" stroke="#4b647d"/>
+<text x="55" y="218" class="cap mint">BOTH PLAYERS</text>
+<text x="55" y="246" class="white">Players.league.json</text>
+<text x="55" y="301" class="cap mint">BROADCASTER</text>
+<text x="55" y="330" class="white">Manifest + artwork</text>
+<rect x="380" y="68" width="365" height="147" rx="16" class="node"/>
+<text x="402" y="107" class="title">Project Rio · NetPlay</text>
+<text x="402" y="140" class="sub">Each player builds from a local disc.</text>
+<text x="402" y="168" class="sub">Verify both builds in Clone Maker.</text>
+<text x="402" y="194" class="sub">Load the HUD. Start the game.</text>
+<rect x="380" y="263" width="365" height="106" rx="16" class="node"/>
+<text x="402" y="302" class="title">Stream Helper</text>
+<text x="402" y="334" class="sub">Match the HUD and all 18 slots.</text>
+<rect x="802" y="68" width="336" height="301" rx="16" class="node"/>
+<text x="827" y="108" class="title">OBS Studio</text>
+<text x="827" y="143" class="sub">Capture game video and audio.</text>
+<rect x="827" y="166" width="283" height="103" rx="8" fill="#10263f"/>
+<rect x="836" y="175" width="156" height="85" rx="4" fill="#216963"/>
+<path d="M914 184L949 217L914 249L879 217Z" stroke="#90e9cc" fill="none" stroke-width="2"/>
+<circle cx="914" cy="217" r="5" fill="#fff"/>
+<rect x="1000" y="175" width="101" height="24" rx="3" fill="#d4f5e8"/>
+<text x="1050" y="193" text-anchor="middle" font-weight="bold">0 – 1</text>
+<text x="1014" y="224" class="mint">#07</text><text x="1014" y="248" class="white">#27</text>
+<text x="827" y="308" class="sub">Add three browser sources.</text>
+<text x="827" y="335" class="sub">Use the board and both cards.</text>
+<path class="edge" d="M328 239H354V143H378"/>
+<path class="edge" d="M328 322H378"/>
+<path class="edge" d="M745 143H800"/>
+<path class="edge" d="M745 317H800"/>
+<path class="edge" d="M440 215V261"/>
+<text x="456" y="245" class="sub">broadcast.hud.json</text>
+<rect x="32" y="406" width="1106" height="134" rx="16" fill="#d9f0ea"/>
+<text x="55" y="443" class="cap">04   /   RECORD THE RESULT IN CLONE MAKER</text>
+<text x="55" y="479" class="title">Manifest + final snapshot + decoded game report</text>
+<text x="55" y="509" class="sub">Check the game ID, HUD digest, sides, score and all 18 roster slots.</text>
+<path class="edge" d="M680 475H757"/>
+<text x="786" y="473" class="title">Season records</text>
+<text x="786" y="503" class="sub">Keep stats with each player ID.</text>
+</svg>

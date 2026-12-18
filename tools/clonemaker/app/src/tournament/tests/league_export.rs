@@ -1,4 +1,4 @@
-use super::package::{finish, PlayerPackage};
+use super::package::{finish, BuildPlan, PlayerPackage};
 use super::*;
 
 pub(super) fn enrolled(name: &str, start: usize) -> Team {
@@ -262,19 +262,24 @@ fn verify_the_manifest_before_publishing_the_game() {
     fs::create_dir(&folder).unwrap();
     let manifest = folder.join("matchup.mssb.json");
     fs::write(&manifest, b"original").unwrap();
-    let digest = finish(stage, &away, &home, None).unwrap().unwrap();
+    let digest = finish(stage, &away, &home, &BuildPlan::Standard)
+        .unwrap()
+        .0
+        .unwrap();
     let bytes = fs::read(stage.join("Players.league.json")).unwrap();
     let package: PlayerPackage = serde_json::from_slice(&bytes).unwrap();
     let (a, h, expected) = package.into_game().unwrap();
-    assert_eq!(expected, digest);
+    assert!(
+        matches!(&expected, BuildPlan::Verify {broadcast, native:None} if *broadcast == digest)
+    );
     assert_eq!(a.rows[0].player_id, away.rows[0].player_id);
     assert_eq!(h.rows[8].number, home.rows[8].number);
     assert_eq!(
-        finish(stage, &a, &h, Some(&expected)).unwrap(),
-        Some(digest)
+        finish(stage, &a, &h, &expected).unwrap(),
+        (Some(digest), None)
     );
     fs::write(&manifest, b"other").unwrap();
-    assert!(finish(stage, &a, &h, Some(&expected)).is_err());
+    assert!(finish(stage, &a, &h, &expected).is_err());
     for field in ["broadcastSha256", "format"] {
         let mut invalid: Value = serde_json::from_slice(&bytes).unwrap();
         invalid[field] = json!("");
@@ -292,15 +297,190 @@ fn rebuild_player_package() {
     let (away, home, expected) = package.into_game().unwrap();
     let out = env("MSSB_PLAYER_OUTPUT");
     let base = env("MSSB_TOURNAMENT_BASE");
-    let result = build(&away, &home, &base, &out, Some(&expected), |_| {}).unwrap();
-    assert_eq!(result.broadcast_sha256, Some(expected));
+    let result = build(&away, &home, &base, &out, &expected, |_| {}).unwrap();
+    let BuildPlan::Verify { broadcast, native } = expected else {
+        panic!()
+    };
+    assert_eq!(result.broadcast_sha256.as_ref(), Some(&broadcast));
+    assert_eq!(result.native_sha256, native);
+    let mismatch = if native.is_some() {
+        BuildPlan::Verify {
+            broadcast,
+            native: Some("0".repeat(64)),
+        }
+    } else {
+        BuildPlan::Verify {
+            broadcast: "0".repeat(64),
+            native: None,
+        }
+    };
     let wrong = out.with_file_name("rejected-game");
     assert!(!wrong.exists());
-    assert!(
-        build(&away, &home, &base, &wrong, Some(&"0".repeat(64)), |_| {})
-            .err()
-            .unwrap()
-            .contains("differs")
-    );
+    assert!(build(&away, &home, &base, &wrong, &mismatch, |_| {})
+        .err()
+        .unwrap()
+        .contains("differs"));
     assert!(!wrong.exists());
+}
+
+#[test]
+fn native_draft_preflight_runs_before_disc_access() {
+    let away = enrolled("Visitors", 0);
+    let mut home = enrolled("Hosts", 9);
+    BuildPlan::Native.validate_teams(&away, &home).unwrap();
+    assert!(BuildPlan::Native
+        .validate_teams(&team("A", [2; 9]), &team("B", [2; 9]))
+        .is_err());
+    home.rows[4].number = None;
+    assert!(BuildPlan::Native
+        .validate_teams(&away, &home)
+        .unwrap_err()
+        .contains("Home batter 5"));
+    home.rows[4].number = Some("007".into());
+    home.rows[4].source = 0;
+    BuildPlan::Standard.validate_teams(&away, &home).unwrap();
+    let error = BuildPlan::Native.validate_teams(&away, &home).unwrap_err();
+    assert!(error.contains("Mario") && error.contains("Home batter 5"));
+}
+
+fn mario_paint(rgb: [u8; 3]) -> BTreeMap<String, String> {
+    let [r, g, b] = rgb;
+    let png = custom_textures::rgba_png(16, 16, &[r, g, b, 255].repeat(16 * 16)).unwrap();
+    BTreeMap::from([("t00_16x16.png".into(), STANDARD.encode(png))])
+}
+
+#[test]
+fn native_paint_requires_the_correct_side_or_player() {
+    let away = enrolled("Visitors", 0);
+    let mut home = enrolled("Hosts", 9);
+    home.rows[4].source = 0;
+    home.uniforms.push(uniform::Uniform {
+        kit: uniform::Kit::Away,
+        source: 0,
+        textures: mario_paint([25, 55, 100]),
+    });
+    assert!(BuildPlan::Native.validate_teams(&away, &home).is_err());
+    home.uniforms[0].kit = uniform::Kit::Home;
+    BuildPlan::Native.validate_teams(&away, &home).unwrap();
+    home.uniforms.clear();
+    home.rows[4].textures = mario_paint([140, 60, 80]);
+    BuildPlan::Native.validate_teams(&away, &home).unwrap();
+}
+
+#[test]
+#[ignore = "requires the original USA ISO at MSSB_TOURNAMENT_BASE"]
+fn painted_native_matchup_keeps_individual_overrides() {
+    let away = enrolled("Visitors", 0);
+    let mut home = enrolled("Hosts", 9);
+    home.rows[4].source = 0;
+    home.rows[5].source = 0;
+    home.uniforms.push(uniform::Uniform {
+        kit: uniform::Kit::Shared,
+        source: 0,
+        textures: mario_paint([25, 55, 100]),
+    });
+    home.rows[5].textures = mario_paint([190, 56, 80]);
+    let temp = tempfile::tempdir().unwrap();
+    let base = PathBuf::from(std::env::var_os("MSSB_TOURNAMENT_BASE").unwrap());
+    let output = temp.path().join("matchup");
+    build(&away, &home, &base, &output, &BuildPlan::Native, |_| {}).unwrap();
+    for view in ["near", "far"] {
+        let model = |key: &str| fs::read(output.join(format!("models/{key}.{view}"))).unwrap();
+        let stock = model("source-0");
+        let team = model("0-4");
+        let player = model("0-5");
+        assert!(team != stock && player != stock && team != player);
+    }
+}
+
+#[test]
+fn native_player_file_checks_every_view_and_requires_the_native_digest() {
+    let away = enrolled("Visitors", 0);
+    let home = enrolled("Hosts", 9);
+    let dir = tempfile::tempdir().unwrap();
+    let stage = dir.path();
+    let models = stage.join("models");
+    fs::create_dir(&models).unwrap();
+    fs::create_dir(stage.join("Broadcast")).unwrap();
+    fs::write(stage.join("Broadcast/matchup.mssb.json"), b"manifest").unwrap();
+    let mut bytes = Vec::new();
+    let mut write = |file: &str, n: u8| {
+        let data = [n; 32];
+        fs::write(models.join(file), data).unwrap();
+        bytes.extend(32u32.to_le_bytes());
+        bytes.extend(data);
+    };
+    write("league.json", 0);
+    for i in 0..18 {
+        for (j, ext) in ["far", "near"].iter().enumerate() {
+            if i == 0 {
+                write(&format!("source-2.{ext}"), j as u8 + 1);
+            }
+            write(&format!("{}-{}.{ext}", i / 9, i % 9), (3 + i * 2 + j) as u8);
+        }
+    }
+    let (broadcast, native) = finish(stage, &away, &home, &BuildPlan::Native).unwrap();
+    assert_eq!(native, Some(format!("{:x}", Sha256::digest(&bytes))));
+    let path = stage.join("Players.league.json");
+    let doc: Value = serde_json::from_reader(File::open(&path).unwrap()).unwrap();
+    assert_eq!(doc["format"], "mssb-native-game-v1");
+    assert_eq!(doc["nativeSha256"], json!(native));
+    let package: PlayerPackage = serde_json::from_value(doc.clone()).unwrap();
+    let (a, h, plan) = package.into_game().unwrap();
+    assert_eq!(finish(stage, &a, &h, &plan).unwrap(), (broadcast, native));
+    for (field, value) in [
+        ("nativeSha256", Value::Null),
+        ("nativeSha256", json!("x".repeat(64))),
+        ("format", json!("mssb-league-game-v1")),
+    ] {
+        let mut bad = doc.clone();
+        bad[field] = value;
+        let file: PlayerPackage = serde_json::from_value(bad).unwrap();
+        assert!(file.into_game().is_err());
+    }
+    fs::write(models.join("1-8.near"), [0; 32]).unwrap();
+    assert!(finish(stage, &a, &h, &plan)
+        .unwrap_err()
+        .contains("native package differs"));
+}
+
+#[test]
+#[ignore = "requires the local painted model matrix and the Rio NativeDraftTest binary"]
+fn rio_checks_the_painted_rosters() {
+    let root = PathBuf::from(std::env::var_os("MSSB_TEST_NATIVE_MATRIX").unwrap());
+    let loader = PathBuf::from(std::env::var_os("MSSB_TEST_RIO_LOADER").unwrap());
+    let mut seen = BTreeSet::new();
+    for group in 0..3 {
+        let models = root.join(format!("group-{group}"));
+        let roster: Value =
+            serde_json::from_reader(File::open(models.join("league.json")).unwrap()).unwrap();
+        let mut home = enrolled("Home", 0);
+        let mut away = enrolled("Away", 9);
+        for (t, team) in [&mut home, &mut away].into_iter().enumerate() {
+            for (i, row) in team.rows.iter_mut().enumerate() {
+                row.source = roster["teams"][t]["players"][i]["sourceCharId"]
+                    .as_u64()
+                    .unwrap() as usize;
+                assert!(seen.insert(row.source));
+            }
+        }
+        let digest = package::fingerprint(&models, &home, &away).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let report = dir.path().join("rio.json");
+        let status = std::process::Command::new(&loader)
+            .arg("--gtest_filter=NativeDraft.LocalCloneMakerPackage")
+            .arg(format!("--gtest_output=json:{}", report.display()))
+            .env("MSSB_TEST_NATIVE_DIR", &models)
+            .env("MSSB_TEST_NATIVE_DIGEST", digest)
+            .status()
+            .unwrap();
+        assert!(status.success(), "Rio rejected group {group}");
+        let result: Value = serde_json::from_reader(File::open(report).unwrap()).unwrap();
+        assert_eq!(result["tests"], 1);
+        assert_eq!(
+            result["testsuites"][0]["testsuite"][0]["result"],
+            "COMPLETED"
+        );
+    }
+    assert!(seen.into_iter().eq(0..54));
 }

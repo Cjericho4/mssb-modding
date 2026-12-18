@@ -1,24 +1,51 @@
 # Custom league architecture
 
+Use [Leagues](seasons.md) to save clubs, trade players, schedule games and record season stats.
+
 Give each league player a permanent identity and an individual uniform.
 Keep the same identity when a player changes team, character or field position.
 Two players can use the same character in the same game.
+
+Use the [native league design](native-design.md) for the launch contract, memory map and release checks.
+Use the [operator guide](native-dk.md) for the features in the current build.
 
 ## Responsibilities
 
 | Component | Input | Output |
 | --- | --- | --- |
-| Clone Maker | Two league sheets and a local clean USA disc | A verified game image, starting HUD, matchup manifest and Broadcast folder |
-| Project Rio | The matching game image and a copy of the starting HUD | Live events and current roster slots |
+| Clone Maker | Two league sheets and a local clean USA disc | Player file, Broadcast folder, Fast Reset image, starting HUD and optional native models |
+| Project Rio | Original disc and verified models for a native draft, or the Fast Reset image and starting HUD | Live events, roster identity and final game reports |
 | Stream Helper | The Broadcast folder and Rio's live HUD | Team graphics, a scoreboard and player cards |
 | OBS | Stream Helper browser sources and game capture | A recording for visual review |
 
 Keep the [manifest specification](README.md) and [schema](matchup.schema.json) as the interface between the tools.
-The league importer runs in the [Stream Helper fork](https://github.com/Cjericho4/ProjectRioStreamHelper/tree/codex/league-import).
+The league importer runs in the [Stream Helper fork](https://github.com/Cjericho4/ProjectRioStreamHelper/tree/codex/native-dk).
 Keep integration changes in the forks during validation.
-The jersey build requires no change to Rio.
 
-## Build the matchup
+## Native draft package
+
+Use the [native draft workflow](native-dk.md) with the private Rio fork.
+Use the original disc for play. Keep each model inside its assigned game slot.
+The core lists automatic jersey patterns in `native_league::SOURCES`.
+Use edited Studio artwork for any character. The exporter checks both views before publication.
+Use [the validation record](native-validation.md) to check the coverage and the remaining release tests.
+
+| File | Consumer | Check |
+| --- | --- | --- |
+| `Players.league.json` | Clone Maker on each computer | Require `mssb-native-game-v1`, `broadcastSha256` and `nativeSha256` for a native build. |
+| `models/league.json` | Rio and League Manager | Preserve team IDs, player IDs, numbers and `sourceCharId`. Put Home first. |
+| `models/*.far` and `models/*.near` | Rio | Validate section offsets and check the slot capacity before each copy. |
+| `Broadcast/matchup.mssb.json` and PNG files | Stream Helper | Match all 18 player identities for a native draft. |
+
+Compute `nativeSha256` in the order that Rio reads each file.
+Prefix each file with its byte length as a 32-bit little-endian integer.
+Hash `league.json` first. Process Home and then Away in draft order.
+For each player, process the far view before the near view.
+Include each source view once, just before its first fitted view.
+Compare the result with the fingerprint in the player file. Reject a mismatch before publication.
+The standard `mssb-league-game-v1` file keeps its original format.
+
+## Build the Fast Reset matchup
 
 1. Save each team as a version 2 sheet. Retain its team ID and the player IDs.
 2. Set the primary and secondary colors. Store a number as text to keep leading zeros.
@@ -31,7 +58,11 @@ The jersey build requires no change to Rio.
 
 ## Follow a live game
 
-Use the first live event to check all 18 slots against the manifest.
+For a native draft, match both clubs by team ID. Match each pick by player ID.
+Check the name, number, abbreviation and source character.
+Use the current roster order from Rio. A side change can reverse the teams.
+
+For Fast Reset, use the first live event to check all 18 slots against the manifest.
 Bind the confirmed roster to one game and scoreboard.
 Look up a player by team and roster index. Check the game slot against the manifest.
 Use the player ID for league records. Use the source character only to identify the model.

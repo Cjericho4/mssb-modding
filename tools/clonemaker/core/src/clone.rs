@@ -606,22 +606,6 @@ pub fn clone(
         for ((s, rc), &c) in clones.iter().zip(&srcs) {
             pf.copy_portrait(*s, c, rc)?;
         }
-        let mut comp = compress_checked(&pf.data, true, " (portraits)")?;
-        let packed = comp.len();
-        if packed > pdesc.0[3] as usize {
-            return Err(Error::new(format!(
-                "the re-packed HUD portrait file is {packed} B but only {} B fit at its disc offset; rerun with --ui donor",
-                pdesc.0[3]
-            )));
-        }
-        comp.resize(pdesc.0[3] as usize, 0);
-        inplace.push((pdesc.0[2] as usize, comp));
-        log(&format!(
-            "ui: HUD portraits {} (palette recoloured); file re-packed in place at ZZZZ.dat+0x{:08X} ({packed} of {} B)",
-            assign(&clones, &srcs, &sources),
-            pdesc.0[2],
-            pdesc.0[3]
-        ));
         let (common, cd) = load_menu(&disc, &dol, ADDR_MENU_COMMON_DESC)?;
         let (grid, gd) = load_menu(&disc, &dol, ADDR_MENU_GRID_DESC)?;
         let (ce, ge) = patch_menu_art(common, grid, &srcs, &clones)?;
@@ -629,11 +613,11 @@ pub fn clone(
             "ui: menus: preview name, mini picture and grid portrait of {} (pictures recoloured)",
             assign(&clones, &srcs, &sources)
         ));
-        for (label, desc, ed, counts) in [
-            ("common menu file", cd, ce, [0, 5, 1]),
-            ("grid portrait file", gd, ge, [9, 5, 1]),
+        for (label, desc, data, grown, counts) in [
+            ("HUD portraits", pdesc, pf.data, 0, [0, 5, 1]),
+            ("common menu file", cd, ce.tf.data, ce.grown, [0, 5, 1]),
+            ("grid portrait file", gd, ge.tf.data, ge.grown, [9, 5, 1]),
         ] {
-            let data = ed.tf.data;
             let mut comp = compress_checked(&data, true, &format!(" ({label})"))?;
             let packed = comp.len();
             if data.len() == (desc.0[1] & 0x0fffffff) as usize
@@ -671,8 +655,8 @@ pub fn clone(
                 log(&format!(
                     "ui: {label} ({} -> {packed} B{}) moved to ZZZZ.dat+0x{off:08X}; {n} DOL descriptor copies updated, REL copies below",
                     data.len(),
-                    if ed.grown != 0 {
-                        format!(", grew {} B", ed.grown)
+                    if grown != 0 {
+                        format!(", grew {grown} B")
                     } else {
                         String::new()
                     }

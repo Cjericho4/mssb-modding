@@ -1,8 +1,14 @@
 # Run a private league series
 
+Use [Leagues](seasons.md) to save clubs, trade players, schedule games and record season stats.
+
 Use the same Clone Maker build on both computers. Use the same Project Rio fork revision on both computers.
 Use a clean USA revision 0 disc image on each computer. Keep the original image and the Rio profiles private.
 Give the broadcaster access to the live HUD on one computer.
+
+For the duplicate draft, follow the [native package instructions](native-dk.md).
+Select **Include native draft package** during the matchup review.
+Use the original disc for native play. Follow the steps below for Fast Reset.
 
 ## Organizer
 

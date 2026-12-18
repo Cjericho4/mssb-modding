@@ -1,4 +1,5 @@
-import {leagueFormat, enroll, newId, validateLeague, kits, validateUniforms, updateUniform, jerseySources, hasJersey, setJersey} from "./league.mjs";
+import {openManager} from "./league-manager.mjs";
+import {leagueGameFormat, nativeGameFormat, nativeArtwork, nativeDraftIssue, playerBuildMode, leagueFormat, enroll, newId, validateLeague, kits, validateUniforms, updateUniform, jerseySources, hasJersey, setJersey} from "./league.mjs";
 import {sides, positions, captainSlots, moveBatter, swapFieldPosition} from "./rio-roster.mjs";
 import {loadDraft, saveDraft} from "./game-plan-draft.mjs";
 import {playerPool, resetPoolSearch} from "./game-plan-pool.mjs";
@@ -321,7 +322,7 @@ function makeToolbar() {
     return loadSheet(validateTeam(doc), filename, trigger, true);
   });
   const loadMatch = importButton("Import matchup…", "tourney-matchup-import", 48, async (doc, filename, trigger) => {
-    if (doc?.format === "mssb-league-game-v1") return playLeague(doc);
+    if ([leagueGameFormat,nativeGameFormat].includes(doc?.format)) return playLeague(doc);
     if ([format,leagueFormat].includes(doc?.format)) throw Error("This file contains one team. Choose Away or Home and use the Import team button for that side.");
     if (doc?.format !== matchupFormat) throw Error("Choose a .matchup.json file created with Save matchup.");
     const [away, home] = await Promise.all([doc.away, doc.home].map(team => invoke("prepare_team_sheet", {team:validateTeam(team)})));
@@ -378,6 +379,16 @@ function makeToolbar() {
   const sharing = el("div", "", "tourney-share-actions");
   sharing.append(load, save);
   toolbar.replaceChildren(el("span","Edit team","tourney-side-label"), tabs, labeled("Rio lobby name",name), newSheets, matchupFiles, sharing);
+  const leagues = button("Leagues", () => run(() => openManager({
+    names, teams, side, validateTeam, invoke,
+    loadTeam(which, team) {
+      replaceTeam(which, team);
+      side = which;
+      draw();
+    },
+    loadMatchup:replaceMatchup,
+  })), "league-open");
+  toolbar.append(leagues);
   if (mode === "tournament") toolbar.append(libraryPicker());
   const confirmation = el("div", "", "tourney-replace");
   confirmation.setAttribute("aria-live","polite");
@@ -1025,6 +1036,7 @@ async function previewLeague(away, home, expected) {
   const heading = el("h2", expected ? "Check your league game" : "Review the matchup");
   panel.setAttribute("aria-label", heading.textContent);
   const clubs = el("div", "", "league-lineups");
+  const draftLabels = [];
   for (const [side, team] of [["Away", away], ["Home", home]]) {
     const club = el("section");
     club.style.setProperty("--club", team.league.primaryColor);
@@ -1035,47 +1047,73 @@ async function previewLeague(away, home, expected) {
       const name = title(row);
       const character = names.get(row.source);
       item.append(el("b", row.number ? "#" + row.number : "—"), el("span", name));
-      if (character !== name) item.append(el("small", character));
+      const label = el("small", character);
+      const artwork = nativeArtwork(team, row, side) || "Fitted jersey";
+      draftLabels.push(enabled => {
+        label.hidden = !enabled && character === name;
+        label.textContent = enabled ? (character === name ? artwork : character + " · " + artwork) : character;
+      });
+      item.append(label);
       list.append(item);
     }
     club.append(el("small", side + " · " + team.player), el("h3", team.league.displayName), list);
     if (team.rows.some(r => Object.keys(r.stats || {}).length)) {
-      club.append(el("strong", "Custom stats enabled"));
+      club.append(el("strong", "Custom stats · Fast Reset only"));
     }
     clubs.append(club);
   }
+  const issue = expected === "standard" ? "" : nativeDraftIssue(away, home, names, await invoke("native_draft_sources"));
+  let native = expected === "native";
+  if (native && issue) throw Error(issue + " Ask the organizer for a corrected file.");
   const actions = el("div", "", "league-actions");
-  actions.append(button("Cancel", () => panel.close()),
-    button(expected ? "Build and verify…" : "Build and export…", () => panel.close("build")));
-  panel.append(heading, clubs, el("p", expected
+  const submit = button("", () => panel.close(native ? "native" : "standard"));
+  const update = () => {
+    for (const show of draftLabels) show(native);
+    submit.textContent = expected ? "Build and verify…" : native ? "Build with native package…" : "Build and export…";
+  };
+  update();
+  actions.append(button("Cancel", () => panel.close()), submit);
+  panel.append(heading);
+  if (!expected || native) {
+    const option = el("div", "", "native-option");
+    option.append(expected ? el("strong", "Native draft included · verify both teams and jerseys")
+      : checkbox("Include native draft package", "checkbox", false, !!issue, "native-draft", enabled => {
+          native = enabled;
+          update();
+        }));
+    const note = el("p", issue || "For the Rio league fork. Repeat picks use the order below. Native play uses your painted textures when available. Other players get fitted jerseys with their number. Only Fast Reset uses stat edits.");
+    note.id = "native-draft-note";
+    option.querySelector("input")?.setAttribute("aria-describedby", note.id);
+    option.append(note);
+    panel.append(option);
+  }
+  panel.append(clubs, el("p", expected
     ? "Choose your original USA ISO. Clone Maker will check your game against the organizer’s file. Your draft stays open."
     : "The build includes a file for both players and a separate Broadcast folder for Stream Helper."), actions);
   dialog.append(panel);
   try {
-    const result = new Promise(resolve => panel.onclose = () => resolve(panel.returnValue === "build"));
+    const result = new Promise(resolve => panel.onclose = () => resolve(panel.returnValue));
     panel.showModal();
     return await result;
   } finally { panel.remove(); }
 }
 
 async function playLeague(doc) {
-  if (doc?.format !== "mssb-league-game-v1" || typeof doc.broadcastSha256 !== "string" ||
-      !/^[a-f0-9]{64}$/.test(doc.broadcastSha256)) {
-    throw Error("Select Players.league.json from the organizer.");
-  }
+  const expected = playerBuildMode(doc);
   const teams = [doc.away, doc.home].map(team => validateTeam(team));
   if (teams.some(t => !t.league || t.rows.some(row => row.source === null)))
     throw Error("Ask the organizer for a complete league game.");
-  await buildMatchup(teams[0], teams[1], doc);
+  await buildMatchup(teams[0], teams[1], doc, expected);
 }
 
 dialog.querySelector(".tourney-build").onclick = () => {
   if (readyToBuild()) return run(() => buildMatchup(validateTeam(teams.Away), validateTeam(teams.Home)));
 };
 
-async function buildMatchup(away, home, playerFile) {
+async function buildMatchup(away, home, playerFile, expected) {
   if (!!away.league !== !!home.league) throw Error("Use League setup on both teams before building a league matchup.");
-  if (away.league && !await previewLeague(away, home, playerFile)) return;
+  const choice = away.league ? await previewLeague(away, home, expected) : "standard";
+  if (!choice) return;
   status.textContent = "Choose your clean retail ISO and an output folder to build the matchup.";
   const stop = await window.__TAURI__.event?.listen("tournament-progress", event => {
     status.textContent = event.payload;
@@ -1083,12 +1121,35 @@ async function buildMatchup(away, home, playerFile) {
   let result;
   try {
     result = playerFile ? await invoke("build_league_game", {package:playerFile})
-                        : await invoke("build_tournament_matchup", {away,home});
+                        : await invoke("build_tournament_matchup", {away,home,native:choice === "native"});
   } finally { if (stop) stop(); }
   if (!result) {status.textContent="Build canceled."; return;}
   const location = result.folder || result.isoPath;
   status.replaceChildren(el("strong", playerFile ? "Verified against the organizer’s game" : "Matchup built"),el("p",location));
   if (away.league) {
+    if (result.nativeSha256) {
+      const message = el("p", "Choose your Rio league fork on the first launch. Use the original disc for NetPlay.");
+      const launch = async choose => {
+        if (open.disabled) return;
+        open.disabled = change.disabled = true;
+        try {
+          const started = await invoke("launch_native_league",{digest:result.nativeSha256,choose});
+          message.textContent = started
+            ? "Check the fingerprint in Rio’s title bar. Use the original disc with All Duplicate Characters. Leave Fast Reset off."
+            : "Launch canceled. Your verified draft is ready.";
+        } catch (error) { message.textContent = errorText(error); }
+        finally { open.disabled = change.disabled = false; }
+      };
+      const open = button("Launch in Rio", () => launch(false), "native-launch");
+      const change = button("Choose another Rio…", () => launch(true));
+      const details = el("details");
+      details.append(el("summary","Package files and fingerprint"),el("p",result.modelsPath),el("code",result.nativeSha256));
+      status.replaceChildren(el("strong", playerFile ? "Native draft verified" : "Native draft ready"),
+        open, change, message, details);
+      if (!playerFile) status.append(el("p", "Send Players.league.json to both players. Send Broadcast to Stream Helper. Keep models and both ISOs private."));
+      status.scrollTop = 0;
+      return;
+    }
     if (!playerFile) status.append(el("p","Send Players.league.json to both players. Send only the Broadcast folder to the broadcaster. Keep the ISO private."));
     const installed = el("p");
     const use = button("Use in Rio…", async () => {

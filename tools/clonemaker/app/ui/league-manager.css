@@ -1,0 +1,80 @@
+#tournament-plan .league-open, .league-manager button.lm-primary {
+  background:#155bc1; color:white; border-color:#155bc1; font-weight:600;
+}
+.league-manager {
+  position:fixed; inset:0; margin:auto; padding:0; border:0; border-radius:14px;
+  width:min(1150px,96vw); height:min(840px,94vh); max-width:none; max-height:none;
+  background:var(--paper); color:var(--ink); box-shadow:0 22px 90px #0a132860; font:14px/1.45 Inter,sans-serif;
+}
+.league-manager[open] { display:flex; flex-direction:column; }
+.league-manager::backdrop { background:#080f20b8; }
+.league-manager * { box-sizing:border-box; }
+.league-manager :is(h2,h3,p) { margin:0; }
+.league-manager :is(h2,h3) { font:700 27px/1.15 Rajdhani,sans-serif; overflow-wrap:anywhere; }
+.league-manager h3 { font-size:21px; }
+.league-manager :is(p,small) { color:var(--ink-2); overflow-wrap:anywhere; }
+.league-manager button, .league-manager :is(select,input[type=text]) {
+  font:500 13px/1.25 Inter,sans-serif; color:var(--ink); padding:9px 12px;
+  border:1px solid var(--rule); border-radius:7px; background:var(--card); min-width:0; max-width:100%; height:auto;
+}
+.league-manager button { cursor:pointer; white-space:normal; }
+.league-manager button:not(:disabled):hover { box-shadow:inset 0 0 0 2px #48a6e9; }
+.league-manager :focus-visible { outline:3px solid var(--ice); outline-offset:2px; }
+.league-manager button:disabled { opacity:.52; cursor:default; }
+.league-manager label { display:grid; gap:5px; font-size:12px; font-weight:600; min-width:0; }
+.lm-header,.lm-row,.lm-actions,.lm-game,.lm-pair { display:flex; align-items:center; gap:9px; flex-wrap:wrap; }
+.lm-header { background:#101b2e; padding:12px 20px; color:white; border-bottom:1px solid #33415a; }
+.lm-header strong { font:700 26px Rajdhani,sans-serif; border-left:4px solid #62d7ba; padding-left:12px; }
+.lm-header span { margin-right:auto; color:#b5c4db; font-size:12px; }
+.lm-main { flex:1; min-height:0; display:grid; grid-template-columns:225px minmax(0,1fr); }
+.lm-rail { background:#18263c; padding:20px 15px; display:flex; flex-direction:column; gap:9px; overflow:auto; color:white; }
+.lm-rail small { color:#bacce5; margin-bottom:14px; }
+.lm-rail label { margin-top:15px; }
+.lm-rail button,.lm-header button { width:100%; text-align:left; color:#e5edf9; background:transparent; border-color:#43536c; }
+.lm-header button { width:auto; }
+.lm-rail .lm-nav { border-color:transparent; font-size:14px; }
+.lm-rail .lm-nav[aria-pressed=true] { background:#294b73; color:white; box-shadow:inset 3px 0 #63dcb6; }
+.lm-rail .lm-nav + button:not(.lm-nav) { margin-top:18px; }
+.lm-panel { overflow:auto; padding:22px; }
+.lm-page { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); justify-items:start; }
+.lm-form:not(:empty),.lm-schedule,.lm-game { border:1px solid var(--rule); padding:16px; background:var(--card); border-radius:10px; width:100%; }
+.lm-form:not(:empty) { display:grid; gap:12px; margin-bottom:16px; border-color:#4e93d7; }
+.lm-note:not(:empty) { background:#d5f4e7; color:#0f5744; padding:10px; margin-bottom:15px; border-radius:7px; }
+.lm-note.lm-error { background:#ffe4df; color:#921e13; }
+.lm-row,.lm-game { width:100%; justify-content:space-between; }
+.lm-clubs { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); width:100%; gap:10px; }
+.league-manager .lm-club { display:flex; align-items:center; gap:14px; text-align:left; padding:15px; }
+.lm-club[aria-pressed=true] { border-color:#2d71d0; background:var(--ice-soft);color:#132c47; box-shadow:inset 0 0 0 1px #2d71d0; }
+.lm-cardtext { display:grid; gap:5px; overflow-wrap:anywhere; font-size:15px; min-width:0; }
+.lm-crest { display:inline-grid; place-items:center; width:56px; height:55px; flex:none; font:700 17px Rajdhani,sans-serif; border:3px solid; border-radius:12px 12px 24px 24px; }
+.lm-table { width:100%; overflow:auto; border-radius:10px; border:1px solid var(--rule); background:var(--card); }
+.lm-table table { width:100%; border-collapse:collapse; font:13px/1.3 Inter,sans-serif; font-variant-numeric:tabular-nums; text-align:left; }
+.lm-table :is(th,td) { padding:9px 11px; white-space:nowrap; }
+.lm-table th { background:#e3eaf3; font-size:12px; color:#384b64; }
+.lm-table tr+tr { border-top:1px solid var(--rule); }
+.lm-table tr:hover { background:var(--paper); }
+.lm-table button { padding:5px 9px; font-size:12px; }
+.lm-number { color:var(--ice-2); font:700 18px Rajdhani,sans-serif; }
+.lm-schedule { display:grid; grid-template-columns:1fr 1fr 1fr auto; gap:9px; align-items:end; }
+.lm-game small { max-width:170px; }
+.lm-pair .lm-crest { height:41px; width:48px; font-size:14px; }
+@media (max-width:930px) {
+  .lm-main { grid-template-columns:168px minmax(0,1fr); }
+  .lm-panel,.lm-rail { padding:10px; }
+  .lm-schedule { grid-template-columns:1fr 1fr; }
+  .lm-header { padding:8px 12px; }
+  .lm-table :is(th,td) { padding:8px; }
+}
+
+.league-manager[aria-busy=true] { cursor:progress; }
+.lm-table .lm-player { background:transparent; color:var(--ice-2); font-weight:600; border:0; padding:4px; }
+.lm-table .lm-player:hover { text-decoration:underline; }
+.lm-form .lm-table { min-width:0; }
+.lm-form:not(:empty) { grid-template-columns:minmax(0,1fr); }
+.lm-note:empty { display:none; }
+
+.lm-club[aria-pressed=true] small { color:#405878; }
+.league-manager .lm-club[aria-pressed=true] { background:#e6f1ff; color:#15324f; }
+:root:is([data-theme=night],[data-theme=honey],[data-theme=ballpark]) :is(.lm-number,.lm-table .lm-player) { color:#8acbff; }
+.lm-rail select { width:100%; }
+.lm-form input[type=checkbox] { justify-self:start; }

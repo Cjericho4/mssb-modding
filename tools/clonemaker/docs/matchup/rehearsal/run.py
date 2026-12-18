@@ -1,12 +1,14 @@
 """Arm the observers before play and finish a private OBS recording after Final."""
 
 import argparse
+import json
 import os
 import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
+from functools import partial
 from pathlib import Path
 from threading import Event
 
@@ -74,8 +76,9 @@ def main(argv):
     split = argv.index("--") if "--" in argv else len(argv)
     args = parser.parse_args(argv[:split])
     sources = []
+    snapshot = {}
     if args.hud:
-        sources.append(("rio", rio_frames, args.hud))
+        sources.append(("rio", partial(rio_frames, snapshot=snapshot), args.hud))
     if args.helper_port:
         sources.append(("board", board_frames, args.helper_port))
     if not sources or args.timeout <= 0 or args.post_roll < 0:
@@ -88,6 +91,9 @@ def main(argv):
         session = studio(args.obs, args.obs_port, args.directory)
     with session:
         watch(args.directory, sources, args.timeout, argv[split + 1 :])
+        if snapshot:
+            with (args.directory / "final.rio.json").open("x") as file:
+                json.dump(snapshot, file)
         if args.obs:
             time.sleep(args.post_roll)
 

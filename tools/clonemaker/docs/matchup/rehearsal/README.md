@@ -98,3 +98,9 @@ The observer checks for changes every 10 ms in a separate thread.
 A controller delay cannot block that thread. The runner never fills gaps from another peer.
 A complete event sequence verifies the observed score and event order only.
 Use the game reports to check all play values. Use the recording to check the picture and audio.
+
+## Keep the result
+
+Use `--hud` to save `final.rio.json` after the observers agree on Final.
+This file retains the digest, score, game ID, last event and 18 roster slots. It omits lobby names.
+Keep it with the [season result files](../seasons.md#import-a-result).

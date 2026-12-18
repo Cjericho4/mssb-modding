@@ -243,7 +243,8 @@ impl Jersey {
         model.check()
     }
 
-    pub(crate) fn apply(&self, source: usize, model: &mut Gpc) -> Result<()> {
+    /// Fit and paint one original model.
+    pub fn apply(&self, source: usize, model: &mut Gpc) -> Result<()> {
         self.validate()?;
         let (far, pattern) = gltf::fit(&mut model.data, source)?;
         model.skn = crate::binary::u32_at(&model.data, 12)? as usize;

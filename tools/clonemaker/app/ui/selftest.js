@@ -369,19 +369,51 @@ export async function run(options, app) {
       return roster;
     }
     const leagueFile = {format:"mssb-league-game-v1",away:club("Blue"),home:club("Red"),broadcastSha256:"a".repeat(64)};
+    const {openSeasons} = await import("./league-store.mjs");
+    const {createSeason,saveClub} = await import("./league-book.mjs");
+    const seasons = await openSeasons();
+    const season = saveClub(saveClub(createSeason("Summer Series"),leagueFile.away),leagueFile.home);
+    await seasons.put(season,0);
+    seasons.close();
+    const manager = () => document.querySelector(".league-manager[open]");
+    const leagueButton = name => [...manager().querySelectorAll("button")].find(b=>b.textContent===name);
+    tournamentField(".league-open").click();
+    await waitFor(()=>manager()?.querySelectorAll(".lm-club").length === 2,"saved clubs reopen");
+    leagueButton("Trade").click();
+    leagueButton("Confirm trade").click();
+    await waitFor(()=>manager().querySelector("td:nth-child(3)").textContent.includes("Red DK"),"player trade");
+    leagueButton("Schedule").click();
+    leagueButton("Schedule game").click();
+    await waitFor(()=>manager().querySelector(".lm-game"),"schedule two clubs");
+    await shot("league_schedule");
+    leagueButton("Back to editor").click();
+    await waitFor(()=>!manager(),"league manager closes");
+    const reopened = await openSeasons();
+    const savedSeason = await reopened.get(season.id);
+    reopened.close();
+    check(savedSeason.book.games.length===1 && savedSeason.book.teams[0].rows[0].playerId===leagueFile.home.rows[0].playerId,
+      "season persists trades and schedule without changing player IDs");
     const readLeague = file => importSheet(file, "Players.league.json", ".tourney-play-league input");
     await readLeague({...leagueFile,broadcastSha256:""});
     check(tournamentField('[role="status"]').textContent.includes("Players.league.json"), "invalid game file rejected");
     const preview = readLeague(leagueFile);
     await waitFor(() => tournamentField(".league-preview")?.open, "player file lineup preview");
     const lineups = tournamentField(".league-preview");
+    check(!lineups.querySelector(".native-option"), "standard player files keep the Fast Reset workflow");
     check(lineups.querySelectorAll("li").length === 18 && lineups.textContent.includes("#07Blue DK 7")
       && lineups.textContent.includes("#07Red DK 7"), "two distinct lineups in the league preview");
     lineups.querySelector("button").click();
     await preview;
     check(!tournamentField(".league-preview") && tournamentField(".tourney-lobby").value === "Local Player"
       && JSON.stringify(await loadDraft()) === JSON.stringify(snapshot), "cancel player build preserves both drafts");
-    say("checked player file rejection, the 18-player preview and draft preservation");
+    const nativeFile = {...leagueFile,format:"mssb-native-game-v1",nativeSha256:"b".repeat(64)};
+    const nativePreview = readLeague(nativeFile);
+    await waitFor(() => tournamentField(".league-preview")?.open, "native draft verification");
+    check(tournamentField(".native-option").textContent.includes("Native draft included")
+      && !tournamentField(".native-draft"), "player build must follow the organizer's native choice");
+    tournamentField(".league-preview button").click();
+    await nativePreview;
+    say("checked player file rejection, both 18-player previews and draft preservation");
     const bothSheets = {format:"mssb-tournament-matchup-v1", away:snapshot.teams.Away, home:firstTeam};
     await importSheet(bothSheets, "Opponent.matchup.json");
     check(!tournamentField(".tourney-confirm") && tournamentField(".tourney-lobby").value === "Local Player",
@@ -398,6 +430,29 @@ export async function run(options, app) {
     tournamentField(".tourney-build").click();
     check(document.activeElement === tournamentField(".tourney-source") && openSlots() === 9 &&
       tournamentField('[role="status"]').textContent.includes("0 of 9"), "Build highlights the first unassigned slot before opening a disc picker");
+    await importMatchup({...bothSheets,away:leagueFile.away,home:leagueFile.home},"League.matchup.json");
+    tournamentField(".tourney-build").click();
+    await waitFor(() => tournamentField(".league-preview")?.open, "organizer native draft option");
+    const nativeBox = tournamentField(".native-draft");
+    check(!nativeBox.checked && !nativeBox.disabled, "native package is opt-in");
+    nativeBox.click();
+    check(tournamentField(".league-actions button:last-child").textContent.includes("with native package"),
+      "organizer can include native models");
+    tournamentField(".league-preview button").click();
+    await waitFor(() => !tournamentField("fieldset").disabled, "organizer canceled before disc picker");
+    tournamentField(".tourney-new-matchup").click();
+    await confirmReplacement();
+    const incomplete = structuredClone(leagueFile.home);
+    delete incomplete.rows[8].number;
+    await importMatchup({...bothSheets,away:leagueFile.away,home:incomplete},"Incomplete.matchup.json");
+    tournamentField(".tourney-build").click();
+    await waitFor(() => tournamentField(".league-preview")?.open, "native draft preflight");
+    check(tournamentField(".native-draft").disabled && tournamentField(".native-option").textContent.includes("Home batter 9")
+      && !tournamentField(".league-actions button:last-child").disabled, "missing number blocks only the native option");
+    tournamentField(".league-preview button").click();
+    await waitFor(() => !tournamentField("fieldset").disabled, "return to draft after preflight");
+    tournamentField(".tourney-new-matchup").click();
+    await confirmReplacement();
     await importMatchup(bothSheets, "Practice.matchup.json");
     check(slotName("row",1).textContent === "Away DK", "matchup import restores Away's named clone");
     switchSide("Home");
@@ -415,8 +470,8 @@ export async function run(options, app) {
     check(tournamentField(".tourney-lobby").value === "Local Player" && tournamentField(".tourney-label").value === (firstTeam.rows[0].label ?? ""),
       "the chosen tournament team is already visible in Game plan");
     tournamentField(".tourney-close").click();
-    await waitFor(() => !tournament.open && !plan.open && document.activeElement === directPlan,
-      "closing a shared draft opened from welcome returns to Game plan navigation");
+    await waitFor(() => !tournament.open && !plan.open && !document.body.classList.contains("planning")
+      && document.activeElement === directPlan, "the close handler queues the draft save and returns focus to Game plan");
     const savedPlan = await loadDraft();
     check(savedPlan?.teams.Away.rows[1].label === "Away DK" && !savedPlan.teams.Away.rows[0].label,
       "the saved draft retains the nickname on the correct duplicate");
