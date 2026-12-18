@@ -20,6 +20,7 @@ mod goomba;
 pub mod jersey;
 pub mod lzss;
 pub mod menu;
+pub mod native_league;
 mod menu_identity;
 mod rel_text;
 mod release_points;

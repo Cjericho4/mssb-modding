@@ -1,46 +1,53 @@
-# Three native DKs
+# Run a native league draft
 
-Use the local codex/native-dk branches of Clone Maker and the Project Rio fork.
-Use the USA retail disc. Keep all generated model files private.
+Use the private league forks of Rio and Stream Helper.
+Use a local USA retail disc. Do not distribute the disc or model files.
 
-## Build the models
+## Export
 
-Run this command from tools/clonemaker/core. Use a new output directory.
+1. In League Manager, assign nine players to each club.
+2. Set a permanent player ID and a number for each player.
+3. Put repeat picks in the order you want to draft them.
+4. Export the matchup and the Broadcast folder.
+5. Run the command below from tools/clonemaker/core.
 
-    cargo run --locked --example native_dk -- /path/to/retail.iso /path/to/models
+```sh
+cargo run --locked --bin mssb-clone -- native-league retail.iso Broadcast/matchup.mssb.json models
+```
 
-The example checks the near model against the ARAM body. It fits each jersey to both
-model sizes. It checks the length and the five header offsets. It leaves the disc unchanged.
+Choose a new output directory. The command reads the original character from sourceCharId.
+It uses the fitted patterns in jersey::SOURCES. It rejects a missing pattern.
+It applies the club colors and the jersey number to both model sizes.
+It does not import hand-painted textures.
+The output contains league.json and local models. Keep the Broadcast folder for OBS.
 
-## Run the offline test
+## Play
 
-Set RIO_NATIVE_DK to the absolute models directory for the test process only.
-Use a separate Rio profile. Start with a Fast Reset HUD. Set player one to away.
-Assign native character ID 2 to the first three away roster entries.
-Use a different captain. Set unique fielding positions for all nine players.
+Build the same package on both computers.
+Set RIO_NATIVE_LEAGUE to the absolute models directory. Start Rio.
+Compare the NativeLeague ready digests. Enable All Duplicate Characters.
+Use the home club on controller one. Use the away club on controller two.
+Select the captain first. If the captain screen blocks a duplicate, pick a temporary captain.
+Draft the player. Select the field slot. Press Start. Replace the temporary captain.
+Complete both rosters. Change the batting order or defensive positions as needed.
+The player IDs stay with the club when the game switches batting sides.
 
-| Team | Roster | Jersey | Trim | First test position |
-| --- | --- | --- | --- | --- |
-| 0 | 0 | 07 | Purple | Third base |
-| 0 | 1 | 42 | Red | Shortstop |
-| 0 | 2 | 99 | Green | Pitcher |
+## Broadcast
 
-Save the raw HUD before the next game. Keep the raw game report and the NativeDK trace.
-Check the jersey numbers during each swing. Check the roster number and character ID in each event.
-Check pitching credit after the change of sides. Confirm three distinct field model buffers.
+Point Stream Helper at the recording computer's broadcast.hud.json.
+Use Prepare league on scoreboard 1. Select the Broadcast manifest and all PNG files.
+Check both clubs, both current player cards and the runner icons.
+The native draft uses all 18 identities to match the artwork.
+The Fast Reset path uses the starting HUD digest.
 
-## Replay the captured evidence
+## Record the result
 
-Run the following command from tools/clonemaker.
+Use the [rehearsal observer](rehearsal/README.md) to save final.rio.json.
+Select Import result in League Manager.
+Choose models/league.json, final.rio.json and the decoded Rio game report.
+Check the score and round. Save the result before you change either roster.
 
-    python3 emu/verify_native_dk.py /path/to/Evidence
-
-Use the two saved Mac runs for this check. The verifier expects their specific outcomes.
-Each run has a starting HUD, live HUD, game report and model trace.
-The partial run stopped in the bottom of the first. The final run started with a 2–0 home lead
-in the third and closed normally. The game credited the single to roster 2.
-
-## Limits
-
-Use the experiment offline. The mapping is fixed to the three team 0 slots.
-Do not import the files as a v1 matchup. The draft, NetPlay and league adapters need separate tests.
+The importer checks the game ID, end event, scores and both sets of player identities.
+It checks the source character and jersey number for each roster entry.
+It maps the scores to the scheduled clubs when the game reverses the sides.
+It does not claim a patched ISO or a Fast Reset digest for a native game.
