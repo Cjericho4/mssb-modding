@@ -1,5 +1,13 @@
 # Distribute the league tools
 
+## Native draft
+
+Use the [native guide](native-dk.md) to launch a verified matchup in the Rio fork.
+Send the same player file to both participants. Keep each local models folder private.
+Send the Broadcast folder to the broadcaster. Use the Stream Helper league fork.
+Use the original USA disc. Leave Fast Reset off for a native draft.
+Check the [validation record](native-validation.md) before a release.
+
 ## Available workflow
 
 Keep the organizer's season backup private. Distribute the same tested Clone Maker version to both players.

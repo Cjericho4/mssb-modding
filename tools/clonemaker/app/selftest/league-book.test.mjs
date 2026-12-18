@@ -105,3 +105,32 @@ test("one-way transfers, duplicate signings and incompatible kits",()=>{
   assert.equal(moved.teams[0].rows[1].source,null);
   assert.deepEqual(moved.teams[1].rows[2].textures,a.rows[1].textures);
 });
+
+test("native draft binds both clubs after reversing sides and batting order",()=>{
+  const {book,id,files:[doc,final,report]} = fixture();
+  const manifest = {format:"mssb-native-league-v1",teams:[doc.home,doc.away]};
+  final.hudSha256 = "";
+  report["Loaded from HUD"] = 0;
+  for (const [side,roster] of [["Home",doc.away],["Away",doc.home]]) {
+    roster.players.slice().reverse().forEach((p,i)=>{
+      const key=side+" Roster "+i;
+      const meta={LeagueTeamID:roster.teamId,LeaguePlayerID:p.playerId,LeagueCharID:2,
+        LeaguePlayerName:p.displayName,JerseyNumber:p.number,CharID:"DK",
+        LeagueClub:side==="Home"?"EAS":"WES"};
+      Object.assign(final.hud[key],meta);
+      Object.assign(report["Character Game Stats"][key],meta);
+    });
+  }
+  const save=()=>recordGame(book,id,[manifest,final,report]);
+  const saved=save();
+  assert.equal(saved.games[0].result.away,1);
+  assert.equal(totals(saved).length,18);
+  assert.equal(totals(saved).find(p=>p.id===doc.home.players[8].playerId).hits,1);
+  assert.equal(totals(saved).find(p=>p.id===doc.home.players[0].playerId).hits,0);
+  const row=report["Character Game Stats"]["Away Roster 0"];
+  row.LeaguePlayerID=doc.away.players[8].playerId;
+  assert.throws(save,/native draft identity/);
+  row.LeaguePlayerID=doc.home.players[8].playerId;
+  report["Loaded from HUD"]=1;
+  assert.throws(save,/completed game/);
+});

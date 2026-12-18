@@ -16,8 +16,9 @@ export function createSeason(name) {
 }
 
 function validateResult(r) {
-  check(/^\d{1,10}$/.test(r.gameId) && digest.test(r.hudSha256) &&
-    digest.test(r.isoSha256) && count(r.away) && count(r.home), "Invalid game result.");
+  check(/^\d{1,10}$/.test(r.gameId) && (r.nativeDraft === true
+    ? r.hudSha256 === undefined && r.isoSha256 === undefined
+    : digest.test(r.hudSha256) && digest.test(r.isoSha256)) && count(r.away) && count(r.home), "Invalid game result.");
   check(Array.isArray(r.lines) && r.lines.length === 18 &&
     new Set(r.lines.map(p => p.id)).size === 18 &&
     r.lines.every(p => uuid.test(p.id) && text(p.name) && /^\d{0,3}$/.test(p.number) &&
@@ -91,43 +92,69 @@ const slotNames = ["Mario","Luigi","DK","Diddy","Peach","Daisy","Yoshi","Baby Ma
   "Paratroopa(G)","Shy Guy(B)","Shy Guy(Y)","Shy Guy(G)","Shy Guy(Bk)","Dry Bones(Gy)",
   "Dry Bones(G)","Dry Bones(R)","Dry Bones(B)","Bro(F)","Bro(B)"];
 
+function nativeLineup(team, roster, label, hud, report) {
+  const available = new Map(roster.players.map(p => [p.playerId, p]));
+  return Array.from({length:9}, (_,i) => {
+    const key = label+" Roster "+i;
+    const player = available.get(hud[key]?.LeaguePlayerID);
+    check(player && available.delete(player.playerId) && slotNames[player.sourceCharId] &&
+      [hud[key], report["Character Game Stats"][key]].every(row =>
+        row?.RosterID === i && row.LeagueTeamID === team.league.teamId &&
+        row.LeagueClub === team.league.abbreviation && row.LeaguePlayerID === player.playerId &&
+        row.LeaguePlayerName === player.displayName && row.JerseyNumber === player.number &&
+        row.LeagueCharID === player.sourceCharId && row.CharID === slotNames[player.sourceCharId]),
+      "Check the native draft identity on "+key+".");
+    return player;
+  });
+}
+
 export function recordGame(book, id, files) {
   const game = book.games.find(g => g.id === id);
   check(game && !game.result, "Select an unplayed game.");
-  const manifest = files.find(f => f?.format === "mssb-matchup-v1");
+  const manifest = files.find(f => ["mssb-matchup-v1","mssb-native-league-v1"].includes(f?.format));
   const final = files.find(f => f?.format === "rio-broadcast-v1");
   const report = files.find(f => f?.["Character Game Stats"]);
   check(files.length === 3 && manifest && final && report,
     "Select the matchup manifest, final Rio snapshot and decoded stat report together.");
   const hud = final.hud;
   const gameId = String(report.GameID).replaceAll(",","");
+  const native = manifest.format === "mssb-native-league-v1";
+  const sourceMatches = native
+    ? report["Loaded from HUD"] === 0 && final.hudSha256 === "" && manifest.teams?.length === 2
+    : report["Loaded from HUD"] === 1 && manifest.hudSha256 === final.hudSha256;
   check(final.phase === "frame" && final.gameOver === true && hud &&
-    manifest.hudSha256 === final.hudSha256 && String(hud.GameID).replaceAll(",","") === gameId &&
-    report["Loaded from HUD"] === 1 && report["Quitter Team"] === "None" &&
+    sourceMatches && String(hud.GameID).replaceAll(",","") === gameId &&
+    report["Quitter Team"] === "None" &&
     Array.isArray(report.Events) && report.Events.length && hud["Event Num"] === (report.Events.length-1)+"b",
     "The final snapshot, starting HUD or completed game does not match.");
   const lines = [], slots = new Set();
-  for (const [side, label] of [["away","Away"],["home","Home"]]) {
-    const team = club(book, game[side]), roster = manifest[side];
+  const reversed = native && hud["Away Roster 0"]?.LeagueTeamID === game.home;
+  const away = reversed ? "Home" : "Away", home = reversed ? "Away" : "Home";
+  for (const [side, label] of [["away",away],["home",home]]) {
+    const team = club(book, game[side]);
+    const roster = native ? manifest.teams[side === "home" ? 0 : 1] : manifest[side];
     check(roster.teamId === game[side] && roster.players.length === 9 &&
       hud[label+" Score"] === report[label+" Score"], "Check the clubs, sides and final score.");
-    for (const [i,p] of roster.players.entries()) {
+    const lineup = native ? nativeLineup(team,roster,label,hud,report) : roster.players;
+    for (const [i,p] of lineup.entries()) {
       const key = label+" Roster "+i;
       const stats = report["Character Game Stats"][key];
       check(team.rows.some(r=>r.playerId === p.playerId && r.source === p.sourceCharId &&
         (r.number ?? "") === (p.number ?? "")), "This game needs the original rosters. Check player IDs, characters and numbers.");
-      check(Number.isInteger(p.charId) && slotNames[p.charId] && !slots.has(p.charId) &&
-        [hud[key],stats].every(s => s?.RosterID === i && s.CharID === slotNames[p.charId]),
-        "Rio and Clone Maker disagree on " + key + ".");
-      slots.add(p.charId);
+      if (!native) {
+        check(Number.isInteger(p.charId) && slotNames[p.charId] && !slots.has(p.charId) &&
+          [hud[key],stats].every(s => s?.RosterID === i && s.CharID === slotNames[p.charId]),
+          "Rio and Clone Maker disagree on " + key + ".");
+        slots.add(p.charId);
+      }
       const bat = stats["Offensive Stats"], arm = stats["Defensive Stats"];
       lines.push({id:p.playerId, name:p.displayName, number:p.number ?? "",
         ab:bat["At Bats"], hits:bat.Hits, hr:bat.Homeruns, rbi:bat.RBI,
         walks:bat["Walks (4 Balls)"], outs:arm["Outs Pitched"], strikeouts:arm.Strikeouts});
     }
   }
-  const result = {gameId, hudSha256:manifest.hudSha256, isoSha256:manifest.isoSha256,
-    away:report["Away Score"], home:report["Home Score"], lines};
+  const source = native ? {nativeDraft:true} : {hudSha256:manifest.hudSha256, isoSha256:manifest.isoSha256};
+  const result = {gameId, ...source, away:report[away+" Score"], home:report[home+" Score"], lines};
   return validateBook({...book, games:book.games.map(g => g === game ? {...g,result} : g)});
 }
 

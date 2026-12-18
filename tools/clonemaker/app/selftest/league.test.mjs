@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {enroll,validateLeague,newId} from "../ui/league.mjs";
+import {enroll,validateLeague,newId,nativeArtwork,nativeDraftIssue,playerBuildMode} from "../ui/league.mjs";
 import {moveBatter,swapFieldPosition} from "../ui/rio-roster.mjs";
 
 const profile = {displayName:"North",abbreviation:"NOR",uniformId:"home",primaryColor:"#112233",secondaryColor:"#ffffff"};
@@ -92,4 +92,37 @@ test("mixed league kits preserve existing DKs and leave other players independen
   validateUniforms(painted);
   assert.throws(()=>setJersey(painted,29,true));
   assert.ok(hasJersey(painted,2));
+});
+
+test("organizer can include a native draft only for numbered, compatible picks on both teams",()=>{
+  const names = new Map([[2,"DK"],[38,"Petey"],[1,"Luigi"]]);
+  const sources = [2,38];
+  const club = () => ({rows:Array.from({length:9},(_,i)=>({source:i%2 ? 38 : 2,number:"00"}))});
+  const away = club(), home = club();
+  assert.equal(nativeDraftIssue(away,home,names,sources),"");
+  home.rows[8].source=1;
+  assert.match(nativeDraftIssue(away,home,names,sources),/Home batter 9.*Luigi.*Fast Reset/);
+  home.uniforms = [{kit:"away",source:1,textures:{"t00.png":"png"}}];
+  assert.match(nativeDraftIssue(away,home,names,sources),/Home batter 9/);
+  home.uniforms[0].kit="home";
+  assert.equal(nativeDraftIssue(away,home,names,sources),"");
+  assert.equal(nativeArtwork(home,home.rows[8],"Home"), "Home uniform");
+  home.uniforms[0].kit="shared";
+  assert.equal(nativeArtwork(home,home.rows[8],"Home"), "Team uniform");
+  home.rows[8].textures={"t00.png":"png"};
+  assert.equal(nativeArtwork(home,home.rows[8],"Home"), "Player artwork");
+  home.uniforms=[];
+  assert.equal(nativeDraftIssue(away,home,names,sources),"");
+  delete away.rows[3].number;
+  assert.match(nativeDraftIssue(away,home,names,sources),/number.*Away batter 4/);
+});
+
+test("player file must specify a consistent build and verification mode",()=>{
+  const standard = {format:"mssb-league-game-v1",broadcastSha256:"a".repeat(64)};
+  const native = {...standard,format:"mssb-native-game-v1",nativeSha256:"0".repeat(64)};
+  assert.equal(playerBuildMode(standard),"standard");
+  assert.equal(playerBuildMode(native),"native");
+  for (const doc of [null,{...native,nativeSha256:undefined},{...native,nativeSha256:"Z".repeat(64)},
+    {...native,format:standard.format},{...native,broadcastSha256:""}])
+    assert.throws(()=>playerBuildMode(doc),/Players.league.json/);
 });

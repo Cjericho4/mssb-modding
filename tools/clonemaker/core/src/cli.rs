@@ -34,6 +34,8 @@ const OPTIONS: &[&str] = &[
 ];
 /// One parsed CLI action, sharing CloneArgs with the library patcher.
 pub enum Command {
+    /// Retail image, league matchup and new directory for native Rio draft models.
+    NativeLeague(PathBuf, PathBuf, PathBuf),
     /// Display the reference's help text.
     Help,
     /// Display the `export-gltf` help text.
@@ -159,6 +161,18 @@ fn parse_gltf(argv: &[String]) -> Result<Command> {
 }
 /// Parse CLI arguments using the Python reference's defaults, choices and required flags.
 pub fn parse(argv: &[String]) -> Result<Command> {
+    if argv.first().is_some_and(|a| a == "native-league") {
+        let [_, image, manifest, dir] = argv else {
+            return Err(Error::new(
+                "usage: mssb-clone native-league RETAIL.iso matchup.mssb.json NEW_DIRECTORY".into(),
+            ));
+        };
+        return Ok(Command::NativeLeague(
+            image.into(),
+            manifest.into(),
+            dir.into(),
+        ));
+    }
     if argv.first().is_some_and(|a| a == "export-gltf") {
         return parse_gltf(&argv[1..]);
     }
@@ -438,6 +452,10 @@ pub fn execute(command: Command, log: &mut dyn FnMut(&str)) -> Result<()> {
     match command {
         Command::Help => log(include_str!("help.txt")),
         Command::GltfHelp => log(GLTF_USAGE),
+        Command::NativeLeague(image, manifest, dir) => {
+            crate::native_league::export(&image, &manifest, &dir)?;
+            log("Built both native league rosters.");
+        }
         Command::ExportGltf {
             disc,
             character,

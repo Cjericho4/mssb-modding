@@ -1,5 +1,10 @@
 # Verify numbered jerseys
 
+Use [the mixed player file](mixed/Players.league.json) for the native Rio draft.
+Follow the [native guide](../native-dk.md) to verify the package on each computer.
+Check the [validation record](../native-validation.md) for the expected results.
+
+
 ## Show two teams of nine DKs
 
 Use [the numbered matchup](DK-jerseys.matchup.json) in Game Plan.

@@ -283,7 +283,7 @@ export async function openManager({names,teams,side,validateTeam,invoke,loadTeam
         tag("strong",g.result ? g.result.away+" – "+g.result.home : "at"),crest(h.league)),
         g.result ? tag("b","Final · "+g.result.gameId) : actions));
     }
-    page.append(tag("p","For each result, select matchup.mssb.json, final.rio.json and Rio’s decoded game report together. Record games before changing the rosters."));
+    page.append(tag("p","For a draft, select league.json. For Fast Reset, select matchup.mssb.json. Add final.rio.json and Rio’s decoded game report. Record games before changing the rosters."));
   }
   function records() {
     page.append(tag("h2","Standings"));

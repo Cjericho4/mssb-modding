@@ -80,9 +80,14 @@ fn painted_dks_survive_the_finished_disc_and_rio_lineup() {
     }
     let tmp = tempfile::tempdir().unwrap();
     let base = PathBuf::from(std::env::var_os("MSSB_TOURNAMENT_BASE").unwrap());
-    let result = build(&away, &home, &base, &tmp.path().join("match"), None, |s| {
-        println!("{s}")
-    })
+    let result = build(
+        &away,
+        &home,
+        &base,
+        &tmp.path().join("match"),
+        &package::BuildPlan::Standard,
+        |s| println!("{s}"),
+    )
     .unwrap();
     assert_eq!(result.clone_count, 18);
     let manifest: Value =

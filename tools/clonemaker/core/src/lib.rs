@@ -21,6 +21,7 @@ pub mod jersey;
 pub mod lzss;
 pub mod menu;
 mod menu_identity;
+pub mod native_league;
 mod rel_text;
 mod release_points;
 mod roster_identity;
