@@ -3,18 +3,48 @@
 Use the private league forks of Rio and Stream Helper.
 Use a local USA retail disc. Do not distribute the disc or model files.
 
+## Try the example
+
+Save [Players.league.json](showcase/mixed/Players.league.json) for Summit and Harbor.
+Open **Tournament mode → Matchup files → Play league game**.
+Select the file. Follow the steps under **Both players**.
+The example uses all eight fitted characters. Each club has two DKs.
+Use the sample for a private test. Build your own matchup with the correct lobby names for your league.
+
 ## Build the game in Clone Maker
 
-Select **Include native draft package** to add numbered jerseys for the Rio duplicate draft.
+Select **Include native draft package** to use league artwork in the Rio duplicate draft.
 Use the same Clone Maker build on all computers. Use the same Rio league fork on both players' computers.
 
 | Before you build | Check |
 | --- | --- |
 | Both clubs | Use nine players per club. Give each player a permanent ID and a number. Keep leading zeros. |
-| Characters | Mix Luigi, Donkey Kong, Daisy, Toadette, Blue Toad, King Boo, Petey Piranha and Dixie Kong. Each needs a fitted pattern for both views. |
+| Characters | Use edited Studio textures for any of the 54 characters. Use automatic numbers on the eight fitted characters listed below. |
 | Repeated picks | Put each character's players in draft order. The first DK pick gets the first DK in that club's list. |
-| Appearance | Set each club's two colors. Clone Maker fits both model sizes. It uses white shirts at home and gray shirts away. |
-| Player edits | Native play keeps the retail stats. Only the Fast Reset build uses stat edits and painted textures. |
+| Appearance | Check the artwork for each player in the review. Verify both the field and close views. |
+| Player edits | Native play keeps the original abilities. Stat edits apply only to the Fast Reset build. |
+
+### Choose the artwork
+
+| Choice | Use it for | Result |
+| --- | --- | --- |
+| Fitted jersey | Luigi, Donkey Kong, Daisy, Toadette, Blue Toad, King Boo, Petey Piranha or Dixie Kong | Use the club colors and player number. Use white at home and gray away. |
+| Team uniform | Any character | Use the artwork for that character on the club. |
+| Player artwork | Any character | Replace matching team files for one player. Include the number in the artwork if you want it on the model. |
+
+To use a fitted jersey, leave the player's texture folders empty. Remove team textures for that character.
+To use your own artwork, clear **Fit numbered jerseys** for that character first.
+
+1. Export the character's textures in Studio. Edit a copy. Keep the file names and dimensions.
+2. Select a player. Open **Team uniforms** for a shared design. Use **Both sides**, **Home** or **Away**.
+3. Open **Own textures → My textures…** for an individual design. Select the folder with the edited PNG files.
+4. Save the team. Check the artwork labels in the native review.
+
+Clone Maker combines files by name. The side replaces matching shared files.
+Player files replace matching team files. A painted model must change in both views.
+If the distant view stays unchanged, edit a texture that the two views share.
+The number in League setup always identifies the player on the broadcast.
+Test the placement in a private game. A texture can cover a face or accessory.
 
 ### Organizer
 
@@ -93,7 +123,7 @@ Run the command from `tools/clonemaker/core`. Choose a new output directory.
 cargo run --locked --bin mssb-clone -- native-league retail.iso Broadcast/matchup.mssb.json models
 ```
 
-This command creates only the models directory. Use the window to generate a player file and verify a rebuild.
+This command uses only fitted jerseys. It creates only the models directory. Use the window to generate a player file and verify a rebuild.
 
 ## Verify a build
 
@@ -113,7 +143,12 @@ Run the following checks to test the near and far layouts and a mixed draft with
 ```sh
 (cd core && cargo test --locked native_patterns_fit_pool_budget -- --ignored)
 (cd app && cargo test --locked native_draft_with_multiple_sources -- --ignored)
+(cd core && cargo test --locked painted_native_rosters_cover_every_character -- --ignored)
+(cd app && cargo test --locked painted_native_matchup_keeps_individual_overrides -- --ignored)
 ```
+
+The painted roster test uses one edited texture on each of the 54 retail characters.
+The override test uses two copies of Mario. It checks different pixels in both views.
 
 Build a matchup in the window. Set `MSSB_PLAYER_PACKAGE` to the full path of the new player file.
 Set `MSSB_PLAYER_OUTPUT` to a new directory in an empty scratch folder.
@@ -121,6 +156,16 @@ Run the rebuild test. It also checks that a different fingerprint prevents publi
 
 ```sh
 (cd app && cargo test --locked rebuild_player_package -- --ignored)
+```
+
+To test launch, close Rio. Set `MSSB_TEST_RIO` to the Rio executable.
+On Mac, use the executable inside `ProjectRio.app/Contents/MacOS`.
+Set `MSSB_TEST_NATIVE_DIR` to the local models directory.
+Set `MSSB_TEST_NATIVE_DIGEST` to the fingerprint from Clone Maker.
+The test opens Rio with a temporary profile. It closes the process after profile creation.
+
+```sh
+(cd app && cargo test --locked verified_draft_opens_rio -- --ignored)
 ```
 
 Compare the generated models on both computers. Check one fingerprint in Clone Maker and both Rio logs.

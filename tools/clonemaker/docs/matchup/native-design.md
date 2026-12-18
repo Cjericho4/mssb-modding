@@ -46,6 +46,22 @@ Keep the local retail disc for NetPlay. Do not start a second local game.
 Show the active league fingerprint in Rio.
 Keep manual launches available for test profiles.
 
+## Artwork by player ID
+
+Use the same uniform rules in both builds. Resolve shared files first.
+Apply side files next. Apply the individual files last.
+Use the permanent player ID to find the local folder during export.
+Keep the paths out of the player file. Include only the edited PNG data.
+Load the original in-game body with its retail texture overlays.
+Map each edited texture to the near and far models with the Studio texture mapper.
+Check that both outputs differ from their source. Reject an unchanged view.
+Use the fitted pattern when the player has no painted files.
+Reject a player without artwork or a supported pattern.
+
+For the standard image, compress the HUD portrait archive after the lineup changes.
+If it grows past its original space, move it with the other menu assets.
+Update both DOL descriptors and the matching REL entries. Verify the portrait table after the move.
+
 ## Model allocation
 
 The original implementation required matching file lengths and identical section offsets.
@@ -83,12 +99,13 @@ Keep other game modes and unmodified sessions outside this allocation path.
 - Rehearse the broadcast. Check the cards and runner icons through Final. Delete temporary captures.
 
 Model allocation and jersey artwork have separate acceptance criteria.
-A character needs a fitted pattern for both views before Clone Maker can offer a numbered jersey.
+Require a fitted pattern for both views before you offer automatic numbering.
+Use the 54-character painted roster test to check the independent Studio path.
 Keep each new pattern in the test matrix. Check the visible result in the game.
 
 ## Mixed roster reference
 
-Use the [operator guide](native-dk.md) to build and verify the game.
+Use the [operator guide](native-dk.md) to rebuild the [sample player file](showcase/mixed/Players.league.json).
 Use these nine slots on each club. Repeat Donkey Kong in the last slot.
 Give each player a different ID. Use numbers 00 through 08 on each club.
 Read the sizes in bytes before the game rounds each stride.

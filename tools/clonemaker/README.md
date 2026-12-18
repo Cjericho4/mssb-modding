@@ -198,7 +198,7 @@ Use [Leagues](docs/matchup/seasons.md) to save clubs, trade players, schedule ga
 7. Use [the league weekend guide](docs/matchup/league-weekend.md) to verify each player build and run the series.
 
 For the Rio duplicate draft, select **Include native draft package** during the review.
-Use the [native draft guide](docs/matchup/native-dk.md) for all eight fitted characters.
+Use the [native draft guide](docs/matchup/native-dk.md) for painted textures on all 54 characters or automatic jerseys on eight characters.
 Select **Launch in Rio** after verification. Check the fingerprint on both computers.
 Clone Maker builds and checks the local models on each computer.
 

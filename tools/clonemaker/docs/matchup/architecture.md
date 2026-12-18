@@ -13,21 +13,22 @@ Use the [operator guide](native-dk.md) for the features in the current build.
 
 | Component | Input | Output |
 | --- | --- | --- |
-| Clone Maker | Two league sheets and a local clean USA disc | A verified game image, starting HUD, matchup manifest and Broadcast folder |
-| Project Rio | The matching game image and a copy of the starting HUD | Live events and current roster slots |
+| Clone Maker | Two league sheets and a local clean USA disc | Player file, Broadcast folder, Fast Reset image, starting HUD and optional native models |
+| Project Rio | Original disc and verified models for a native draft, or the Fast Reset image and starting HUD | Live events, roster identity and final game reports |
 | Stream Helper | The Broadcast folder and Rio's live HUD | Team graphics, a scoreboard and player cards |
 | OBS | Stream Helper browser sources and game capture | A recording for visual review |
 
 Keep the [manifest specification](README.md) and [schema](matchup.schema.json) as the interface between the tools.
-The league importer runs in the [Stream Helper fork](https://github.com/Cjericho4/ProjectRioStreamHelper/tree/codex/league-import).
+The league importer runs in the [Stream Helper fork](https://github.com/Cjericho4/ProjectRioStreamHelper/tree/codex/native-dk).
 Keep integration changes in the forks during validation.
 
 ## Native draft package
 
 Use the [native draft workflow](native-dk.md) with the private Rio fork.
 Use the original disc for play. Keep each model inside its assigned game slot.
-The core lists compatible characters in `native_league::SOURCES`.
-The window reads that list before it offers a build. The exporter checks each fitted model before publication.
+The core lists automatic jersey patterns in `native_league::SOURCES`.
+Use edited Studio artwork for any character. The exporter checks both views before publication.
+Use [the validation record](native-validation.md) to check the coverage and the remaining release tests.
 
 | File | Consumer | Check |
 | --- | --- | --- |
