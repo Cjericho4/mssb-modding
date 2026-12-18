@@ -1120,10 +1120,24 @@ async function buildMatchup(away, home, playerFile, expected) {
   status.replaceChildren(el("strong", playerFile ? "Verified against the organizer’s game" : "Matchup built"),el("p",location));
   if (away.league) {
     if (result.nativeSha256) {
+      const message = el("p", "Choose your Rio league fork on the first launch. Use the original disc for NetPlay.");
+      const launch = async choose => {
+        if (open.disabled) return;
+        open.disabled = change.disabled = true;
+        try {
+          const started = await invoke("launch_native_league",{digest:result.nativeSha256,choose});
+          message.textContent = started
+            ? "Check the fingerprint in Rio’s title bar. Use the original disc with All Duplicate Characters. Leave Fast Reset off."
+            : "Launch canceled. Your verified draft is ready.";
+        } catch (error) { message.textContent = errorText(error); }
+        finally { open.disabled = change.disabled = false; }
+      };
+      const open = button("Launch in Rio", () => launch(false), "native-launch");
+      const change = button("Choose another Rio…", () => launch(true));
+      const details = el("details");
+      details.append(el("summary","Package files and fingerprint"),el("p",result.modelsPath),el("code",result.nativeSha256));
       status.replaceChildren(el("strong", playerFile ? "Native draft verified" : "Native draft ready"),
-        el("p", "Set RIO_NATIVE_LEAGUE to this folder"), el("code", result.modelsPath),
-        el("p", "Start the Rio league fork with the original ISO. Check NativeLeague ready on both computers."),
-        el("code", result.nativeSha256));
+        open, change, message, details);
       if (!playerFile) status.append(el("p", "Send Players.league.json to both players. Send Broadcast to Stream Helper. Keep models and both ISOs private."));
       status.scrollTop = 0;
       return;

@@ -7,8 +7,17 @@ use std::{
     path::Path,
 };
 
-/// Patterns that preserve both retail model allocations for Rio's in-place replacement.
-pub const SOURCES: &[usize] = &[2, 38];
+/// Every fitted pattern uses the game pool sized by the Rio league fork.
+pub const SOURCES: &[usize] = &crate::jersey::SOURCES;
+/// Maximum extra bytes for aligned texture panels and coordinate tables.
+pub const MAX_MODEL_GROWTH: usize = 16 * 1024;
+
+/// Check the growth limit and alignment used by the Rio actor pool.
+pub fn valid_size(original: usize, fitted: usize) -> bool {
+    fitted >= original
+        && fitted - original <= MAX_MODEL_GROWTH
+        && (fitted - original).is_multiple_of(32)
+}
 
 #[derive(Deserialize)]
 struct Matchup {
@@ -135,14 +144,12 @@ pub fn export(image: &Path, manifest: &Path, output: &Path) -> crate::Result<()>
             }
             for (view, source) in &sources[&c] {
                 let mut model = source.clone();
-                let len = model.data.len();
-                let header = source
-                    .data
-                    .get(..20)
-                    .ok_or_else(|| Error::new("Missing model header".into()))?;
                 jersey.apply(c, &mut model)?;
-                if model.data.len() != len || !model.data.starts_with(header) {
-                    return Err(Error::new("Jersey changed the model layout".into()));
+                model.check()?;
+                if !valid_size(source.data.len(), model.data.len()) {
+                    return Err(Error::new(format!(
+                        "Invalid {view} model growth for character {c}"
+                    )));
                 }
                 fs::write(dir.join(format!("{t}-{i}.{view}")), model.data)?;
             }
@@ -161,7 +168,7 @@ mod tests {
     use super::*;
     #[test]
     #[ignore = "requires the original USA ISO at MSSB_TOURNAMENT_BASE"]
-    fn native_patterns_preserve_retail_allocations() {
+    fn native_patterns_fit_pool_budget() {
         let image = std::path::PathBuf::from(std::env::var_os("MSSB_TOURNAMENT_BASE").unwrap());
         let disc = Disc::iso(&image).unwrap();
         let dol = Dol::new(disc.system("main.dol").unwrap()).unwrap();
@@ -171,22 +178,36 @@ mod tests {
             secondary: [190, 210, 25],
             number: "07".into(),
         };
-        let mut compatible = Vec::new();
+        let mut expanded = Vec::new();
         for c in crate::jersey::SOURCES {
-            let mut fits = true;
+            let mut grew = false;
             for data in [
                 disc.effective_body(&dol, c).unwrap(),
                 disc.load_subfile(&dol, c * 19 + 1).unwrap(),
             ] {
                 let mut model = Gpc::new(data.clone()).unwrap();
                 jersey.apply(c, &mut model).unwrap();
-                fits &= model.data.len() == data.len() && model.data[..20] == data[..20];
+                let n = model.data.len();
+                assert!(valid_size(data.len(), n));
+                let rebuilt = Gpc::new(model.data).unwrap();
+                rebuilt.check().unwrap();
+                grew |= n > data.len();
             }
-            if fits {
-                compatible.push(c);
+            if grew {
+                expanded.push(c);
             }
         }
-        assert_eq!(compatible, SOURCES);
+        assert_eq!(expanded, [1, 5, 15, 29, 37, 39]);
+    }
+
+    #[test]
+    fn model_growth_is_aligned_and_bounded() {
+        assert!(valid_size(127612, 129884));
+        assert!(valid_size(153396, 156564));
+        assert!(valid_size(68448, 68448));
+        assert!(!valid_size(68448, 68447));
+        assert!(!valid_size(68448, 68449));
+        assert!(!valid_size(68448, 68448 + MAX_MODEL_GROWTH + 32));
     }
 
     #[test]
@@ -244,7 +265,7 @@ mod roster_tests {
         m.home.players[5].source_char_id = 0;
         assert!(validate(&m).is_err());
         m.home.players[5].source_char_id = 1;
-        assert!(validate(&m).is_err());
+        validate(&m).unwrap();
         m.home.players[5].source_char_id = 38;
         validate(&m).unwrap();
         m.away.players.pop();

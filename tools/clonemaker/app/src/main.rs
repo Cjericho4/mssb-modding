@@ -2,6 +2,7 @@
 //! core (`tools/clonemaker/core`, `api::Core`) as described in `tools/clonemaker/API.md`.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod native_launch;
 mod planner_textures;
 mod portrait_assets;
 mod portraits;
@@ -200,6 +201,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Core::default())
+        .manage(native_launch::Launcher::default())
         .manage(options)
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
@@ -228,6 +230,7 @@ fn main() {
             open_game,
             sources,
             native_draft_sources,
+            native_launch::launch_native_league,
             source_info,
             stat_schema,
             character_stats,

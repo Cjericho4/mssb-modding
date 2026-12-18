@@ -175,6 +175,9 @@ async fn build_game(
         let result = tournament::build(&away, &home, &base, &output, &plan, |step| {
             let _ = app.emit("tournament-progress", step);
         })?;
+        if let Some(digest) = &result.native_sha256 {
+            crate::native_launch::remember(&app, output.join("models"), digest.clone());
+        }
         Ok(Some(BuildLocation {
             models_path: result.native_sha256.as_ref().map(|_| output.join("models")),
             native_sha256: result.native_sha256,

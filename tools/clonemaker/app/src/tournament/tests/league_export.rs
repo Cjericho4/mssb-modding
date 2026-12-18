@@ -337,10 +337,10 @@ fn native_draft_preflight_runs_before_disc_access() {
         .unwrap_err()
         .contains("Home batter 5"));
     home.rows[4].number = Some("007".into());
-    home.rows[4].source = 1;
+    home.rows[4].source = 0;
     BuildPlan::Standard.validate_teams(&away, &home).unwrap();
     let error = BuildPlan::Native.validate_teams(&away, &home).unwrap_err();
-    assert!(error.contains("Luigi") && error.contains("Home batter 5"));
+    assert!(error.contains("Mario") && error.contains("Home batter 5"));
 }
 
 #[test]

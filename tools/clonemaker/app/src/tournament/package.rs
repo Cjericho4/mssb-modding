@@ -120,7 +120,11 @@ fn fingerprint(models: &Path, home: &Team, away: &Team) -> Result<String, String
                     }
                     std::collections::btree_map::Entry::Occupied(entry) => *entry.get(),
                 };
-                if add(&format!("{t}-{i}.{view}"), size)? != size {
+                let fitted = add(
+                    &format!("{t}-{i}.{view}"),
+                    size + mssb_clone_core::native_league::MAX_MODEL_GROWTH,
+                )?;
+                if !mssb_clone_core::native_league::valid_size(size, fitted) {
                     return Err("Native model size differs from its source.".into());
                 }
             }

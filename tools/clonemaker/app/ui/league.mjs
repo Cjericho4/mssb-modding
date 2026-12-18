@@ -112,7 +112,7 @@ export function nativeDraftIssue(away, home, names, sources) {
     for (const [i, row] of team.rows.entries()) {
       const spot = side + " batter " + (i + 1);
       if (!sources.includes(row.source))
-        return spot + " uses " + names.get(row.source) + ". Native drafts support " + sources.map(id => names.get(id)).join(" and ") + ". You can still build for Fast Reset.";
+        return spot + " uses " + names.get(row.source) + ". Native drafts support " + sources.map(id => names.get(id)).join(", ") + ". You can still build for Fast Reset.";
       if (!row.number) return "Add a jersey number for " + spot + " in League setup.";
     }
   }

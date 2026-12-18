@@ -435,3 +435,9 @@ body.planning .top .pages span { display: inline; }
 #tournament-plan [role=status] code { user-select: all; overflow-wrap: anywhere; }
 .league-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .league-actions button:last-child { background: var(--rail); color: var(--rail-text); }
+
+#tournament-plan .native-launch {
+  margin: 0 8px;
+  background: var(--rail);
+  color: var(--rail-text);
+}

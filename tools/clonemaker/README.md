@@ -198,7 +198,8 @@ Use [Leagues](docs/matchup/seasons.md) to save clubs, trade players, schedule ga
 7. Use [the league weekend guide](docs/matchup/league-weekend.md) to verify each player build and run the series.
 
 For the Rio duplicate draft, select **Include native draft package** during the review.
-Use the [native draft guide](docs/matchup/native-dk.md) for DK and Petey Piranha.
+Use the [native draft guide](docs/matchup/native-dk.md) for all eight fitted characters.
+Select **Launch in Rio** after verification. Check the fingerprint on both computers.
 Clone Maker builds and checks the local models on each computer.
 
 Colors and numbers also appear on the field when you enable fitted jerseys.

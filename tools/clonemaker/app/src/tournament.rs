@@ -995,17 +995,29 @@ mod tests {
     #[ignore = "requires the clean USA ISO at MSSB_TOURNAMENT_BASE"]
     fn native_draft_with_multiple_sources() {
         let dir = tempfile::tempdir().unwrap();
-        let mut away = league_export::enrolled("Away", 0);
-        let mut home = league_export::enrolled("Home", 9);
-        away.rows[5].source = 38;
-        home.rows[3].source = 38;
-        home.rows.swap(1, 3);
-        check_fixture(
-            away,
-            home,
-            &dir.path().join("match"),
-            &package::BuildPlan::Native,
-        );
+        let mut away = league_export::mixed_team("Away", 0);
+        let mut home = league_export::mixed_team("Home", 9);
+        for team in [&mut away, &mut home] {
+            for (i, source) in [2, 1, 5, 15, 29, 37, 38, 39, 2].into_iter().enumerate() {
+                team.rows[i].source = source;
+                team.rows[i].captain = i == 0;
+            }
+        }
+        let output = dir.path().join("match");
+        check_fixture(away, home, &output, &package::BuildPlan::Native);
+        let disc = Disc::iso(output.join("matchup.iso")).unwrap();
+        let dol = Dol::new(disc.system("main.dol").unwrap()).unwrap();
+        let desc = mssb_clone_core::menu::portrait_desc(&dol).unwrap();
+        assert!(desc.0[3] > 136224);
+        assert_eq!(api::roster_portraits(&disc, &dol).unwrap().len(), 54);
+        for (i, count) in [0, 5, 1].into_iter().enumerate() {
+            let rel = disc.load_rel(&dol, i).unwrap();
+            let needle = desc.bytes();
+            assert_eq!(
+                rel.windows(16).filter(|bytes| *bytes == needle).count(),
+                count
+            );
+        }
     }
 
     fn check_fixture(away: Team, home: Team, output: &Path, plan: &package::BuildPlan) {
@@ -1029,7 +1041,10 @@ mod tests {
                         let model = fs::read(models.join(format!("{t}-{i}.{view}"))).unwrap();
                         let source =
                             fs::read(models.join(format!("source-{}.{view}", row.source))).unwrap();
-                        assert_eq!(model.len(), source.len());
+                        assert!(mssb_clone_core::native_league::valid_size(
+                            source.len(),
+                            model.len()
+                        ));
                         assert!(model != source);
                     }
                 }

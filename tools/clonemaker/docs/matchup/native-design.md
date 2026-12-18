@@ -85,3 +85,28 @@ Keep other game modes and unmodified sessions outside this allocation path.
 Model allocation and jersey artwork have separate acceptance criteria.
 A character needs a fitted pattern for both views before Clone Maker can offer a numbered jersey.
 Keep each new pattern in the test matrix. Check the visible result in the game.
+
+## Mixed roster reference
+
+Use the [operator guide](native-dk.md) to build and verify the game.
+Use these nine slots on each club. Repeat Donkey Kong in the last slot.
+Give each player a different ID. Use numbers 00 through 08 on each club.
+Read the sizes in bytes before the game rounds each stride.
+
+| Character | ID | Far retail | Far fitted | Near retail | Near fitted |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Donkey Kong | 2 | 60896 | 60896 | 119736 | 119736 |
+| Luigi | 1 | 66368 | 68960 | 153396 | 156564 |
+| Daisy | 5 | 74688 | 77152 | 139544 | 143896 |
+| Toadette | 15 | 71872 | 73248 | 106224 | 108144 |
+| Blue Toad | 29 | 58240 | 59232 | 103856 | 105648 |
+| King Boo | 37 | 73024 | 75072 | 94976 | 97024 |
+| Petey Piranha | 38 | 68448 | 68448 | 104128 | 104128 |
+| Dixie Kong | 39 | 76544 | 77984 | 127612 | 129884 |
+
+Allow up to 16384 extra bytes in steps of 32. Check the section offsets in Rio.
+For this lineup, expect a far stride of 77984 and a near stride of 156576.
+Check the 36 combinations of club, player and view in the Rio log.
+Check the original character IDs in the numeric HUD. Match all 18 player IDs to the broadcast.
+Use the same Rio revision and `native-league-2` fingerprint on each peer.
+Keep the [Rio hook and test instructions](https://github.com/Cjericho4/ProjectRio/blob/codex/native-dk/docs/NativeDK.md) with the fork.
