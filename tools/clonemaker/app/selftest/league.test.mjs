@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {enroll,validateLeague,newId,nativeDraftIssue,playerBuildMode} from "../ui/league.mjs";
+import {enroll,validateLeague,newId,nativeArtwork,nativeDraftIssue,playerBuildMode} from "../ui/league.mjs";
 import {moveBatter,swapFieldPosition} from "../ui/rio-roster.mjs";
 
 const profile = {displayName:"North",abbreviation:"NOR",uniformId:"home",primaryColor:"#112233",secondaryColor:"#ffffff"};
@@ -102,6 +102,17 @@ test("organizer can include a native draft only for numbered, compatible picks o
   assert.equal(nativeDraftIssue(away,home,names,sources),"");
   home.rows[8].source=1;
   assert.match(nativeDraftIssue(away,home,names,sources),/Home batter 9.*Luigi.*Fast Reset/);
+  home.uniforms = [{kit:"away",source:1,textures:{"t00.png":"png"}}];
+  assert.match(nativeDraftIssue(away,home,names,sources),/Home batter 9/);
+  home.uniforms[0].kit="home";
+  assert.equal(nativeDraftIssue(away,home,names,sources),"");
+  assert.equal(nativeArtwork(home,home.rows[8],"Home"), "Home uniform");
+  home.uniforms[0].kit="shared";
+  assert.equal(nativeArtwork(home,home.rows[8],"Home"), "Team uniform");
+  home.rows[8].textures={"t00.png":"png"};
+  assert.equal(nativeArtwork(home,home.rows[8],"Home"), "Player artwork");
+  home.uniforms=[];
+  assert.equal(nativeDraftIssue(away,home,names,sources),"");
   delete away.rows[3].number;
   assert.match(nativeDraftIssue(away,home,names,sources),/number.*Away batter 4/);
 });

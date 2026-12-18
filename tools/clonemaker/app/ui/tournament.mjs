@@ -1,5 +1,5 @@
 import {openManager} from "./league-manager.mjs";
-import {leagueGameFormat, nativeGameFormat, nativeDraftIssue, playerBuildMode, leagueFormat, enroll, newId, validateLeague, kits, validateUniforms, updateUniform, jerseySources, hasJersey, setJersey} from "./league.mjs";
+import {leagueGameFormat, nativeGameFormat, nativeArtwork, nativeDraftIssue, playerBuildMode, leagueFormat, enroll, newId, validateLeague, kits, validateUniforms, updateUniform, jerseySources, hasJersey, setJersey} from "./league.mjs";
 import {sides, positions, captainSlots, moveBatter, swapFieldPosition} from "./rio-roster.mjs";
 import {loadDraft, saveDraft} from "./game-plan-draft.mjs";
 import {playerPool, resetPoolSearch} from "./game-plan-pool.mjs";
@@ -1036,6 +1036,7 @@ async function previewLeague(away, home, expected) {
   const heading = el("h2", expected ? "Check your league game" : "Review the matchup");
   panel.setAttribute("aria-label", heading.textContent);
   const clubs = el("div", "", "league-lineups");
+  const draftLabels = [];
   for (const [side, team] of [["Away", away], ["Home", home]]) {
     const club = el("section");
     club.style.setProperty("--club", team.league.primaryColor);
@@ -1046,12 +1047,18 @@ async function previewLeague(away, home, expected) {
       const name = title(row);
       const character = names.get(row.source);
       item.append(el("b", row.number ? "#" + row.number : "—"), el("span", name));
-      if (character !== name) item.append(el("small", character));
+      const label = el("small", character);
+      const artwork = nativeArtwork(team, row, side) || "Fitted jersey";
+      draftLabels.push(enabled => {
+        label.hidden = !enabled && character === name;
+        label.textContent = enabled ? (character === name ? artwork : character + " · " + artwork) : character;
+      });
+      item.append(label);
       list.append(item);
     }
     club.append(el("small", side + " · " + team.player), el("h3", team.league.displayName), list);
     if (team.rows.some(r => Object.keys(r.stats || {}).length)) {
-      club.append(el("strong", "Custom stats enabled"));
+      club.append(el("strong", "Custom stats · Fast Reset only"));
     }
     clubs.append(club);
   }
@@ -1061,6 +1068,7 @@ async function previewLeague(away, home, expected) {
   const actions = el("div", "", "league-actions");
   const submit = button("", () => panel.close(native ? "native" : "standard"));
   const update = () => {
+    for (const show of draftLabels) show(native);
     submit.textContent = expected ? "Build and verify…" : native ? "Build with native package…" : "Build and export…";
   };
   update();
@@ -1073,7 +1081,7 @@ async function previewLeague(away, home, expected) {
           native = enabled;
           update();
         }));
-    const note = el("p", issue || "For the Rio league fork. Repeat picks use the order below. Native play uses club colors, jersey numbers and original stats. Only Fast Reset uses painted textures and stat edits.");
+    const note = el("p", issue || "For the Rio league fork. Repeat picks use the order below. Native play uses your painted textures when available. Other players get fitted jerseys with their number. Only Fast Reset uses stat edits.");
     note.id = "native-draft-note";
     option.querySelector("input")?.setAttribute("aria-describedby", note.id);
     option.append(note);

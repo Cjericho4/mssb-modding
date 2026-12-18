@@ -43,14 +43,22 @@ impl BuildPlan {
             return Err("Choose two different human Rio lobby names.".into());
         }
         if self.native() {
-            for (side, team) in [("Away", away), ("Home", home)] {
+            for (side, team, kit) in [
+                ("Away", away, uniform::Kit::Away),
+                ("Home", home, uniform::Kit::Home),
+            ] {
                 if team.league.is_none() {
                     return Err("Set up league IDs for both teams before a native draft.".into());
                 }
                 for (i, row) in team.rows.iter().enumerate() {
                     let spot = i + 1;
-                    if !mssb_clone_core::native_league::SOURCES.contains(&row.source) {
-                        return Err(format!("{side} batter {spot} has no native draft pattern for {}. Choose a supported character or turn off the native package.", api::pretty_name(row.source)));
+                    let painted = !row.textures.is_empty()
+                        || team.uniforms.iter().any(|u| {
+                            u.source == row.source
+                                && (u.kit == uniform::Kit::Shared || u.kit == kit)
+                        });
+                    if !painted && !mssb_clone_core::native_league::SOURCES.contains(&row.source) {
+                        return Err(format!("{side} batter {spot} has no native draft pattern for {}. Add a painted uniform for this side or select a fitted character.", api::pretty_name(row.source)));
                     }
                     if row.number.is_none() {
                         return Err(format!(
@@ -94,7 +102,7 @@ impl PlayerPackage {
 }
 
 // Rio's NativePackage.h hashes length-prefixed files in loader order, once per source view.
-fn fingerprint(models: &Path, home: &Team, away: &Team) -> Result<String, String> {
+pub(super) fn fingerprint(models: &Path, home: &Team, away: &Team) -> Result<String, String> {
     let mut digest = Sha256::new();
     let mut add = |name: &str, limit: usize| -> Result<usize, String> {
         let bytes = fs::read(models.join(name)).map_err(message)?;

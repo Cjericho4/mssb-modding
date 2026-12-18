@@ -343,6 +343,56 @@ fn native_draft_preflight_runs_before_disc_access() {
     assert!(error.contains("Mario") && error.contains("Home batter 5"));
 }
 
+fn mario_paint(rgb: [u8; 3]) -> BTreeMap<String, String> {
+    let [r, g, b] = rgb;
+    let png = custom_textures::rgba_png(16, 16, &[r, g, b, 255].repeat(16 * 16)).unwrap();
+    BTreeMap::from([("t00_16x16.png".into(), STANDARD.encode(png))])
+}
+
+#[test]
+fn native_paint_requires_the_correct_side_or_player() {
+    let away = enrolled("Visitors", 0);
+    let mut home = enrolled("Hosts", 9);
+    home.rows[4].source = 0;
+    home.uniforms.push(uniform::Uniform {
+        kit: uniform::Kit::Away,
+        source: 0,
+        textures: mario_paint([25, 55, 100]),
+    });
+    assert!(BuildPlan::Native.validate_teams(&away, &home).is_err());
+    home.uniforms[0].kit = uniform::Kit::Home;
+    BuildPlan::Native.validate_teams(&away, &home).unwrap();
+    home.uniforms.clear();
+    home.rows[4].textures = mario_paint([140, 60, 80]);
+    BuildPlan::Native.validate_teams(&away, &home).unwrap();
+}
+
+#[test]
+#[ignore = "requires the original USA ISO at MSSB_TOURNAMENT_BASE"]
+fn painted_native_matchup_keeps_individual_overrides() {
+    let away = enrolled("Visitors", 0);
+    let mut home = enrolled("Hosts", 9);
+    home.rows[4].source = 0;
+    home.rows[5].source = 0;
+    home.uniforms.push(uniform::Uniform {
+        kit: uniform::Kit::Shared,
+        source: 0,
+        textures: mario_paint([25, 55, 100]),
+    });
+    home.rows[5].textures = mario_paint([190, 56, 80]);
+    let temp = tempfile::tempdir().unwrap();
+    let base = PathBuf::from(std::env::var_os("MSSB_TOURNAMENT_BASE").unwrap());
+    let output = temp.path().join("matchup");
+    build(&away, &home, &base, &output, &BuildPlan::Native, |_| {}).unwrap();
+    for view in ["near", "far"] {
+        let model = |key: &str| fs::read(output.join(format!("models/{key}.{view}"))).unwrap();
+        let stock = model("source-0");
+        let team = model("0-4");
+        let player = model("0-5");
+        assert!(team != stock && player != stock && team != player);
+    }
+}
+
 #[test]
 fn native_player_file_checks_every_view_and_requires_the_native_digest() {
     let away = enrolled("Visitors", 0);
@@ -392,4 +442,45 @@ fn native_player_file_checks_every_view_and_requires_the_native_digest() {
     assert!(finish(stage, &a, &h, &plan)
         .unwrap_err()
         .contains("native package differs"));
+}
+
+#[test]
+#[ignore = "requires the local painted model matrix and the Rio NativeDraftTest binary"]
+fn rio_checks_the_painted_rosters() {
+    let root = PathBuf::from(std::env::var_os("MSSB_TEST_NATIVE_MATRIX").unwrap());
+    let loader = PathBuf::from(std::env::var_os("MSSB_TEST_RIO_LOADER").unwrap());
+    let mut seen = BTreeSet::new();
+    for group in 0..3 {
+        let models = root.join(format!("group-{group}"));
+        let roster: Value =
+            serde_json::from_reader(File::open(models.join("league.json")).unwrap()).unwrap();
+        let mut home = enrolled("Home", 0);
+        let mut away = enrolled("Away", 9);
+        for (t, team) in [&mut home, &mut away].into_iter().enumerate() {
+            for (i, row) in team.rows.iter_mut().enumerate() {
+                row.source = roster["teams"][t]["players"][i]["sourceCharId"]
+                    .as_u64()
+                    .unwrap() as usize;
+                assert!(seen.insert(row.source));
+            }
+        }
+        let digest = package::fingerprint(&models, &home, &away).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let report = dir.path().join("rio.json");
+        let status = std::process::Command::new(&loader)
+            .arg("--gtest_filter=NativeDraft.LocalCloneMakerPackage")
+            .arg(format!("--gtest_output=json:{}", report.display()))
+            .env("MSSB_TEST_NATIVE_DIR", &models)
+            .env("MSSB_TEST_NATIVE_DIGEST", digest)
+            .status()
+            .unwrap();
+        assert!(status.success(), "Rio rejected group {group}");
+        let result: Value = serde_json::from_reader(File::open(report).unwrap()).unwrap();
+        assert_eq!(result["tests"], 1);
+        assert_eq!(
+            result["testsuites"][0]["testsuite"][0]["result"],
+            "COMPLETED"
+        );
+    }
+    assert!(seen.into_iter().eq(0..54));
 }

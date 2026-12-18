@@ -556,6 +556,7 @@ pub(crate) fn build(
         .tempdir_in(stage.path())
         .map_err(message)?;
     let mut clones = Vec::new();
+    let mut artwork = std::collections::HashMap::new();
     for (i, (&slot, row)) in slots.iter().zip(rows.iter()).enumerate() {
         if slot == row.source {
             continue;
@@ -567,6 +568,10 @@ pub(crate) fn build(
             for (name, encoded) in &row.textures {
                 let (bytes, _) = texture_data(name, encoded)?;
                 fs::write(dir.join(name), bytes).map_err(message)?;
+            }
+            if plan.native() {
+                let player = row.player_id.as_ref().ok_or("Missing league player ID.")?;
+                artwork.insert(player.clone(), dir.clone());
             }
             textures = Some(dir);
         }
@@ -619,7 +624,6 @@ pub(crate) fn build(
         .map_err(message)?;
         fs::remove_file(iso.with_extension("log")).map_err(message)?;
     }
-    assets.close().map_err(message)?;
     progress("Checking the finished ISO and writing both lineups");
     let mut image = File::open(&iso).map_err(message)?;
     let hands = stats::roster_hands(&mut image, &iso).map_err(message)?;
@@ -637,13 +641,15 @@ pub(crate) fn build(
     league::export(stage.path(), away, home, &starting, &hud_sha256)?;
     if plan.native() {
         progress("Fitting native jerseys for both teams and checking Rio models");
-        mssb_clone_core::native_league::export(
+        mssb_clone_core::native_league::export_with_artwork(
             base,
             &stage.path().join("Broadcast/matchup.mssb.json"),
             &stage.path().join("models"),
+            &artwork,
         )
         .map_err(message)?;
     }
+    assets.close().map_err(message)?;
     let (broadcast_sha256, native_sha256) = package::finish(stage.path(), away, home, plan)?;
     let current = fs::metadata(base).map_err(message)?;
     if initial.len() != current.len() || initial.modified().ok() != current.modified().ok() {

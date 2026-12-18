@@ -107,12 +107,19 @@ export function playerBuildMode(doc) {
   throw Error("Select Players.league.json from the organizer.");
 }
 
+export function nativeArtwork(team, row, side) {
+  if (Object.keys(row.textures || {}).length) return "Player artwork";
+  const has = kit => team.uniforms?.some(u => u.source === row.source && u.kit === kit);
+  if (has(side.toLowerCase())) return side + " uniform";
+  return has("shared") ? "Team uniform" : "";
+}
+
 export function nativeDraftIssue(away, home, names, sources) {
   for (const [side, team] of [["Away", away], ["Home", home]]) {
     for (const [i, row] of team.rows.entries()) {
       const spot = side + " batter " + (i + 1);
-      if (!sources.includes(row.source))
-        return spot + " uses " + names.get(row.source) + ". Native drafts support " + sources.map(id => names.get(id)).join(", ") + ". You can still build for Fast Reset.";
+      if (!nativeArtwork(team, row, side) && !sources.includes(row.source))
+        return spot + " uses " + names.get(row.source) + ". Add painted textures for this side or use a fitted character. Fitted jerseys support " + sources.map(id => names.get(id)).join(", ") + ". You can still build for Fast Reset.";
       if (!row.number) return "Add a jersey number for " + spot + " in League setup.";
     }
   }

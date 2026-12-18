@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 /// Every fitted pattern uses the game pool sized by the Rio league fork.
@@ -63,7 +63,7 @@ fn color(s: &str) -> Result<[u8; 3], String> {
         .to_be_bytes();
     Ok([r, g, b])
 }
-fn validate(m: &Matchup) -> Result<(), String> {
+fn validate(m: &Matchup, artwork: &HashMap<String, PathBuf>) -> Result<(), String> {
     if m.format != "mssb-matchup-v1" || m.home.team_id == m.away.team_id {
         return Err("Use a league matchup with two different clubs".into());
     }
@@ -93,7 +93,9 @@ fn validate(m: &Matchup) -> Result<(), String> {
             {
                 return Err(format!("Invalid or repeated player {}", p.display_name));
             }
-            if !SOURCES.contains(&p.source_char_id) {
+            if p.source_char_id >= crate::constants::CHAR_NAMES.len()
+                || (!SOURCES.contains(&p.source_char_id) && !artwork.contains_key(&p.player_id))
+            {
                 return Err(format!(
                     "No native draft pattern for {} (character {}). Use Fast Reset or choose a compatible character.",
                     p.display_name, p.source_char_id
@@ -106,9 +108,19 @@ fn validate(m: &Matchup) -> Result<(), String> {
 
 /// Fit both roster views for a private Rio draft. Leave the retail disc unchanged.
 pub fn export(image: &Path, manifest: &Path, output: &Path) -> crate::Result<()> {
+    export_with_artwork(image, manifest, output, &HashMap::new())
+}
+
+/// Resolve checked Studio folders by permanent player ID. Use the fitted pattern for unpainted players.
+pub fn export_with_artwork(
+    image: &Path,
+    manifest: &Path,
+    output: &Path,
+    artwork: &HashMap<String, PathBuf>,
+) -> crate::Result<()> {
     let m: Matchup = serde_json::from_slice(&fs::read(manifest)?)
         .map_err(|e| Error::new(format!("Invalid league matchup: {e}")))?;
-    validate(&m).map_err(Error::new)?;
+    validate(&m, artwork).map_err(Error::new)?;
     if output.try_exists()? {
         return Err(Error::new("Choose a new output directory".into()));
     }
@@ -142,9 +154,30 @@ pub fn export(image: &Path, manifest: &Path, output: &Path) -> crate::Result<()>
                 }
                 entry.insert(views);
             }
+            let body = &sources[&c][0].1;
+            let painted = artwork
+                .get(&p.player_id)
+                .map(|dir| {
+                    crate::custom_textures::Painted::load(
+                        dir,
+                        body,
+                        crate::constants::CHAR_NAMES[c],
+                    )
+                })
+                .transpose()?;
             for (view, source) in &sources[&c] {
                 let mut model = source.clone();
-                jersey.apply(c, &mut model)?;
+                if let Some(paint) = &painted {
+                    paint.paint(body, source, &mut model)?;
+                    if model.data == source.data {
+                        return Err(Error::new(format!(
+                            "{} has no visible texture change in the {view} model. Edit a Studio texture shared by both views.",
+                            p.display_name
+                        )));
+                    }
+                } else {
+                    jersey.apply(c, &mut model)?;
+                }
                 model.check()?;
                 if !valid_size(source.data.len(), model.data.len()) {
                     return Err(Error::new(format!(
@@ -250,25 +283,86 @@ mod roster_tests {
     }
 
     #[test]
+    #[ignore = "requires the original USA ISO at MSSB_TOURNAMENT_BASE"]
+    fn painted_native_rosters_cover_every_character() {
+        use crate::{
+            constants::CHAR_NAMES,
+            custom_textures::{file_name, write_png},
+        };
+        let image = PathBuf::from(std::env::var_os("MSSB_TOURNAMENT_BASE").unwrap());
+        let disc = Disc::iso(&image).unwrap();
+        let dol = Dol::new(disc.system("main.dol").unwrap()).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let output = std::env::var_os("MSSB_TEST_NATIVE_MATRIX")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| temp.path().to_owned());
+        assert_eq!(CHAR_NAMES.len(), 54);
+        for group in 0..3 {
+            // Keep a captain in the first slot of each club.
+            let character = |i: usize| (i % 9) * 6 + (i / 9) * 3 + group;
+            let mut m = matchup();
+            let mut art = HashMap::new();
+            for (i, p) in m
+                .home
+                .players
+                .iter_mut()
+                .chain(&mut m.away.players)
+                .enumerate()
+            {
+                let c = character(i);
+                p.source_char_id = c;
+                let model = Gpc::new(disc.effective_body(&dol, c).unwrap()).unwrap();
+                let t = &model.textures[0];
+                let dir = temp.path().join(c.to_string());
+                fs::create_dir(&dir).unwrap();
+                let pixels = [35 + c as u8, 46, 175, 255].repeat(t.w * t.h);
+                write_png(&dir.join(file_name(t)), t.w, t.h, &pixels).unwrap();
+                art.insert(p.player_id.clone(), dir);
+            }
+            let manifest = temp.path().join("matchup.json");
+            fs::write(
+                &manifest,
+                serde_json::to_vec(
+                    &serde_json::json!({"format":m.format,"home":m.home,"away":m.away}),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            let models = output.join(format!("group-{group}"));
+            export_with_artwork(&image, &manifest, &models, &art).unwrap();
+            for i in 0..18 {
+                let c = character(i);
+                for view in ["near", "far"] {
+                    let source = fs::read(models.join(format!("source-{c}.{view}"))).unwrap();
+                    let kit = fs::read(models.join(format!("{}-{}.{view}", i / 9, i % 9))).unwrap();
+                    assert!(source != kit, "{c} {view}");
+                    assert_eq!(source.len(), kit.len());
+                    Gpc::new(kit).unwrap().check().unwrap();
+                }
+            }
+        }
+    }
+
+    #[test]
     fn repeated_character_and_number_do_not_merge_players() {
         let mut m = matchup();
-        validate(&m).unwrap();
+        validate(&m, &HashMap::new()).unwrap();
         m.away.players[7]
             .player_id
             .clone_from(&m.home.players[7].player_id);
-        assert!(validate(&m).is_err());
+        assert!(validate(&m, &HashMap::new()).is_err());
     }
 
     #[test]
     fn incomplete_and_unfitted_clubs_fail_before_export() {
         let mut m = matchup();
         m.home.players[5].source_char_id = 0;
-        assert!(validate(&m).is_err());
+        assert!(validate(&m, &HashMap::new()).is_err());
         m.home.players[5].source_char_id = 1;
-        validate(&m).unwrap();
+        validate(&m, &HashMap::new()).unwrap();
         m.home.players[5].source_char_id = 38;
-        validate(&m).unwrap();
+        validate(&m, &HashMap::new()).unwrap();
         m.away.players.pop();
-        assert!(validate(&m).is_err());
+        assert!(validate(&m, &HashMap::new()).is_err());
     }
 }
