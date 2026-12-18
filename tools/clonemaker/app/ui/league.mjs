@@ -94,3 +94,27 @@ export function updateUniform(team, kit, source, textures) {
   validateUniforms(updated);
   return updated;
 }
+
+export const nativeGameFormat = "mssb-native-game-v1";
+export const leagueGameFormat = "mssb-league-game-v1";
+
+export function playerBuildMode(doc) {
+  const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+  if (digest(doc?.broadcastSha256)) {
+    if (doc.format === leagueGameFormat && doc.nativeSha256 === undefined) return "standard";
+    if (doc.format === nativeGameFormat && digest(doc.nativeSha256)) return "native";
+  }
+  throw Error("Select Players.league.json from the organizer.");
+}
+
+export function nativeDraftIssue(away, home, names, sources) {
+  for (const [side, team] of [["Away", away], ["Home", home]]) {
+    for (const [i, row] of team.rows.entries()) {
+      const spot = side + " batter " + (i + 1);
+      if (!sources.includes(row.source))
+        return spot + " uses " + names.get(row.source) + ". Native drafts support " + sources.map(id => names.get(id)).join(" and ") + ". You can still build for Fast Reset.";
+      if (!row.number) return "Add a jersey number for " + spot + " in League setup.";
+    }
+  }
+  return "";
+}

@@ -3,29 +3,53 @@
 Use the private league forks of Rio and Stream Helper.
 Use a local USA retail disc. Do not distribute the disc or model files.
 
-## Export
+## Build the game in Clone Maker
 
-1. In League Manager, assign nine players to each club.
-2. Set a permanent player ID and a number for each player.
-3. Put repeat picks in the order you want to draft them.
-4. Export the matchup and the Broadcast folder.
-5. Run the command below from tools/clonemaker/core.
+Select **Include native draft package** to add numbered jerseys for the Rio duplicate draft.
+Use the same Clone Maker build on all computers. Use the same Rio league fork on both players' computers.
 
-```sh
-cargo run --locked --bin mssb-clone -- native-league retail.iso Broadcast/matchup.mssb.json models
-```
+| Before you build | Check |
+| --- | --- |
+| Both clubs | Use nine players per club. Give each player a permanent ID and a number. Keep leading zeros. |
+| Characters | Use Donkey Kong or Petey Piranha. You can mix them. Use Fast Reset for other characters. |
+| Repeated picks | Put each character's players in draft order. The first DK pick gets the first DK in that club's list. |
+| Appearance | Set each club's two colors. Clone Maker fits both model sizes. It uses white shirts at home and gray shirts away. |
+| Player edits | Native play keeps the retail stats. Only the Fast Reset build uses stat edits and painted textures. |
 
-Choose a new output directory. The command reads the original character from sourceCharId.
-It uses the fitted patterns in jersey::SOURCES. It rejects a missing pattern.
-It applies the club colors and the jersey number to both model sizes.
-It does not import hand-painted textures.
-The output contains league.json and local models. Keep the Broadcast folder for OBS.
+### Organizer
+
+1. Open **Leagues → Schedule → Open matchup**. Or import two saved league teams.
+2. Switch to **Tournament mode**. Set each Rio lobby name. Choose one captain per club.
+3. Select **Build tournament matchup**. Review the order and numbers on both teams.
+4. Check **Include native draft package**. Select **Build with native package**.
+5. Select the original USA revision 0 ISO. Choose a parent folder. Wait for **Native draft ready**.
+6. Give each player the same `Players.league.json`. Send the contents of `Broadcast` to the broadcaster.
+7. Keep `models`, `matchup.iso` and the original disc private. Keep the result open for the models path and fingerprint.
+
+If the option is unavailable, read the message above the lineups.
+Return to the editor. Correct the listed player. Save the number in **League setup**.
+The native option does not require the fitted jersey switch for the Fast Reset build.
+
+### Both players
+
+1. Open **Tournament mode → Matchup files → Play league game**.
+2. Select `Players.league.json`. Check for **Native draft included**.
+3. Select **Build and verify**. Choose your own original USA ISO and a parent folder.
+4. Wait for **Native draft verified**. Use the models path from this computer.
+5. Compare the displayed fingerprint with the organizer's value.
+
+Clone Maker builds both the standard game and the native package in one new folder.
+The player file selects the build mode. Each computer generates its models locally.
+Clone Maker checks the broadcast manifest and the native fingerprint before it publishes the folder.
+If verification fails, check the app version and the original player file. Rebuild after any lineup change.
 
 ## Play
 
-Build the same package on both computers.
-Set RIO_NATIVE_LEAGUE to the absolute models directory. Start Rio.
-Compare the NativeLeague ready digests. Enable All Duplicate Characters.
+Set `RIO_NATIVE_LEAGUE` to the full path of the local `models` folder before you start Rio.
+Use the original USA disc for the native draft. Leave Fast Reset off.
+Enable **All Duplicate Characters** on both computers.
+Compare the `NativeLeague ready` value in each Rio log with the value in Clone Maker.
+Stop if a value is missing or different.
 Use the home club on controller one. Use the away club on controller two.
 Select the captain first. If the captain screen blocks a duplicate, pick a temporary captain.
 Draft the player. Select the field slot. Press Start. Replace the temporary captain.
@@ -51,3 +75,47 @@ The importer checks the game ID, end event, scores and both sets of player ident
 It checks the source character and jersey number for each roster entry.
 It maps the scores to the scheduled clubs when the game reverses the sides.
 It does not claim a patched ISO or a Fast Reset digest for a native game.
+
+
+## Command line for an existing matchup
+
+Use this option only if you already have a matching Broadcast manifest.
+Run the command from `tools/clonemaker/core`. Choose a new output directory.
+
+```sh
+cargo run --locked --bin mssb-clone -- native-league retail.iso Broadcast/matchup.mssb.json models
+```
+
+This command creates only the models directory. Use the window to generate a player file and verify a rebuild.
+
+## Verify a build
+
+Use these checks from `tools/clonemaker`. Use disposable folders for tests with a local disc.
+Do not add retail files or generated models to the repository.
+
+```sh
+node --test app/selftest/*.test.mjs
+(cd core && cargo test --locked)
+(cd app && cargo test --locked)
+(cd app && cargo run --locked -- --selftest)
+```
+
+Set `MSSB_TOURNAMENT_BASE` to the absolute path of your clean USA ISO.
+Run the following checks to test the near and far layouts and a mixed DK and Petey draft.
+
+```sh
+(cd core && cargo test --locked native_patterns_preserve_retail_allocations -- --ignored)
+(cd app && cargo test --locked native_draft_with_multiple_sources -- --ignored)
+```
+
+Build a matchup in the window. Set `MSSB_PLAYER_PACKAGE` to the full path of the new player file.
+Set `MSSB_PLAYER_OUTPUT` to a new directory in an empty scratch folder.
+Run the rebuild test. It also checks that a different fingerprint prevents publication.
+
+```sh
+(cd app && cargo test --locked rebuild_player_package -- --ignored)
+```
+
+Compare the generated models on both computers. Check one fingerprint in Clone Maker and both Rio logs.
+Check the visible jerseys and the Stream Helper cards after a lineup change.
+Test a full game before you approve a new pattern for league play.

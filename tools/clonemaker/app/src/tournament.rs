@@ -87,6 +87,7 @@ pub(crate) struct BuildSummary {
     pub(crate) hud_sha256: String,
     pub(crate) clone_count: usize,
     pub(crate) broadcast_sha256: Option<String>,
+    pub(crate) native_sha256: Option<String>,
     #[serde(skip)]
     pub(crate) starting_hud: String,
 }
@@ -513,15 +514,10 @@ pub(crate) fn build(
     home: &Team,
     base: &Path,
     output: &Path,
-    expected: Option<&str>,
+    plan: &package::BuildPlan,
     progress: impl Fn(&str),
 ) -> Result<BuildSummary, String> {
-    validate(away)?;
-    validate(home)?;
-    league::validate_pair(away, home)?;
-    if away.player.trim() == home.player.trim() {
-        return Err("Choose two different human Rio lobby names.".into());
-    }
+    plan.validate_teams(away, home)?;
     let parent = output.parent().ok_or("Choose a new matchup folder.")?;
     if output.try_exists().map_err(message)? {
         return Err("That matchup folder already exists. Choose a new output folder.".into());
@@ -624,12 +620,6 @@ pub(crate) fn build(
         fs::remove_file(iso.with_extension("log")).map_err(message)?;
     }
     assets.close().map_err(message)?;
-    let current = fs::metadata(base).map_err(message)?;
-    if initial.len() != current.len() || initial.modified().ok() != current.modified().ok() {
-        return Err(
-            "The base ISO changed during the tournament build. Choose the clean ISO again.".into(),
-        );
-    }
     progress("Checking the finished ISO and writing both lineups");
     let mut image = File::open(&iso).map_err(message)?;
     let hands = stats::roster_hands(&mut image, &iso).map_err(message)?;
@@ -645,7 +635,22 @@ pub(crate) fn build(
     hud_file.sync_all().map_err(message)?;
     drop(hud_file);
     league::export(stage.path(), away, home, &starting, &hud_sha256)?;
-    let broadcast_sha256 = package::finish(stage.path(), away, home, expected)?;
+    if plan.native() {
+        progress("Fitting native jerseys for both teams and checking Rio models");
+        mssb_clone_core::native_league::export(
+            base,
+            &stage.path().join("Broadcast/matchup.mssb.json"),
+            &stage.path().join("models"),
+        )
+        .map_err(message)?;
+    }
+    let (broadcast_sha256, native_sha256) = package::finish(stage.path(), away, home, plan)?;
+    let current = fs::metadata(base).map_err(message)?;
+    if initial.len() != current.len() || initial.modified().ok() != current.modified().ok() {
+        return Err(
+            "The base ISO changed during the tournament build. Choose the clean ISO again.".into(),
+        );
+    }
     drop(image);
     publish(stage.path(), output)?;
     Ok(BuildSummary {
@@ -655,6 +660,7 @@ pub(crate) fn build(
         hud_sha256,
         clone_count,
         broadcast_sha256,
+        native_sha256,
         starting_hud: json,
     })
 }
@@ -963,7 +969,12 @@ mod tests {
             |key: &str| serde_json::from_reader::<_, Team>(File::open(env(key)).unwrap()).unwrap();
         let away = read("MSSB_TOURNAMENT_AWAY");
         let home = read("MSSB_TOURNAMENT_HOME");
-        check_fixture(away, home, &env("MSSB_TOURNAMENT_OUTPUT"));
+        let plan = if std::env::var_os("MSSB_TOURNAMENT_NATIVE").is_some() {
+            package::BuildPlan::Native
+        } else {
+            package::BuildPlan::Standard
+        };
+        check_fixture(away, home, &env("MSSB_TOURNAMENT_OUTPUT"), &plan);
     }
 
     #[test]
@@ -972,12 +983,62 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let away = league_export::mixed_team("Away", 0);
         let home = league_export::mixed_team("Home", 9);
-        check_fixture(away, home, &dir.path().join("match"));
+        check_fixture(
+            away,
+            home,
+            &dir.path().join("match"),
+            &package::BuildPlan::Standard,
+        );
     }
 
-    fn check_fixture(away: Team, home: Team, output: &Path) {
+    #[test]
+    #[ignore = "requires the clean USA ISO at MSSB_TOURNAMENT_BASE"]
+    fn native_draft_with_multiple_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut away = league_export::enrolled("Away", 0);
+        let mut home = league_export::enrolled("Home", 9);
+        away.rows[5].source = 38;
+        home.rows[3].source = 38;
+        home.rows.swap(1, 3);
+        check_fixture(
+            away,
+            home,
+            &dir.path().join("match"),
+            &package::BuildPlan::Native,
+        );
+    }
+
+    fn check_fixture(away: Team, home: Team, output: &Path, plan: &package::BuildPlan) {
         let base = PathBuf::from(std::env::var_os("MSSB_TOURNAMENT_BASE").unwrap());
-        let result = build(&away, &home, &base, output, None, |s| println!("{s}")).unwrap();
+        let result = build(&away, &home, &base, output, plan, |s| println!("{s}")).unwrap();
+        assert_eq!(result.native_sha256.is_some(), plan.native());
+        let models = output.join("models");
+        assert_eq!(models.exists(), plan.native());
+        if plan.native() {
+            let roster: Value =
+                serde_json::from_reader(File::open(models.join("league.json")).unwrap()).unwrap();
+            let mut sources = BTreeSet::new();
+            for (t, team) in [&home, &away].iter().enumerate() {
+                for (i, row) in team.rows.iter().enumerate() {
+                    let player = &roster["teams"][t]["players"][i];
+                    assert_eq!(player["playerId"], json!(row.player_id));
+                    assert_eq!(player["number"], json!(row.number));
+                    assert_eq!(player["sourceCharId"], row.source);
+                    sources.insert(row.source);
+                    for view in ["near", "far"] {
+                        let model = fs::read(models.join(format!("{t}-{i}.{view}"))).unwrap();
+                        let source =
+                            fs::read(models.join(format!("source-{}.{view}", row.source))).unwrap();
+                        assert_eq!(model.len(), source.len());
+                        assert!(model != source);
+                    }
+                }
+            }
+            assert_eq!(
+                fs::read_dir(models).unwrap().count(),
+                37 + 2 * sources.len()
+            );
+        }
 
         // Verify the actual texture bytes written on disc, before any game renderer or HUD.
         let original = Disc::iso(&base).unwrap();

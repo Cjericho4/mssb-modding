@@ -47,11 +47,11 @@ After the move, check both lineups and fill open spots before the next build.
 2. Select **Open matchup**. Check both drafts before you replace them.
    The schedule uses the latest saved rosters. The two working drafts are copies.
 3. Use **Tournament mode → Build tournament matchup**. Review all 18 players and any stat overrides.
-4. Follow the [game-day instructions](league-weekend.md). Keep the original broadcast manifest.
+4. Choose the [native draft](native-dk.md) or [Fast Reset](league-weekend.md). Keep the build folder for the result.
 5. Give each player the same player file. Give the broadcaster the contents of Broadcast.
 6. Run the [observer](rehearsal/README.md) with `--hud` on at least one player computer.
    Use a new folder for each game. Wait for READY before play. Wait for FINAL before stopping.
-7. For a rematch, schedule another game. Restore the original HUD on each computer.
+7. For a rematch, schedule another game. For Fast Reset, restore the original HUD on each computer.
 
 The organizer can cancel an unplayed game. Back up the season before importing results.
 Restore a backup as a new copy if you need to correct a confirmed result.
@@ -59,6 +59,8 @@ Restore a backup as a new copy if you need to correct a confirmed result.
 ## Import a result
 
 Collect three JSON files in one folder. Keep the files private.
+For a native draft, use `models/league.json` in place of `matchup.mssb.json`.
+The importer matches native players by team ID and player ID. It skips the starting HUD check for native play.
 
 | File | Source | Purpose |
 | --- | --- | --- |

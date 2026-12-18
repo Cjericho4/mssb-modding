@@ -18,9 +18,30 @@ Two players can use the same character in the same game.
 Keep the [manifest specification](README.md) and [schema](matchup.schema.json) as the interface between the tools.
 The league importer runs in the [Stream Helper fork](https://github.com/Cjericho4/ProjectRioStreamHelper/tree/codex/league-import).
 Keep integration changes in the forks during validation.
-The jersey build requires no change to Rio.
 
-## Build the matchup
+## Native draft package
+
+Use the [native draft workflow](native-dk.md) with the private Rio fork.
+Use the original disc for play. Keep both model sizes in the retail allocation.
+The core lists compatible characters in `native_league::SOURCES`.
+The window reads that list before it offers a build. The exporter checks the model size and header again.
+
+| File | Consumer | Check |
+| --- | --- | --- |
+| `Players.league.json` | Clone Maker on each computer | Require `mssb-native-game-v1`, `broadcastSha256` and `nativeSha256` for a native build. |
+| `models/league.json` | Rio and League Manager | Preserve team IDs, player IDs, numbers and `sourceCharId`. Put Home first. |
+| `models/*.far` and `models/*.near` | Rio | Match the source model size and the first 20 bytes. |
+| `Broadcast/matchup.mssb.json` and PNG files | Stream Helper | Match all 18 player identities for a native draft. |
+
+Compute `nativeSha256` in the order that Rio reads each file.
+Prefix each file with its byte length as a 32-bit little-endian integer.
+Hash `league.json` first. Process Home and then Away in draft order.
+For each player, process the far view before the near view.
+Include each source view once, just before its first fitted view.
+Compare the result with the fingerprint in the player file. Reject a mismatch before publication.
+The standard `mssb-league-game-v1` file keeps its original format.
+
+## Build the Fast Reset matchup
 
 1. Save each team as a version 2 sheet. Retain its team ID and the player IDs.
 2. Set the primary and secondary colors. Store a number as text to keep leading zeros.
@@ -33,7 +54,11 @@ The jersey build requires no change to Rio.
 
 ## Follow a live game
 
-Use the first live event to check all 18 slots against the manifest.
+For a native draft, match both clubs by team ID. Match each pick by player ID.
+Check the name, number, abbreviation and source character.
+Use the current roster order from Rio. A side change can reverse the teams.
+
+For Fast Reset, use the first live event to check all 18 slots against the manifest.
 Bind the confirmed roster to one game and scoreboard.
 Look up a player by team and roster index. Check the game slot against the manifest.
 Use the player ID for league records. Use the source character only to identify the model.

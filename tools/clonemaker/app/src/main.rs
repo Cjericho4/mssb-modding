@@ -36,6 +36,11 @@ async fn open_game(app: AppHandle, path: PathBuf) -> OpenGame {
 }
 
 #[tauri::command]
+fn native_draft_sources() -> &'static [usize] {
+    mssb_clone_core::native_league::SOURCES
+}
+
+#[tauri::command]
 fn sources(core: State<Core>) -> Vec<Source> {
     core.sources()
 }
@@ -222,6 +227,7 @@ fn main() {
             tournament_files::build_league_game,
             open_game,
             sources,
+            native_draft_sources,
             source_info,
             stat_schema,
             character_stats,

@@ -1,17 +1,14 @@
 //! Build the private native draft package from a Clone Maker league matchup.
-use crate::{
-    Error,
-    binary::Dol,
-    disc::Disc,
-    jersey::{Jersey, SOURCES},
-    texture::Gpc,
-};
+use crate::{Error, binary::Dol, disc::Disc, jersey::Jersey, texture::Gpc};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
     fs,
     path::Path,
 };
+
+/// Patterns that preserve both retail model allocations for Rio's in-place replacement.
+pub const SOURCES: &[usize] = &[2, 38];
 
 #[derive(Deserialize)]
 struct Matchup {
@@ -89,7 +86,7 @@ fn validate(m: &Matchup) -> Result<(), String> {
             }
             if !SOURCES.contains(&p.source_char_id) {
                 return Err(format!(
-                    "No fitted pattern for {} (character {})",
+                    "No native draft pattern for {} (character {}). Use Fast Reset or choose a compatible character.",
                     p.display_name, p.source_char_id
                 ));
             }
@@ -163,6 +160,36 @@ pub fn export(image: &Path, manifest: &Path, output: &Path) -> crate::Result<()>
 mod tests {
     use super::*;
     #[test]
+    #[ignore = "requires the original USA ISO at MSSB_TOURNAMENT_BASE"]
+    fn native_patterns_preserve_retail_allocations() {
+        let image = std::path::PathBuf::from(std::env::var_os("MSSB_TOURNAMENT_BASE").unwrap());
+        let disc = Disc::iso(&image).unwrap();
+        let dol = Dol::new(disc.system("main.dol").unwrap()).unwrap();
+        let jersey = Jersey {
+            home: true,
+            primary: [20, 60, 80],
+            secondary: [190, 210, 25],
+            number: "07".into(),
+        };
+        let mut compatible = Vec::new();
+        for c in crate::jersey::SOURCES {
+            let mut fits = true;
+            for data in [
+                disc.effective_body(&dol, c).unwrap(),
+                disc.load_subfile(&dol, c * 19 + 1).unwrap(),
+            ] {
+                let mut model = Gpc::new(data.clone()).unwrap();
+                jersey.apply(c, &mut model).unwrap();
+                fits &= model.data.len() == data.len() && model.data[..20] == data[..20];
+            }
+            if fits {
+                compatible.push(c);
+            }
+        }
+        assert_eq!(compatible, SOURCES);
+    }
+
+    #[test]
     fn rejects_invalid_ids_and_colors() {
         assert!(uuid("5e00b2c3-08ac-4393-93f3-48d4b44e1734"));
         assert!(!uuid("native-dk-07"));
@@ -217,6 +244,8 @@ mod roster_tests {
         m.home.players[5].source_char_id = 0;
         assert!(validate(&m).is_err());
         m.home.players[5].source_char_id = 1;
+        assert!(validate(&m).is_err());
+        m.home.players[5].source_char_id = 38;
         validate(&m).unwrap();
         m.away.players.pop();
         assert!(validate(&m).is_err());

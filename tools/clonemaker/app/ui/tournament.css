@@ -429,5 +429,9 @@ body.planning .top .pages span { display: inline; }
 .league-lineups ol { padding: 0; margin: 0; }
 .league-lineups li { display: grid; grid-template-columns: 5ch 1fr; padding: 5px 0; border-top: 1px solid var(--rule); }
 .league-lineups small { grid-column: 2; }
-.league-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.native-option { border: 1px solid var(--rule); border-radius: 8px; padding: 12px; margin-bottom: 16px; }
+#tournament-plan .native-option .tourney-check { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.native-option p { margin: 6px 0 0; line-height: 1.4; }
+#tournament-plan [role=status] code { user-select: all; overflow-wrap: anywhere; }
+.league-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .league-actions button:last-child { background: var(--rail); color: var(--rail-text); }

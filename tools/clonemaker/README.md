@@ -197,6 +197,10 @@ Use [Leagues](docs/matchup/seasons.md) to save clubs, trade players, schedule ga
 6. Give both players the same `Players.league.json`. Give the broadcaster only the contents of `Broadcast`.
 7. Use [the league weekend guide](docs/matchup/league-weekend.md) to verify each player build and run the series.
 
+For the Rio duplicate draft, select **Include native draft package** during the review.
+Use the [native draft guide](docs/matchup/native-dk.md) for DK and Petey Piranha.
+Clone Maker builds and checks the local models on each computer.
+
 Colors and numbers also appear on the field when you enable fitted jerseys.
 See the [custom league architecture and acceptance plan](docs/matchup/architecture.md).
 Two original sheets still work together. They do not produce a manifest.
