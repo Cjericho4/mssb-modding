@@ -1,6 +1,6 @@
 # Manage a league season
 
-Use **Leagues** in Game Plan or Tournament Mode. Keep one organizer copy of the season.
+Use **Leagues (preview)** in Game Plan or Tournament Mode. Keep one organizer copy of the season.
 Use the same device for edits unless you move a backup. Clone Maker stores each season locally.
 The app does not sync devices or publish results.
 
@@ -8,7 +8,7 @@ The app does not sync devices or publish results.
 
 ## Start a season
 
-1. Select **Leagues → New season**. Enter a name. Select **Create season**.
+1. Select **Leagues (preview) → New season**. Enter a name. Select **Create season**.
 2. Select **Import club** for a team file. To use a working draft, select **Save Away draft** or **Save Home draft**.
 3. For a version 1 sheet, enter the club name, abbreviation and colors. Select **Register club** once.
 4. For a version 2 sheet, check the existing identity. Use **Update club** to replace that club's roster and uniforms.

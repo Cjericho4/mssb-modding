@@ -379,7 +379,7 @@ function makeToolbar() {
   const sharing = el("div", "", "tourney-share-actions");
   sharing.append(load, save);
   toolbar.replaceChildren(el("span","Edit team","tourney-side-label"), tabs, labeled("Rio lobby name",name), newSheets, matchupFiles, sharing);
-  const leagues = button("Leagues", () => run(() => openManager({
+  const leagues = button("Leagues (preview)", () => run(() => openManager({
     names, teams, side, validateTeam, invoke,
     loadTeam(which, team) {
       replaceTeam(which, team);
