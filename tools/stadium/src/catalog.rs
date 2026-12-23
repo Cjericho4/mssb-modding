@@ -379,7 +379,7 @@ pub const PARKS: [Park; 7] = [
                 uses: &[(0, 1, 0x421)],
                 size: [8.267, 8.267],
                 triangles: 51,
-                note: "The game adds this picture's light to the grass, so black adds nothing. Keep it dark and soft. The original is only a few shades above black. The Challenge map uses the same picture for its small field.",
+                note: "The game adds this picture's light to the grass, so black adds nothing. Keep it dark and soft. The original is only a few shades above black. The picture lies turned by 45 degrees, its top toward right field, so a diagonal stripe in it runs straight out or straight across. The Challenge map uses the same picture for its small field.",
                 files: MARIO_FILES,
                 idle: &["Bowser Castle practice"],
                 ..TILE
@@ -396,7 +396,7 @@ pub const PARKS: [Park; 7] = [
                 uses: &[(0, 1, 0x421)],
                 size: [6.663, 7.694],
                 triangles: 18,
-                note: "The game adds this picture's light to the grass, so black adds nothing. Keep it dark and soft. The Challenge map uses the same picture for its small field.",
+                note: "The game adds this picture's light to the grass, so black adds nothing. Keep it dark and soft. Its top points to the outfield. The Challenge map uses the same picture for its small field.",
                 files: MARIO_FILES,
                 idle: &["Bowser Castle practice"],
                 ..TILE
@@ -639,7 +639,7 @@ pub const PARKS: [Park; 7] = [
                 size: [16.02, 8.661],
                 triangles: 16,
                 facing: Facing::Both,
-                note: "The right tenth of the picture colours the sides of the board. The labels and number boxes stay on top.",
+                note: "The front shows the left nine tenths of the picture. The right tenth colours the sides. The labels and number boxes stay on top.",
                 files: MARIO_FILES,
                 idle: &["Bowser Castle practice"],
                 ..SIGN
@@ -670,7 +670,7 @@ pub const PARKS: [Park; 7] = [
                 scale: 4,
                 triangles: 132,
                 copies: "On two boards, on both faces",
-                note: "The game rounds the ends of the board.",
+                note: "The game rounds the ends of the board. It draws the left board with much harder contrast than the right one, and dark colours turn black there, so use a light background.",
                 cues: &[
                     Cue {
                         what: "Left line",
@@ -1513,7 +1513,7 @@ pub const PARKS: [Park; 7] = [
                 uses: &[(1, 12, 0x4a1), (2, 7, 0x4a1)],
                 size: [2.562, 2.563],
                 triangles: 1542,
-                note: "The game cuts the mark and the rings out of this picture.",
+                note: "The game cuts the mark and the rings out of this picture. The petals around the mound, and the foul lines where they cross a ring, are light added to it, so keep it darker than the grass or they disappear.",
                 files: &["Yoshi Park", "Yoshi Park minigame"],
                 themes: &["Candy Land Theme", "Red Theme"],
                 ..TILE
@@ -1528,6 +1528,7 @@ pub const PARKS: [Park; 7] = [
                 look: "homerun",
                 size: [8.643, 7.205],
                 triangles: 344,
+                note: "Each section of the fence starts at another height of your picture, so a snow cap or a level stripe would jump. Use upright patterns.",
                 files: &["Yoshi Park", "Yoshi Park minigame"],
                 themes: &["Candy Land Theme", "Red Theme"],
                 ..TILE

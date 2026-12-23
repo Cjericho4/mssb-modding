@@ -75,11 +75,26 @@ jobs:
           "Page, sample and folder list work. Starts in $($state.path)"
         } finally { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
 
+    - name: Use it as an agent would
+      run: |
+        $exe = (Resolve-Path target/release/mssb-park-editor.exe).Path
+        $guide = & $exe agent-guide | Out-String
+        if ($guide -notmatch '### look') { throw "the guide is not complete" }
+        '{"park":"yoshi-park"}' | Set-Content call.json
+        $walls = & $exe call show_wall '@call.json' | Out-String | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or -not $walls) { throw "call failed" }
+        $ask = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}', '{"jsonrpc":"2.0","method":"notifications/initialized"}', '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
+        $answers = $ask | & $exe mcp | ForEach-Object { $_ | ConvertFrom-Json }
+        $tools = ($answers | Where-Object id -eq 2).result.tools.Count
+        if ($tools -lt 10) { throw "MCP listed $tools tools" }
+        "The guide, call and MCP work. $tools tools."
+
     - name: Gather the download
       run: |
         New-Item -ItemType Directory download | Out-Null
         Copy-Item target/release/mssb-park-editor.exe download/
         Copy-Item docs/START_HERE.txt 'download/Start here.txt'
+        Copy-Item AGENTS.md 'download/For AI agents.md'
         Copy-Item ../../LICENSE download/LICENSE.txt
 
     - name: Upload the download

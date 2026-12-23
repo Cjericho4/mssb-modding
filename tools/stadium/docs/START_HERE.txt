@@ -27,6 +27,10 @@ Use changed walls for offline games only, not NetPlay, league or ranked games.
 SAVE YOUR WORK
 Use "Save design" and "Save wall". Closing the browser tab loses unsaved changes.
 
+USING AN AI AGENT, SUCH AS CLAUDE?
+Give it "For AI agents.md" from this folder. It explains how to connect the
+editor and use it. The same guide: mssb-park-editor.exe agent-guide
+
 SOMETHING BROKE?
 https://github.com/Cjericho4/mssb-modding/issues/new/choose
 Tell us what you did, what you saw, and your Windows version. A screenshot helps.

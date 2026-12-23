@@ -476,7 +476,14 @@ $("export").addEventListener("click",()=>dialog("Export texture pack",(form,clos
 changed(false);
 safely(async()=>{
   const found=await call("state");
-  if (found) {parks=found;rail();await openPark(parks[0].id);} else chooseGame();
+  if (!found) return chooseGame();
+  parks=found;rail();
+  const files=await call("start");
+  if (!files.length) return openPark(parks[0].id);
+  for (const text of files) await openDesign(text);
+  if (!park) await openPark(parks[0].id);
 })();
+// An editor that an agent opened closes by itself once no page is left.
+setInterval(()=>call("here").catch(()=>{}),60000);
 // For the browser test.
 window.parkEditor={get view() {return view;},get park() {return park;},get wall() {return walls.state;}};

@@ -1,7 +1,7 @@
 // Drives the real window in a browser, with and without 3D graphics.
 //   MSSB_DISC=disc PLAYWRIGHT=path/to/node_modules/playwright PARK_EDITOR=path/to/binary node tests/window.mjs
 import assert from "node:assert/strict";
-import {spawn} from "node:child_process";
+import {execFileSync,spawn} from "node:child_process";
 import {createRequire} from "node:module";
 import {mkdtemp,readFile,readdir,rm,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -374,7 +374,34 @@ async function session(name,args,init) {
   } catch (e) {console.log(name,"message:",await message(),errors);throw e;} finally {await browser.close();}
 }
 
+/** What an agent made opens for the person, pictures and wall together, with the files left as they were. */
+async function handover() {
+  const folder=join(work,"agent work"),call=(tool,input)=>JSON.parse(execFileSync(PARK_EDITOR,
+    ["call",tool,"-","--game",MSSB_DISC,"--work",folder],{input:JSON.stringify(input),stdio:["pipe","pipe","ignore"],env:{...process.env,BROWSER:"true"}}));
+  call("start_design",{design:"Handed over",park:"dk-jungle"});
+  call("set_surface",{design:"Handed over",surface:"dk-grass",colour:"#2030c0"});
+  const {changed_wall}=call("set_wall",{design:"Handed over",example:"Higher bank"}) && call("show_design",{design:"Handed over"});
+  const before=await readFile(join(folder,"Handed over.park.json"),"utf8");
+  // The tool itself, without a real browser.
+  const opened=call("open_in_window",{design:"Handed over"});
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM});
+  try {
+    const page=await browser.newPage(),errors=[];
+    page.on("pageerror",e=>errors.push(e.message));
+    await page.goto(opened.url);
+    await page.waitForFunction(()=>window.parkEditor?.park?.park==="dk-jungle" && document.getElementById("busy").hidden && window.parkEditor.wall.changes.length);
+    assert.deepEqual((await page.evaluate(()=>window.parkEditor.wall.changes)).map(c=>c[0]),changed_wall.points.map(p=>p.point));
+    await page.click("#picturesMode");
+    assert.equal(await page.inputValue("#name"),"Handed over");
+    assert.equal(await page.locator("nav .surface",{hasText:"Your picture"}).count(),1);
+    assert.deepEqual(errors,[]);
+  } finally {await browser.close();process.kill(opened.process);}
+  assert.equal(await readFile(join(folder,"Handed over.park.json"),"utf8"),before);
+  console.log("handover ok");
+}
+
 try {
+  await handover();
   await session("3D",BROWSER_ARGS.split(" "));
   await session("without 3D",[],()=>{HTMLCanvasElement.prototype.getContext=()=>null;});
 } finally {app.kill();await rm(work,{recursive:true,force:true});}

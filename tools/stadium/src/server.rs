@@ -21,7 +21,10 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, TcpListener, TcpStream},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -47,14 +50,21 @@ assets! {
     "/walls.css" => "text/css", "../ui/walls.css";
     "/view.mjs" => "text/javascript", "../ui/view.mjs";
     "/style.css" => "text/css", "../ui/style.css";
-    "/samples/moonlight.json" => "application/json", "../samples/Moonlight Park.park.json";
-    "/samples/ivy.json" => "application/json", "../samples/Ivy Lane Grounds.park.json";
     "/three.module.js" => "text/javascript", "../../clonemaker/app/ui/vendor/three.module.js";
     "/three.core.js" => "text/javascript", "../../clonemaker/app/ui/vendor/three.core.js";
     "/fonts/Inter-Regular.ttf" => "font/ttf", "../../clonemaker/app/ui/fonts/Inter-Regular.ttf";
     "/fonts/Inter-Medium.ttf" => "font/ttf", "../../clonemaker/app/ui/fonts/Inter-Medium.ttf";
     "/fonts/Inter-SemiBold.ttf" => "font/ttf", "../../clonemaker/app/ui/fonts/Inter-SemiBold.ttf";
     "/fonts/Rajdhani-Bold.ttf" => "font/ttf", "../../clonemaker/app/ui/fonts/Rajdhani-Bold.ttf";
+}
+
+fn sample(url: &str) -> Option<(&'static str, &'static [u8])> {
+    let i = match url {
+        "/samples/moonlight.json" => 0,
+        "/samples/ivy.json" => 1,
+        _ => return None,
+    };
+    Some(("application/json", crate::tools::SAMPLES[i].1.as_bytes()))
 }
 
 #[derive(Default)]
@@ -95,6 +105,10 @@ pub struct Server {
     photos: Arc<Mutex<Photos>>,
     rio: Mutex<Option<PathBuf>>,
     job: Arc<Mutex<Job>>,
+    /// Design files to show when the page opens.
+    start: Mutex<Vec<String>>,
+    /// Whether a page has called since the last look.
+    seen: AtomicBool,
 }
 
 fn err<T>(message: impl Into<String>) -> Result<T> {
@@ -333,7 +347,31 @@ impl Server {
             photos: Arc::default(),
             rio: Mutex::default(),
             job: Arc::default(),
+            start: Mutex::default(),
+            seen: AtomicBool::new(true),
         })
+    }
+
+    /// Show a design when the page opens: pictures first, then a wall.
+    pub fn show(&self, text: &str) -> Result<()> {
+        if walls::parse(text.as_bytes()).is_err() {
+            Project::parse(text)?;
+        }
+        lock(&self.start).push(text.into());
+        Ok(())
+    }
+
+    /// Return when no page has called for two hours. Minutes are counted while the computer is awake, so a
+    /// sleeping laptop does not lose its editor.
+    pub fn wait_until_closed(&self) {
+        let mut quiet = 0;
+        while quiet < 120 {
+            std::thread::sleep(Duration::from_secs(60));
+            quiet += 1;
+            if self.seen.swap(false, Ordering::Relaxed) {
+                quiet = 0;
+            }
+        }
     }
 
     /// Address to open, including the key that lets this window talk to the editor.
@@ -619,7 +657,7 @@ impl Server {
             );
         }
         if method == "GET" {
-            return match asset(&url) {
+            return match sample(&url).or_else(|| asset(&url)) {
                 Some((kind, bytes)) => reply(stream, "200 OK", kind, bytes),
                 None => reply(stream, "404 Not Found", "text/plain", b"Not found"),
             };
@@ -671,7 +709,10 @@ impl Server {
     }
 
     fn call(&self, url: &str, bytes: &[u8]) -> Result<Value> {
+        self.seen.store(true, Ordering::Relaxed);
         match url {
+            "/api/here" => Ok(Value::Null),
+            "/api/start" => Ok(json!(*lock(&self.start))),
             "/api/state" => {
                 let state = lock(&self.state);
                 Ok(if state.game.is_some() {

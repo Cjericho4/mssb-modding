@@ -22,14 +22,21 @@ Updated 2026-12-23. Tested on Linux. GitHub builds and starts the Windows versio
 - Python stays as the reference (`geometry/`). Only Python has the Chicago backdrop and the hazard plans. `geometry/geometry.py` keeps the
   first Mario Stadium wall studies. See [docs/GEOMETRY_WRITER.md](docs/GEOMETRY_WRITER.md).
 
+## Agents
+- 16 tools from one list (`src/tools.rs`), over MCP (`mssb-park-editor mcp`) and as commands (`mssb-park-editor call`). Guide: [AGENTS.md](AGENTS.md).
+- MCP revision 2026-07-28, and 2025-11-25, 2025-06-18 and 2024-11-05 for older clients. Written by hand, no new dependency.
+- `look` draws the park in software (`src/draw.rs`). Compared with the window from 70 cameras and with Project Rio from 10: see [Verification](docs/PARK_TESTS.md).
+- Not possible yet: an agent that cannot write files can only use plain colours and pictures it is given.
+
 ## Tested on Linux, USA revision 0
 | Command, from `tools/stadium` | Result |
 |---|---|
-| `cargo test --locked` without a game | 48 passed. The wall checks and a whole copy run on an invented park and game |
-| `MSSB_DISC=FOLDER WALL_CASES=NEW.json cargo test -- --include-ignored` | 57 passed with an extracted folder. With an ISO one folder-only test cannot run |
+| `cargo test --locked` without a game | 72 passed. The protocol, the agent tools, the wall checks and a whole copy run without a game |
+| `MSSB_DISC=FOLDER WALL_CASES=NEW.json cargo test -- --include-ignored` | 84 tests. One needs an extracted folder, one needs an ISO, so each way 83 can run. All pass |
 | Python against the program | two runs of 2,086 cases (most walls are in both) and one full copy per park, all identical |
 | `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` | clean |
 | `node --test tests/*.test.mjs` | 21 passed |
+| `node tests/mcp.mjs` with the official MCP client library | passed with the current protocol and with the older one |
 | `node tests/window.mjs` (variables in README) | passed with 3D and without |
 | `python3 audit.py DISC` | 1,571 files searched, 0 failed (not repeated for the walls) |
 

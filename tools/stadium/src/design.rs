@@ -524,7 +524,7 @@ pub fn chain(px: Vec<u8>, w: usize, h: usize, smaller: bool) -> Result<Vec<Vec<u
 }
 
 /// Average each two by two block, weighting colour by how solid it is.
-fn half(px: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
+pub(crate) fn half(px: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
     let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
     let mut out = Vec::with_capacity(nw * nh * 4);
     for i in 0..nw * nh {

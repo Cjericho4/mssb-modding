@@ -49,6 +49,25 @@ python3 geometry/test_release.py
 
 For the tests that need the game, first run `python3 geometry/wall_cases.py "$MSSB_DISC" "/path/to/NEW.json"` once (about 8 minutes) and set WALL_CASES to that file. With an extracted folder, run `cargo test --locked -- --include-ignored`. With an ISO, add `--skip other_revisions_and_patched_games_are_refused` after `--include-ignored`. To check a saved wall, run `python3 geometry/release.py "$MSSB_DISC" "/path/to/study.park-release.json"`. Compare the geometry hash across hosts. The checker builds the wall in memory. It does not install it.
 
+## Tools for agents
+
+`cargo test` covers the protocol, the work folder, and that commands and MCP give the same answers, all without a game. With MSSB_DISC and `--include-ignored` it also looks
+at every surface of every park, checks which edges of a picture really meet, exports, and stops and makes a private copy.
+
+To drive the server with the official client library, install it in a folder outside the repository:
+
+```sh
+npm install --prefix /path/to/clients @modelcontextprotocol/client@2.6.0 @modelcontextprotocol/sdk@1.32.3
+MCP_CLIENT=/path/to/clients PARK_EDITOR=target/release/mssb-park-editor MSSB_DISC="/path/to/clean/game.iso" node tests/mcp.mjs
+```
+
+**How true is `look`?** 2026-12-23, at 960 by 720. Against the 3D view of the window, all seven parks from ten cameras: the largest mean difference in a picture was 5.6 of 255 levels, all of
+it at fine edges, because the two smooth them differently. Against Project Rio 2.3.0, Moonlight Park from ten cameras: the mean colour of a picture differed by 0 to 2 levels, except where the
+game adds palms and a boat (up to 9) and in the batting view, where it adds players and its display (up to 6). It leaves out players, moving hazards, props, effects and score digits. Crowds stand in one pose.
+
+Pictures in MCP answers are JPEG, because some programs refuse answers over 1 MB. `src/jpeg.rs` was compared with Pillow at quality 90, 65 and 25: the same size and the same mean error.
+Pictures saved as files are PNG.
+
 ## Repeat the two-computer rehearsal
 
 On computer A, save a Mario Stadium design with custom artwork. Use a new path for the rehearsal directory. Start in `tools/stadium` with the variables above.

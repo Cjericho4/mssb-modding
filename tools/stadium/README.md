@@ -65,6 +65,21 @@ Two older studies still need Python: the Chicago backdrop and the hazard plans, 
 
 A changed wall and changed pictures can go together: [how](docs/WALLS_AND_PICTURES.md).
 
+## Let an agent do it
+
+An AI agent such as Claude can use Park Editor for you. It draws the pictures, sees the park from every camera without an emulator, checks the design and
+exports the pack. In Claude Code, on Windows:
+
+```
+claude mcp add park-editor -- "C:\Tools\mssb-park-editor.exe" mcp --game "D:\Games\your game.iso"
+```
+
+Then ask, for example: *Make Yoshi Park a snowy park, show me pictures, and export the pack.* [AGENTS.md](AGENTS.md) has the setup for Claude Desktop, other
+programs, Linux and Mac, and everything an agent must know. An agent without MCP can use `mssb-park-editor call`, and `mssb-park-editor agent-guide` prints the guide.
+
+Everything it makes goes to the folder `MSSB Park Editor` in your own folder. It never changes your game and never replaces a pack. It must ask before it makes a
+private game copy or opens Project Rio. Pictures of the park show your game, so decide yourself where they go.
+
 ## Pictures from the command line
 
 ```
@@ -97,6 +112,7 @@ python3 geometry/wall_cases.py /path/to/disc NEW.json                       # on
 MSSB_DISC=/path/to/disc WALL_CASES=NEW.json cargo test -- --include-ignored
 node --test tests/*.test.mjs
 MSSB_DISC=disc PLAYWRIGHT=node_modules/playwright PARK_EDITOR=target/release/mssb-park-editor node tests/window.mjs
+MCP_CLIENT=clients PARK_EDITOR=target/release/mssb-park-editor node tests/mcp.mjs     # see docs/PARK_TESTS.md
 ```
 
 `python3 audit.py DISC` searches the whole disc for other copies of the editable pictures. How the parks work,
