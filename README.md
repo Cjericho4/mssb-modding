@@ -17,8 +17,8 @@ clones you design. Play it in Project Rio or Dolphin.
   <img src="docs/clone-maker.png" alt="The Clone Maker window before a game is chosen: the clone dock on the left, the stage for the clone's 3D model in the middle, and the clone's settings on the right" width="720">
 </p>
 
-> **Beta.** Clones of Mario, Peach, King Boo and Donkey Kong, and games mixing several of them, have
-> been played in Project Rio. See the [known issues](tools/clonemaker/README.md#known-issues).
+> **Beta.** Clones of Mario, Peach, King Boo, Donkey Kong, Bowser, Boo and Dry Bones, and games mixing
+> several of them, have been played in Project Rio. See the [known issues](tools/clonemaker/README.md#known-issues).
 
 ## What you can do
 
