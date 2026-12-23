@@ -19,6 +19,7 @@ required-features = ["editor"]
 
 [dependencies]
 base64 = "0.23.1"
+fs2 = "0.4.3"
 mssb-clone-core = { path = "../clonemaker/core" }
 png = "0.18.1"
 serde = { version = "1.0.229", features = ["derive"] }

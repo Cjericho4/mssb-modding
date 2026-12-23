@@ -1,5 +1,7 @@
 # Offline Workshop
 
+**To change a wall, use [Walls](WALLS.md) in Park Editor.** It needs no Python. This Python workshop stays for the Chicago backdrop, the hazard plans, the older Mario Stadium studies, and as the reference that Park Editor is compared with.
+
 Use the workshop to test a custom field in a private game. Use a clean USA revision 0 ISO (GYQE01). Keep the game and all copies on your own computer. Never distribute a game file. This build has no lobby interlock. Keep modified games and page codes out of NetPlay, ranked play and league matches.
 
 ## Pick a park and change its wall
@@ -16,7 +18,7 @@ reasons, the checks and the test results are in [Walls](WALLS.md). The rest of t
 5. Open **Private park.iso** directly in a separate offline Project Rio profile. Start an exhibition game. Choose **Mario Stadium**. The skyline and wall are in the game. A separate texture pack can change the wall color.
 6. To return to stock, close the game and open the original ISO in your regular profile. Keep the modified copy outside that profile's search paths.
 
-For a custom wall, open Park Editor. Select **Mario Stadium → Field layout**. Adjust the wall, then select **Save study**. In the workshop, choose **Saved field layout…** or use the **Saved study** file picker. Open the resulting `.park-release.json` file. The workshop reads the wall settings. It saves the original design with the copy. It does not apply pictures from the design. Use the editor's separate artwork export for textures.
+Park Editor makes new walls in **Walls**. An older study still opens there: its **Offline layout** button shows the study, **Save study** saves it, and **Continue in Walls** moves its shape over. To build the study itself, in the workshop, choose **Saved field layout…** or use the **Saved study** file picker. Open the resulting `.park-release.json` file. The workshop reads the wall settings. It saves the original design with the copy. It does not apply pictures from the design. Use the editor's separate artwork export for textures.
 
 | Layout | Effect |
 | --- | --- |

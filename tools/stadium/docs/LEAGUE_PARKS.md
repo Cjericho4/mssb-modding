@@ -39,7 +39,7 @@ flowchart TD
 3. Select **League → Share this park**. Select a confirmed Matchup.json to list both clubs. Choose the stadium owner. You can also enter the club ID directly.
 4. Confirm that you can share the images. Save the release. Give the original file to the commissioner. Keep the ISO and the built texture folder private.
 
-**Open design** reads old park designs and new park releases. **Save design** and **Export pack** are for stock gameplay only. Use **Field layout** to change the wall or hazards. Save a study to keep those settings. Use a new name for a revision.
+**Open design** reads old park designs and new park releases. **Save design** and **Export pack** are for stock gameplay only. Change a wall in [**Walls**](WALLS.md), for private offline games only: league sharing stays closed while a wall is changed. **Hazard study** plans hazards in the parks that have the choice. Save a study to keep those settings. Use a new name for a revision.
 
 ### Commissioner
 

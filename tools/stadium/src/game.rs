@@ -59,6 +59,11 @@ impl Game {
         Scene::new(self.file(slot)?)
     }
 
+    /// An unpacked stadium file, for the wall tool, which checks it itself.
+    pub fn stadium(&self, slot: usize) -> Result<Vec<u8>> {
+        self.file(slot)
+    }
+
     fn file(&self, slot: usize) -> Result<Vec<u8>> {
         self.disc
             .load("ZZZZ.dat", self.dol.desc(STADIUM_FILES, slot)?, 0)

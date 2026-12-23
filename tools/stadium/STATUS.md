@@ -1,6 +1,6 @@
 # Stadium editor: status
 
-Updated 2026-12-23. Tested on Linux. There is no download yet.
+Updated 2026-12-23. Tested on Linux. GitHub builds and starts the Windows version, but nobody has used it with a game yet.
 
 ## Works
 - 114 surfaces across the six parks and Toy Field, with a 3D preview made from the user's own disc. A marked test design on all of them
@@ -13,19 +13,27 @@ Updated 2026-12-23. Tested on Linux. There is no download yet.
 - PNG import, placement, save and reopen, conflict check, all-or-nothing export to a new folder
 - Every surface is proven again on the user's disc before each export
 
-## Walls, a separate offline tool
-- `python3 geometry/window.py`: pick a park, edit its outfield wall, build a private copy. Six of seven parks, not Toy Field.
-  Limits, checks and live results: [docs/WALLS.md](docs/WALLS.md). Never for NetPlay or league games.
-- `geometry/geometry.py` keeps the first Mario Stadium wall studies. See [docs/GEOMETRY_WRITER.md](docs/GEOMETRY_WRITER.md).
+## Walls, for private offline games only
+- **Walls** in the same window and program: drag or type, live check, the real changed park in 3D with the user's art, and a private copy
+  that is compared byte for byte. Six of seven parks, not Toy Field. Also on the command line. No Python needed.
+  Limits, checks and live results: [docs/WALLS.md](docs/WALLS.md). Never for NetPlay or league games, and league sharing stays closed.
+- The old **Field layout** is no longer a second wall tool. It shows only when an older study is opened, and moves over with one button.
+  For the parks with hazard choices it is now called **Hazard study**.
+- Python stays as the reference (`geometry/`). Only Python has the Chicago backdrop and the hazard plans. `geometry/geometry.py` keeps the
+  first Mario Stadium wall studies. See [docs/GEOMETRY_WRITER.md](docs/GEOMETRY_WRITER.md).
 
 ## Tested on Linux, USA revision 0
 | Command, from `tools/stadium` | Result |
 |---|---|
-| `MSSB_DISC=... cargo test -- --include-ignored` | 37 passed with an ISO, and the one folder-only test passed with an extracted game |
-| `cargo clippy --all-targets` | no warnings |
-| `node --test tests/layout.test.mjs` | 11 passed |
+| `cargo test --locked` without a game | 48 passed. The wall checks and a whole copy run on an invented park and game |
+| `MSSB_DISC=FOLDER WALL_CASES=NEW.json cargo test -- --include-ignored` | 57 passed with an extracted folder. With an ISO one folder-only test cannot run |
+| Python against the program | two runs of 2,086 cases (most walls are in both) and one full copy per park, all identical |
+| `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` | clean |
+| `node --test tests/*.test.mjs` | 21 passed |
 | `node tests/window.mjs` (variables in README) | passed with 3D and without |
-| `python3 audit.py DISC` | 1,571 files searched, 0 failed |
+| `python3 audit.py DISC` | 1,571 files searched, 0 failed (not repeated for the walls) |
+
+`python3 geometry/wall_cases.py DISC NEW.json` makes the Python answers for `WALL_CASES`. It takes about 8 minutes.
 
 Covered: wrong revision and patched games, changed textures, blend, shape and direction, unknown surfaces,
 bad pictures, extreme numbers, reserved folder names, existing folders, links, locked folders, no leftovers,

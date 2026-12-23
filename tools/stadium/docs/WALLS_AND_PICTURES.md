@@ -1,13 +1,14 @@
 # One park with a changed wall and changed pictures
 
-The two tools stay separate: Park Editor makes a **texture pack**, the [wall tool](WALLS.md) makes a **private copy of the game**. Nothing merges them
-yet. This page says how the two results fit together, and what a later join must watch.
+Park Editor does both, in two modes with two results: **Pictures** makes a **texture pack**, [**Walls**](WALLS.md) makes a **private copy of the game**.
+The 3D view shows them together. This page says how the two results fit together in the game.
 
 ## Using both today
 
-1. Design the pictures in Park Editor with your **clean** disc. It refuses a changed game on purpose.
-2. Build the wall copy with `geometry/window.py`.
-3. Play the copy in Rio, offline, with the exported pack turned on.
+1. Open your **clean** game in Park Editor. It refuses a changed game on purpose.
+2. In **Pictures**, design the art and choose **Export pack**.
+3. In **Walls**, change the wall and choose **Build private copy**.
+4. Play the copy in Rio, offline, with the exported pack turned on.
 
 No extra step is needed. The wall tool leaves every picture in the park file byte-identical, and Rio finds a replacement by those bytes.
 The wall copy stays private and offline. The pack alone is still fine for the league.
@@ -19,10 +20,11 @@ The wall copy stays private and offline. The pack alone is still fine for the le
 | Park and wall | Pack | Result |
 |---|---|---|
 | Mario Stadium: left field 7.5 high, center 4 closer ("Tall left field" and "Shorter center" together) | Moonlight Park | Art on every part of the wall, 3-inning game finished |
+| Mario Stadium: left field **12 high**, center 4 closer, made in the new window | Moonlight Park | Art on every part of the wall, no gap or missing picture, 3-inning game finished. Stars and bunting are three times as tall |
 | Peach Garden: left wall 9 high, right wall 4 closer | Ivy Lane Grounds | Art on every part of the wall, 3-inning game finished after one extra inning |
 
-In both games the solid park and the drawn corners in memory were the changed file exactly, and Rio logged no errors.
-Not tried: other parks, night, higher walls, the Chicago backdrop with a pack, Windows and Mac.
+In all three games the solid park and the drawn corners in memory were the changed file exactly, and Rio logged no errors.
+Not tried: other parks, night, the Chicago backdrop with a pack, Windows and Mac.
 
 ## What happens to a picture on a moved wall
 
@@ -63,10 +65,9 @@ If the **whole** wall is raised by the same amount, prepare the art for the new 
 | Peach Garden | Garden wall | 6.8 by 8.0 | Foul pole pennants |
 | DK Jungle | Earth walls | 15.3 by 6.4 | Planks at the log dam |
 
-## If the two tools are joined later
+## How the program keeps them apart
 
-- Keep the order: read the clean disc, check the pictures, then move the wall. Never let the picture side read a changed park file.
-- Show the stretch in the 3D preview by drawing the wall tool's finished park, not the original.
-- Offer to correct the art only when every point of the wall changes by the same factor. Otherwise warn.
-- A correct fix for partial walls is new texture coordinates in the park file. That belongs to the wall tool, and it needs its own checks.
-- Keep the two exports apart. A pack is safe to share; a park file or a disc image never is.
+- It reads only the clean game. The pictures are checked against it, and the wall is changed afterwards in the private copy.
+- The 3D view draws the finished changed park file, so it shows the stretch and the bent lines.
+- A pack is safe to share. The private copy never is. League sharing stays closed while a wall is changed.
+- It does not correct art for a taller wall. A correct fix for partial walls is new texture coordinates in the park file, which needs its own checks.

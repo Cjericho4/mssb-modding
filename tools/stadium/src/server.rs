@@ -1,11 +1,16 @@
 //! A small HTTP server for the editor window. It listens on this computer only.
 use crate::{
     catalog::{PARKS, Park, park},
+    copy,
     design::{Design, MAX_PICTURE, Project, clean, picture},
     export::{self, conflicts, write},
     game::{Game, Loaded, Version},
-    live, preflight, release,
-    scene::Batch,
+    live,
+    parkfile::ParkFile,
+    paths, preflight, release,
+    scene::{Batch, Scene},
+    wallcheck,
+    walls::{self, Changes, Shape},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use mssb_clone_core::{Error, Result, custom_textures::rgba_png};
@@ -38,6 +43,8 @@ assets! {
     "/match.mjs" => "text/javascript", "../ui/match.mjs";
     "/layout.mjs" => "text/javascript", "../ui/layout.mjs";
     "/layout.css" => "text/css", "../ui/layout.css";
+    "/walls.mjs" => "text/javascript", "../ui/walls.mjs";
+    "/walls.css" => "text/css", "../ui/walls.css";
     "/view.mjs" => "text/javascript", "../ui/view.mjs";
     "/style.css" => "text/css", "../ui/style.css";
     "/samples/moonlight.json" => "application/json", "../samples/Moonlight Park.park.json";
@@ -54,6 +61,19 @@ assets! {
 struct State {
     game: Option<Game>,
     parks: HashMap<&'static str, Arc<Loaded>>,
+    /// Original stadium files, for the walls.
+    files: HashMap<&'static str, Arc<Vec<u8>>>,
+}
+
+/// A private copy that is being made or compared, or the last one.
+#[derive(Default)]
+struct Job {
+    running: bool,
+    stop: bool,
+    note: String,
+    part: f64,
+    error: Option<String>,
+    done: Option<Value>,
 }
 
 /// One visit to the real game, running or finished.
@@ -74,6 +94,7 @@ pub struct Server {
     state: Mutex<State>,
     photos: Arc<Mutex<Photos>>,
     rio: Mutex<Option<PathBuf>>,
+    job: Arc<Mutex<Job>>,
 }
 
 fn err<T>(message: impl Into<String>) -> Result<T> {
@@ -115,6 +136,43 @@ struct PhotoInput {
     /// Also visit the original park, for comparison.
     original: bool,
     night: bool,
+}
+/// A wall as the window holds it: point number, height and move toward home.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WallInput {
+    park: String,
+    #[serde(default)]
+    name: String,
+    points: Vec<(usize, f64, f64)>,
+}
+
+impl WallInput {
+    fn read(&self) -> Result<(&'static walls::Wall, Changes)> {
+        let wall =
+            walls::wall(&self.park).ok_or_else(|| Error::new("Choose one of the parks.".into()))?;
+        let mut changes = Changes::new();
+        for &(i, top, inward) in &self.points {
+            let known = i < wall.points.len() && top.is_finite() && inward.is_finite();
+            if !known || changes.insert(i, (top, inward)).is_some() {
+                return err("The wall has an unknown point.");
+            }
+        }
+        Ok((wall, changes))
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CopyInput {
+    wall: WallInput,
+    folder: String,
+    name: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CompareInput {
+    folder: String,
+    check: String,
 }
 #[derive(Deserialize)]
 struct ProjectInput {
@@ -220,7 +278,7 @@ fn browse(path: &str) -> Result<Value> {
     } else {
         PathBuf::from(path)
     };
-    let Ok(dir) = start.canonicalize() else {
+    let Ok(dir) = paths::real(&start) else {
         return err("That folder does not exist.");
     };
     let dir = if dir.is_dir() {
@@ -274,6 +332,7 @@ impl Server {
             state: Mutex::default(),
             photos: Arc::default(),
             rio: Mutex::default(),
+            job: Arc::default(),
         })
     }
 
@@ -293,7 +352,7 @@ impl Server {
         let mut state = lock(&self.state);
         *state = State {
             game: Some(game),
-            parks: HashMap::new(),
+            ..State::default()
         };
         Ok(parks())
     }
@@ -365,6 +424,158 @@ impl Server {
             lock(&photos).running = false;
         });
         Ok(Value::Null)
+    }
+
+    /// The original stadium file of a park.
+    fn stadium(&self, wall: &'static walls::Wall) -> Result<Arc<Vec<u8>>> {
+        let mut state = lock(&self.state);
+        if let Some(file) = state.files.get(&*wall.slug) {
+            return Ok(file.clone());
+        }
+        let Some(game) = &state.game else {
+            return err("Choose your game first.");
+        };
+        let file = Arc::new(game.stadium(wall.slot)?);
+        state.files.insert(&wall.slug, file.clone());
+        Ok(file)
+    }
+
+    /// Everything the window needs to show a park's wall and its limits.
+    fn wall(&self, id: &str) -> Result<Value> {
+        let Some(wall) = walls::wall(id) else {
+            return err("Choose one of the parks.");
+        };
+        let mut field = Vec::new();
+        for t in ParkFile::read(&self.stadium(wall)?)?.collision.triangles() {
+            let low = t.iter().map(|v| v.at[1]).fold(f64::NEG_INFINITY, f64::max);
+            if t.iter().all(|v| v.at[0].abs() < 95.0 && v.at[2] < 130.0) {
+                let place = |v: f64| (v * 10.0).round() / 10.0;
+                let spots: Vec<_> = t
+                    .iter()
+                    .flat_map(|v| [place(v.at[0]), place(v.at[2])])
+                    .collect();
+                field.push((-low, t[2].kind & 0x7f, spots));
+            }
+        }
+        // The highest surfaces last, so they cover what is under them.
+        field.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let iso = lock(&self.state)
+            .game
+            .as_ref()
+            .is_some_and(|g| g.root().is_file());
+        Ok(json!({
+            "park": wall.slug, "editable": wall.editable, "why": wall.why, "notes": wall.notes, "points": wall.points,
+            "sideways": wall.points.iter().map(walls::sideways).collect::<Vec<_>>(),
+            "examples": wall.examples.iter().map(|(name, e)| json!({
+                "name": name, "about": e.about, "points": e.points.iter().map(|r| (r.point, r.top, r.inward)).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+            "original": Shape::new(wall, &Changes::new()).corners(), "fixed": wall.fixed, "iso": iso,
+            "field": field.into_iter().map(|(_, kind, spots)| (kind, spots)).collect::<Vec<_>>(),
+        }))
+    }
+
+    /// The changed wall: every problem, the full check, and the real new places of everything drawn that moved.
+    fn shape(&self, input: &WallInput) -> Result<Value> {
+        let (wall, changes) = input.read()?;
+        let changes = walls::real(wall, &changes);
+        let corners = Shape::new(wall, &changes).corners();
+        let problems = walls::problems(wall, &changes);
+        if changes.is_empty() || !wall.editable {
+            return Ok(
+                json!({"corners": corners, "problems": problems, "changed": false, "drawn": []}),
+            );
+        }
+        let stock = self.stadium(wall)?;
+        let (mut error, mut checks) = (None, 0);
+        if problems.is_empty() {
+            match wallcheck::build(&stock, wall, &changes) {
+                Ok(built) => {
+                    checks = built.report["validation"]["checks"]
+                        .as_array()
+                        .map_or(0, Vec::len)
+                }
+                Err(e) => error = Some(e.message),
+            }
+        }
+        // Shown even when it is refused, so the user sees what is wrong with it.
+        let mut drawn = Vec::new();
+        if let (Some(p), Ok(file)) = (park(&wall.slug), wallcheck::shaped(&stock, wall, &changes)) {
+            let batches = Scene::new(file)?.batches()?;
+            let loaded = self.park(p.id)?;
+            for (i, (new, old)) in batches.iter().zip(&loaded.day.batches).enumerate() {
+                if new.position != old.position {
+                    drawn.push(json!({"batch": i, "position": floats(new.position.iter().flatten().copied())}));
+                }
+            }
+        }
+        Ok(json!({
+            "corners": corners, "problems": problems, "error": error, "checks": checks, "changed": true, "drawn": drawn,
+        }))
+    }
+
+    /// Run slow work beside the window. `/api/job` tells how far it is.
+    fn start(
+        &self,
+        work: impl FnOnce(&mut copy::Progress) -> Result<Value> + Send + 'static,
+    ) -> Result<Value> {
+        let mut job = lock(&self.job);
+        if job.running {
+            return err("The editor is still busy with another copy.");
+        }
+        *job = Job {
+            running: true,
+            ..Job::default()
+        };
+        drop(job);
+        let job = self.job.clone();
+        std::thread::spawn(move || {
+            let result = work(&mut |note, part| {
+                let mut j = lock(&job);
+                (j.note, j.part) = (note.into(), part);
+                if j.stop {
+                    return err("Stopped. Nothing was kept.");
+                }
+                Ok(())
+            });
+            let mut j = lock(&job);
+            match result {
+                Ok(v) => j.done = Some(v),
+                Err(e) => j.error = Some(e.message),
+            }
+            j.running = false;
+        });
+        Ok(Value::Null)
+    }
+
+    /// Make a private copy of the user's game with a changed wall.
+    fn copy(&self, input: CopyInput) -> Result<Value> {
+        let (wall, changes) = input.wall.read()?;
+        export::folder_name(&input.name)?;
+        let raw = walls::design(wall, &input.wall.name, &changes);
+        walls::parse(raw.as_bytes())?;
+        let source = match &lock(&self.state).game {
+            Some(game) => game.root().clone(),
+            None => return err("Choose your game first."),
+        };
+        if !source.is_file() {
+            return err(
+                "A private copy needs your game as one .iso file. You opened an extracted folder. Restart the editor and choose the .iso.",
+            );
+        }
+        let Ok(parent) = paths::real(Path::new(&input.folder)) else {
+            return err("Choose an existing folder for the copy.");
+        };
+        let folder = parent.join(&input.name);
+        if std::fs::symlink_metadata(&folder).is_ok() {
+            return err(format!(
+                "\"{}\" already exists there. Choose a new name. Nothing was changed.",
+                input.name
+            ));
+        }
+        self.start(move |say| {
+            let record = copy::make(&source, raw.as_bytes(), &folder, say)?;
+            Ok(json!({"folder": folder, "game": folder.join(copy::COPY), "record": record}))
+        })
     }
 
     /// Serve until the process ends.
@@ -534,6 +745,44 @@ impl Server {
                     "rio": *lock(&self.rio),
                 }))
             }
+            "/api/walls" => self.wall(&body::<ParkInput>(bytes)?.park),
+            "/api/shape" => self.shape(&body(bytes)?),
+            "/api/wall-open" => {
+                let (wall, name, changes) = walls::parse(bytes)?;
+                let points: Vec<_> = changes
+                    .iter()
+                    .map(|(i, (top, inward))| (i, top, inward))
+                    .collect();
+                Ok(json!({"park": wall.slug, "name": name, "points": points}))
+            }
+            "/api/wall-save" => {
+                let input: WallInput = body(bytes)?;
+                let (wall, changes) = input.read()?;
+                let text = walls::design(wall, &input.name, &changes);
+                walls::parse(text.as_bytes())?;
+                Ok(json!({"text": text}))
+            }
+            "/api/space" => {
+                let folder = body::<PathInput>(bytes)?.path;
+                Ok(json!({"free": copy::free_space(Path::new(&folder))?, "needed": copy::NEEDED}))
+            }
+            "/api/copy" => self.copy(body(bytes)?),
+            "/api/compare" => {
+                let input: CompareInput = body(bytes)?;
+                self.start(move |say| {
+                    copy::compare_text(Path::new(&input.folder), input.check.as_bytes(), say)
+                })
+            }
+            "/api/job" => {
+                let j = lock(&self.job);
+                Ok(
+                    json!({"running": j.running, "note": j.note, "part": j.part, "error": j.error, "done": j.done}),
+                )
+            }
+            "/api/job-stop" => {
+                lock(&self.job).stop = true;
+                Ok(Value::Null)
+            }
             "/api/stop" => {
                 lock(&self.photos).stop = true;
                 Ok(Value::Null)
@@ -620,6 +869,113 @@ mod tests {
         assert!(
             post(address, key, "/api/park", "{\"park\":\"mario-stadium\"}")
                 .contains("Choose your game first")
+        );
+    }
+
+    /// Windows answers with `\\?\\` paths. Nobody should see one, and what is shown must open again.
+    #[test]
+    fn the_folder_list_shows_paths_people_can_use() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join("Ébène games");
+        std::fs::create_dir_all(folder.join("inside")).unwrap();
+        std::fs::write(folder.join("a game.iso"), b"").unwrap();
+        for ask in [folder.clone(), folder.join("a game.iso")] {
+            let answer = browse(ask.to_str().unwrap()).unwrap();
+            for key in ["path", "parent"] {
+                assert!(!answer[key].as_str().unwrap().contains(r"\\?\"), "{answer}");
+            }
+            assert_eq!(
+                (&answer["games"][0], &answer["folders"][0]),
+                (&json!("a game.iso"), &json!("inside"))
+            );
+            assert_eq!(browse(answer["path"].as_str().unwrap()).unwrap(), answer);
+        }
+        assert!(
+            !browse("").unwrap()["path"]
+                .as_str()
+                .unwrap()
+                .contains(r"\\?\")
+        );
+        assert!(browse("no such folder").is_err());
+    }
+
+    #[test]
+    fn wall_requests_without_a_game() {
+        let server = Server::bind(0).unwrap();
+        let call = |url: &str, body: &str| server.call(url, body.as_bytes());
+        let text = walls::design(
+            walls::wall("yoshi-park").unwrap(),
+            "Porch",
+            &[(4, (8.0, 5.0))].into(),
+        );
+        let opened = call("/api/wall-open", &text).unwrap();
+        assert_eq!(
+            opened,
+            json!({"park": "yoshi-park", "name": "Porch", "points": [[4, 8.0, 5.0]]})
+        );
+        assert_eq!(
+            call("/api/wall-save", &opened.to_string()).unwrap()["text"],
+            text
+        );
+        let refused = |url: &str, body: Value| call(url, &body.to_string()).unwrap_err().message;
+        for points in [json!([[99, 5, 0]]), json!([[1, 5, 0], [1, 5, 0]])] {
+            assert!(
+                refused(
+                    "/api/shape",
+                    json!({"park": "yoshi-park", "points": points})
+                )
+                .contains("unknown point")
+            );
+        }
+        assert!(
+            refused(
+                "/api/shape",
+                json!({"park": "yoshi-park", "points": [[1, 5, 0]]})
+            )
+            .contains("Choose your game first")
+        );
+        assert!(refused("/api/walls", json!({"park": "moon"})).contains("Choose one of the parks"));
+        let wall = json!({"park": "yoshi-park", "name": "Porch", "points": [[4, 8, 5]]});
+        assert!(
+            refused(
+                "/api/copy",
+                json!({"wall": wall, "folder": "", "name": "x/y"})
+            )
+            .contains("Name the folder")
+        );
+        assert!(
+            refused(
+                "/api/copy",
+                json!({"wall": wall, "folder": "", "name": "x"})
+            )
+            .contains("Choose your game first")
+        );
+        assert!(
+            call(
+                "/api/space",
+                &json!({"path": std::env::temp_dir()}).to_string()
+            )
+            .unwrap()["free"]
+                .as_u64()
+                .unwrap()
+                > 0
+        );
+        // A failed comparison ends the job and leaves its reason.
+        call(
+            "/api/compare",
+            &json!({"folder": "no such folder", "check": "{}"}).to_string(),
+        )
+        .unwrap();
+        let job = loop {
+            let job = call("/api/job", "").unwrap();
+            if job["running"] == false {
+                break job;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert!(
+            job["error"].as_str().unwrap().contains("could not be read"),
+            "{job}"
         );
     }
 }

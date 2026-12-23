@@ -1,7 +1,14 @@
 # Park Editor
 
-Change the pictures of any park, from one banner to the whole look. See it in 3D and in your own game, and export
-a texture pack for Project Rio 2.3.0. It works offline and only reads your game.
+Change the pictures of any park, from one banner to the whole look, and change its outfield wall. See it in 3D and in your own
+game. It is one program, works offline, needs nothing else installed, and only reads your game.
+
+The two buttons at the top choose what you work on:
+
+- **Pictures** makes a texture pack for Project Rio 2.3.0. It is safe to share and can be approved for league games.
+- **Walls** makes a private second copy of your game with a different outfield wall. It is for offline games only.
+
+## Pictures
 
 1. Start `mssb-park-editor` and choose your clean USA ISO or extracted disc folder.
 2. Pick a park and a surface, then drop in a PNG. Adjust its size and position.
@@ -9,6 +16,20 @@ a texture pack for Project Rio 2.3.0. It works offline and only reads your game.
    **Sample parks** opens a finished design to start from: Moonlight Park (Mario Stadium) or Ivy Lane Grounds (Peach Garden).
 4. **Export pack** creates a new folder. Put it in Rio's texture packs and turn it on in the Texture
    Pack Manager, above any stadium theme. Turn it off to get the original park back.
+
+## Walls
+
+1. Pick a park and choose **Walls**. **Start from** has the original wall and a few examples.
+2. Drag a point in the two drawings, or type its height and how far it moves toward home. The limits and their reasons are beside it.
+   With the keyboard, Left and Right pick a point and Up and Down move it. Page Up and Page Down take bigger steps.
+3. The 3D view shows the real changed park with your own pictures on it. The box at the bottom right runs the full check after every change.
+4. **Save wall** keeps a small `.park-walls.json` with your changes and no game data.
+5. **Build private copy** writes the game into a new folder. It needs about 1.5 GB and often takes less than a minute.
+
+Never share the copy: it is your game. Keep it out of NetPlay, ranked play and league games. **Compare copies** checks that a friend
+who built the same wall has exactly the same game. Six of the seven parks can change. Limits, checks and results: [Walls](docs/WALLS.md).
+
+## Playing together
 
 Each player sees the packs on their own computer, so both players need the same pack to see the same art.
 
@@ -37,10 +58,10 @@ and Rio's own web requests are sent to a closed port, so it stays offline. A vis
 It was tested on Linux only.
 
 League exports change pictures only. Collision, hazards, stats and stadium IDs stay the same.
-To change the outfield wall of a park, open the [Offline Workshop](docs/WORKSHOP.md) with `python3 geometry/window.py`,
-pick the park and edit its [wall](docs/WALLS.md). The workshop also builds Mario Stadium studies saved in **Field layout**,
-tests a backdrop and checks a hazard plan. The [geometry checker](geometry/RELEASE.md)
-still works without writing a game. Keep modified games and hazard pages out of NetPlay and league play.
+While a wall is changed, the program refuses to share the park with a league and says why.
+
+Two older studies still need Python: the Chicago backdrop and the hazard plans, in the [Offline Workshop](docs/WORKSHOP.md). The
+[geometry checker](geometry/RELEASE.md) still works without writing a game. Keep modified games and hazard pages out of NetPlay and league play.
 
 A changed wall and changed pictures can go together: [how](docs/WALLS_AND_PICTURES.md).
 
@@ -54,6 +75,17 @@ mssb-park-editor photograph GAME RIO mario-stadium NEW_FOLDER --night       # th
 `RIO` is the program you normally start: `ProjectRio.exe`, `Project Rio.app` or the Linux AppImage. The code that moves the camera is in
 `src/tour.s`. It runs only in the temporary folder.
 
+## Walls from the command line
+
+```
+mssb-park-editor walls parks                                        # every park and why
+mssb-park-editor walls show yoshi-park                              # points, limits, reasons, examples
+mssb-park-editor walls check GAME --park yoshi-park 4:top=8 4:in=2
+mssb-park-editor walls check GAME MY.park-walls.json
+mssb-park-editor walls build GAME.iso NEW_FOLDER MY.park-walls.json
+mssb-park-editor walls compare MY_FOLDER THEIR.Park.check.json
+```
+
 ## Build and test
 
 Run from `tools/stadium`:
@@ -61,8 +93,9 @@ Run from `tools/stadium`:
 ```
 cargo build --release
 cargo test
-MSSB_DISC=/path/to/disc cargo test -- --include-ignored
-node --test tests/layout.test.mjs
+python3 geometry/wall_cases.py /path/to/disc NEW.json                       # once, 8 minutes: the Python answers for the walls
+MSSB_DISC=/path/to/disc WALL_CASES=NEW.json cargo test -- --include-ignored
+node --test tests/*.test.mjs
 MSSB_DISC=disc PLAYWRIGHT=node_modules/playwright PARK_EDITOR=target/release/mssb-park-editor node tests/window.mjs
 ```
 

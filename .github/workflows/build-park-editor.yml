@@ -48,7 +48,7 @@ jobs:
       run: |
         cargo test --release --locked
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        node --test tests/layout.test.mjs
+        node --test tests/layout.test.mjs tests/walls.test.mjs
 
     - name: Build the .exe
       run: cargo build --release --locked
@@ -75,9 +75,16 @@ jobs:
           "Page, sample and folder list work. Starts in $($state.path)"
         } finally { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
 
-    - name: Upload the .exe
+    - name: Gather the download
+      run: |
+        New-Item -ItemType Directory download | Out-Null
+        Copy-Item target/release/mssb-park-editor.exe download/
+        Copy-Item docs/START_HERE.txt 'download/Start here.txt'
+        Copy-Item ../../LICENSE download/LICENSE.txt
+
+    - name: Upload the download
       uses: actions/upload-artifact@v4
       with:
         name: MSSB-Park-Editor-Windows
-        path: tools/stadium/target/release/mssb-park-editor.exe
+        path: tools/stadium/download/
         if-no-files-found: error

@@ -13,6 +13,141 @@ const work=await mkdtemp(join(tmpdir(),"park-window-"));
 const app=spawn(PARK_EDITOR,["--no-open","--game",MSSB_DISC],{stdio:["ignore","pipe","inherit"]});
 const url=await new Promise(ok=>app.stdout.on("data",d=>{const m=/http\S+/.exec(d);if (m) ok(m[0]);}));
 
+/** The wall editor, from the keyboard to a finished private copy. */
+async function walls(page,name,{ready,wall,verdict,saved}) {
+  const changes=async()=>(await wall()).changes,flat=name!=="3D";
+  // The pictures and the wall are shown together, from the real changed file.
+  if (!flat) {
+    const heights=()=>page.evaluate(()=>{const v=window.parkEditor.view,m=v.meshes.filter((_,i)=>v.moved.has(i));
+      return [v.moved.size,Math.max(...m.flatMap(x=>{const a=x.geometry.attributes.position.array,out=[];
+        for (let i=0;i<a.length;i+=3) if (a[i]<-41 && a[i]>-56 && Math.hypot(a[i],a[i+2])<85) out.push(a[i+1]);return out;})),v.own.size];});
+    const [moved,top,own]=await heights();
+    assert.ok(moved>3 && Math.abs(top-7.4)<0.06 && own===1,`moved ${moved} pieces, top ${top}, pictures ${own}`);
+    await page.click("#compare");assert.equal((await heights())[0],0);
+    await page.click("#compare");assert.equal((await heights())[0],moved);
+    assert.equal(await page.evaluate(()=>window.parkEditor.view.marks.children.length),15,"outline and one dot per point");
+  }
+  // Undo reaches back past the study, and redo returns.
+  await page.click("#undo");assert.deepEqual(await changes(),[]);
+  assert(await page.locator("#buildWall").isDisabled() && await page.locator("#saveWall").isDisabled());
+  await page.keyboard.press("Control+Shift+z");assert.equal((await changes()).length,4);
+  await page.click("#reset-wall");await verdict("Original wall");
+
+  // Keyboard only: pick center in the drawing from home, raise it, move on, then bring it closer in the drawing from above.
+  await page.locator('.plans figure:nth-child(2) .w-dot[tabindex="0"]').focus();
+  for (let i=0;i<14;i++) await page.keyboard.press("ArrowLeft");
+  for (let i=0;i<8;i++) await page.keyboard.press("ArrowRight");
+  for (const k of ["PageUp","PageUp","ArrowUp"]) await page.keyboard.press(k);
+  assert.deepEqual(await changes(),[[8,6.1,0]]);
+  await page.locator('.plans figure:nth-child(1) .w-dot[tabindex="0"]').focus();
+  for (const k of ["PageDown","PageDown","ArrowDown"]) await page.keyboard.press(k);
+  assert.deepEqual(await changes(),[[8,6.1,2.1]]);
+  assert.equal(await page.evaluate(()=>document.activeElement.getAttribute("aria-valuetext")),"2.1 units");
+  await verdict("Passed");
+
+  // A check that answers while someone types must not wipe the typing.
+  let answer;const held=new Promise(r=>{answer=r;});
+  await page.route("**/api/shape",async r=>{await held;await r.continue();});
+  await page.locator("#wall-top").press("ArrowUp");
+  const waiting=await changes();assert.notDeepEqual(waiting,[[8,6.1,2.1]]);
+  await page.fill("#wall-top","9");
+  const arrived=page.waitForResponse("**/api/shape");answer();await arrived;await verdict("Passed");
+  assert.equal(await page.inputValue("#wall-top"),"9");
+  await page.locator("#wall-top").press("Enter");assert.deepEqual(await changes(),[[8,9,2.1]]);
+  await page.unroute("**/api/shape");
+  while (JSON.stringify(await changes())!=="[[8,6.1,2.1]]") await page.click("#undo");
+
+  // Typing stays inside the limits. Dragging is one step to undo.
+  await page.fill("#wall-top","50");await page.locator("#wall-top").press("Enter");
+  assert.equal(await page.inputValue("#wall-top"),"12");
+  await page.fill("#wall-top","");await page.locator("#wall-top").press("Enter");
+  assert.equal(await page.inputValue("#wall-top"),"12");
+  await page.click("#undo");
+  const dot=await page.locator('.plans figure:nth-child(2) .w-dot[aria-current="true"] .w-mark').boundingBox();
+  const [x,y]=[dot.x+dot.width/2,dot.y+dot.height/2];
+  await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x,y-40,{steps:9});await page.mouse.move(x,y-30,{steps:4});await page.mouse.up();
+  const [[,high]]=await changes();assert.ok(high>6.5 && high<12,"dragged to "+high);
+  await page.click("#undo");assert.deepEqual(await changes(),[[8,6.1,2.1]]);
+  await page.locator("#slide-top").fill("9");await page.click("#undo");assert.deepEqual(await changes(),[[8,6.1,2.1]]);
+
+  // A whole part of the field at once. Poles keep their place. Too sharp a wall is refused with a reason, and cannot be built.
+  await page.selectOption("#wall-area","Left field");await page.selectOption("#wall-point","3");
+  await page.fill("#wall-top","6");await page.locator("#wall-top").press("Enter");
+  assert.deepEqual((await changes()).filter(c=>c[1]===6).map(c=>c[0]),[0,1,2,3,4,5]);
+  await page.selectOption("#wall-area","This point");await page.click("#reset-wall");
+  await page.selectOption("#wall-point","9");
+  await page.fill("#wall-top","12");await page.locator("#wall-top").press("Enter");
+  await page.fill("#wall-inward","8");await page.locator("#wall-inward").press("Enter");
+  await verdict("too sharp");
+  await page.click("#buildWall");await page.waitForFunction(()=>document.getElementById("message").textContent.includes("too sharp"));
+
+  // A wall design holds no pictures and no game data, and opens beside the pictures of the same park.
+  await page.selectOption("#wall-start","Shorter center");await verdict("Passed");
+  await page.fill("#name","Harbor wall");
+  const [d]=await Promise.all([page.waitForEvent("download"),page.click("#saveWall")]);
+  assert.equal(d.suggestedFilename(),"Harbor wall.park-walls.json");
+  const text=await readFile(await d.path(),"utf8"),file=join(work,name+".park-walls.json");await writeFile(file,text);
+  assert.deepEqual([JSON.parse(text).name,JSON.parse(text).points.length,text.length<2000],["Harbor wall",8,true]);
+  await page.click("#picturesMode");
+  assert(await page.locator("#export").isVisible() && await page.locator("#plans").isHidden());
+  assert.equal(await page.inputValue("#name"),"Harbor Foxes");
+  await page.click("#export");assert.match(await page.locator("#dialog").innerText(),/changed wall is not in the pack/);
+  await page.getByRole("button",{name:"Cancel"}).click();
+  // A league never gets a changed wall.
+  await page.click("#league");await page.locator(".league-action",{hasText:"Share this park"}).click();
+  assert.match(await page.locator("#dialog").innerText(),/always uses the original wall/);
+  await page.getByRole("button",{name:"Close",exact:true}).click();
+  await page.click("#wallsMode");await page.click("#reset-wall");
+  await page.setInputFiles("#project",file);await page.waitForFunction(()=>window.parkEditor.wall.name==="Harbor wall");
+  assert.equal((await changes()).length,8);await verdict("Passed");
+  await page.setInputFiles("#project",{name:"x.json",mimeType:"application/json",buffer:Buffer.from(text.replace("yoshi","x").replace('"point": 8','"point": 80'))});
+  await page.waitForFunction(()=>document.getElementById("message").textContent.includes("no point 80"));
+
+  // The private copy: a taken name is refused, stopping keeps nothing, and a finished copy can be compared.
+  const folder=await mkdtemp(join(work,"copies "));
+  await page.route("**/api/copy",r=>r.continue({postData:JSON.stringify({...r.request().postDataJSON(),folder})}));
+  await page.click("#buildWall");await page.getByText(/GB free here/).waitFor();
+  const label=page.getByLabel("New folder name"),build=page.getByRole("button",{name:"Build",exact:true});
+  assert.equal(await label.inputValue(),"Mario Stadium - Harbor wall");
+  if (flat || !/\.iso$/i.test(MSSB_DISC)) {
+    await writeFile(join(folder,"taken"),"");await label.fill("taken");await build.click();
+    await page.locator("#dialog [role=alert]").waitFor();
+    assert.deepEqual(await readdir(folder),["taken"]);
+    await page.getByRole("button",{name:"Close",exact:true}).click();
+  } else {
+    await build.click();await page.getByRole("button",{name:"Stop"}).click();
+    await page.getByText("Stopped. Nothing was kept.").waitFor();assert.deepEqual(await readdir(folder),[]);
+    await build.click();await page.getByText("Your copy is ready").waitFor({timeout:180000});
+    if (process.env.WALLS_CAPTURE) await page.screenshot({path:join(process.env.WALLS_CAPTURE,"copy ready.png")});
+    await page.getByRole("button",{name:"Done"}).click();
+    const copy=join(folder,"Mario Stadium - Harbor wall");
+    assert.deepEqual((await readdir(copy)).sort(),["Build.json","Design.park-walls.json","Park.check.json","Private park.iso"]);
+    await page.click("#compareCopies");
+    await page.route("**/api/compare",r=>r.continue({postData:JSON.stringify({...r.request().postDataJSON(),folder:copy})}));
+    const check=await readFile(join(copy,"Park.check.json"),"utf8"),give=buffer=>page.setInputFiles("#dialog input[type=file]",{name:"c.json",mimeType:"application/json",buffer:Buffer.from(buffer)});
+    const go=page.getByRole("button",{name:"Read my copy and compare"});
+    await give(check.replace(/("collisionSha256": ")./,"$1"+"g"));await go.click();await page.getByText("lowercase hex digits").waitFor();
+    await give(check);await go.click();await page.getByText("byte for byte").waitFor({timeout:60000});
+    await page.getByRole("button",{name:"Close",exact:true}).click();
+  }
+  await page.unroute("**/api/copy");
+
+  // Every park has its own wall. Toy Field says why it has none.
+  for (const [park,example] of [["Bowser Castle","Higher walls"],["Wario Palace","Desert fortress"],["Yoshi Park","Deeper park"],["Peach Garden","Closer corners"],["DK Jungle","Closer jungle"]]) {
+    await page.locator("nav .park",{hasText:park}).click();
+    const leave=page.getByRole("button",{name:"Leave without saving"});
+    await leave.click();await ready(park);
+    await page.selectOption("#wall-start",example);await verdict("Passed");
+    if (process.env.WALLS_CAPTURE) {await page.waitForTimeout(600);await page.screenshot({path:join(process.env.WALLS_CAPTURE,name+" "+park+".png")});}
+  }
+  await page.locator("nav .park",{hasText:"Toy Field"}).click();await page.getByRole("button",{name:"Leave without saving"}).click();await ready("Toy Field");
+  await verdict("scoring pads");assert.equal(await page.locator(".w-dot").count(),0);
+  // Opening a wall for another park opens that park, and pictures come back with their own file.
+  await page.setInputFiles("#project",file);await ready("Mario Stadium");await verdict("Passed");
+  assert.equal((await wall()).name,"Harbor wall");
+  await page.click("#picturesMode");
+}
+
 async function session(name,args,init) {
   const browser=await chromium.launch({args,executablePath:process.env.CHROMIUM});
   const page=await browser.newPage({viewport:{width:1280,height:800}});
@@ -157,6 +292,13 @@ async function session(name,args,init) {
       assert.ok(await page.evaluate(()=>window.parkEditor.view.meshes.every(m=>m.material.uniforms.pulse.value<0.01)),"no highlight left on");
       const mine=await colours();assert.ok(mine[0]>150 && mine[1]<60,"picture shown in the park: "+mine);
     } else assert.ok(await page.locator("#no3d").isVisible() && await page.locator("#view").isHidden());
+    // Fresh wall work happens in Walls only. The old field layout comes back when an old study is opened.
+    assert(await page.locator("#layout").isHidden());
+    const study={format:"mssb-park-release",version:1,game:"GYQE01-r0",team:"study",project:JSON.parse(saved),
+      rules:{wall:{left:75,center:0,right:40,bend:0},hazards:"stock"}};
+    const release=join(work,"old.park-release.json");await writeFile(release,JSON.stringify(study));
+    await page.setInputFiles("#project",release);
+    await page.waitForFunction(()=>document.querySelector("#layout").textContent==="Offline layout");
     await page.click("#layout");
     await page.locator(".lay-preset",{hasText:"Green Monster"}).click();
     assert.match(await page.innerText(".lay-proof"),/6 test shots/);
@@ -168,20 +310,30 @@ async function session(name,args,init) {
     await page.click("#saveLayout");
     await page.check("#dialog input[type=checkbox]");
     const [draft]=await Promise.all([page.waitForEvent("download"),page.click("#dialog button.main")]);
-    const study=JSON.parse(await readFile(await draft.path(),"utf8"));
-    assert.equal(study.rules.wall.left,74);
+    const again=JSON.parse(await readFile(await draft.path(),"utf8"));
+    assert.equal(again.rules.wall.left,74);
     await page.click("#dialog button");
     await page.click("#layout");
     await page.locator(".lay-preset",{hasText:"Stock"}).click();
     await page.click("#closeLayout");
-    assert(await page.locator("#export").isEnabled());
+    assert(await page.locator("#export").isEnabled() && await page.locator("#layout").isHidden());
     await page.setInputFiles("#project",await draft.path());
     await page.getByText("Open the other design",{exact:true}).click();
     await page.waitForFunction(()=>document.querySelector("#layout").textContent==="Offline layout");
     await page.click("#layout");
     assert.equal(await page.locator('input[aria-label="Left wall height"]').inputValue(),"74");
-    await page.click("#closeLayout");
+
+    // It moves over into Walls in one step, and then only the new wall exists.
+    const wall=()=>page.evaluate(()=>window.parkEditor.wall),verdict=text=>page.waitForFunction(t=>document.getElementById("verdict")?.textContent.includes(t),text);
+    await page.click("#toWalls");
+    await verdict("Passed all 14 checks");
+    assert.deepEqual((await wall()).changes,[[1,7.4,0],[2,7.4,0],[3,7.4,0],[4,7.4,0]]);
+    assert(await page.locator("#layout").isHidden() && await page.locator("#export").isHidden());
+    assert.match(await page.innerText("#saved"),/Offline wall/);
+    assert.equal(await page.inputValue("#name"),"From an older study");
+    await walls(page,name,{ready,wall,verdict,saved});
     await page.locator("nav .park",{hasText:"Yoshi Park"}).click();
+    // The wall came from a file and did not change, so nobody asks.
     await ready("Yoshi Park");await page.click("#layout");
     await page.locator(".lay-card",{hasText:"More"}).click();
     assert(await page.locator(".lay-warning").isVisible());

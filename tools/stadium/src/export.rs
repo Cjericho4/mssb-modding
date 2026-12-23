@@ -3,6 +3,7 @@ use crate::{
     catalog::Surface,
     design::{self, Project},
     game::{Game, Loaded},
+    paths,
 };
 use mssb_clone_core::{Error, Result, custom_textures::rgba_png};
 use serde::Serialize;
@@ -169,13 +170,13 @@ pub struct Written {
 /// leaves nothing behind.
 pub fn write(game: &Game, project: &Project, parent: &Path, name: &str) -> Result<Written> {
     folder_name(name)?;
-    let Ok(parent) = parent.canonicalize() else {
+    let Ok(parent) = paths::real(parent) else {
         return err("Choose an existing folder to export into.");
     };
     if !parent.is_dir() {
         return err("Choose an existing folder to export into.");
     }
-    let root = game.root().canonicalize()?;
+    let root = paths::real(game.root())?;
     if root.is_dir() && parent.starts_with(&root) {
         return err("Choose a folder outside your game.");
     }

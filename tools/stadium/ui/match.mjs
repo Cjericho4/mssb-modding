@@ -9,7 +9,7 @@ async function read(file,allowed) {
   return {value,text};
 }
 
-export function leagueTools({$,el,dialog,call,browser,download,layout,changed,current,fileName}) {
+export function leagueTools({$,el,dialog,call,browser,download,layout,changed,current,fileName,wall=()=>false}) {
   let team="";
   function experimental() {
     const {wall, hazards}=layout.get();
@@ -28,6 +28,14 @@ export function leagueTools({$,el,dialog,call,browser,download,layout,changed,cu
 
   function author() {
     const {park,project}=current(),study=experimental();
+    // A league park is always played with its original wall.
+    if (wall()) {
+      dialog("This wall is offline only",(form,close)=>{
+        makeForm(form);
+        form.append(note("A league park always uses the original wall. Save your wall in Walls if you want to keep it, then choose Reset wall there to share the pictures."),end(close));
+      });
+      return;
+    }
     dialog(study ? "Save an offline study" : "Share a park with League Desk",(form,close)=>{
       makeForm(form);
       const box=status();
@@ -154,7 +162,7 @@ export function leagueTools({$,el,dialog,call,browser,download,layout,changed,cu
   }
 
   $("layout").onclick=()=>{
-    $("fieldTitle").textContent=current().park.name+" · Field layout";
+    $("fieldTitle").textContent=current().park.name+" · "+$("layout").textContent;
     $("fieldDialog").showModal();
   };
   $("closeLayout").onclick=()=>$("fieldDialog").close();

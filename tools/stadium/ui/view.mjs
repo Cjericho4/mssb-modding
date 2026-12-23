@@ -93,6 +93,7 @@ export class ParkView {
     this.clear();
     this.park=park;this.textures=loaded;this.own=new Map();
     this.sets=park.versions.map(()=>null);
+    this.moved=new Set();this.marks=null;
     this.version(0);
   }
   /** Show the park by day (0) or at night (1). Built the first time it is needed. */
@@ -127,6 +128,45 @@ export class ParkView {
       meshes.push(mesh);group.add(mesh);
     });
     return {group,meshes};
+  }
+  /** Put the drawn corners of a changed wall where the real file has them. Without a list the original comes back. */
+  wall(drawn=[]) {
+    const meshes=this.sets[0].meshes,next=new Set(drawn.map(d=>d.batch));
+    for (const [i,position] of [...[...this.moved].filter(i=>!next.has(i)).map(i=>[i,meshes[i].userData.original]),
+      ...drawn.map(d=>[d.batch,turn(floats(d.position))])]) {
+      const a=meshes[i].geometry.attributes.position;
+      meshes[i].userData.original ??= a.array.slice();
+      a.array.set(position);a.needsUpdate=true;
+    }
+    this.moved=next;this.draw();
+  }
+  /** The original wall as a thin outline, and a dot on every point of the changed one. */
+  mark(original=[],points=[],picked=-1) {
+    if (this.marks) {this.scene.remove(this.marks);this.marks.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});this.marks=null;}
+    if (original.length || points.length) {
+      const g=this.marks=new THREE.Group(),line=new THREE.BufferGeometry(),ends=[];
+      for (let i=1;i<original.length;i++) {
+        const [a,b]=[original[i-1],original[i]];
+        ends.push(a.x,a.top,-a.z,b.x,b.top,-b.z);
+        if (a.run===b.run) ends.push(a.x,0.05,-a.z,b.x,0.05,-b.z);
+      }
+      line.setAttribute("position",new THREE.Float32BufferAttribute(ends,3));
+      const over={depthTest:false,depthWrite:false,transparent:true};
+      g.add(new THREE.LineSegments(line,new THREE.LineBasicMaterial({color:0xffd166,...over})));
+      points.forEach((p,i)=>{
+        const dot=new THREE.Mesh(new THREE.SphereGeometry(i===picked ? 0.75 : 0.45,12,8),
+          new THREE.MeshBasicMaterial({color:i===picked ? 0x4aa8ea : 0xffffff,...over}));
+        dot.position.set(p.x,p.top,-p.z);g.add(dot);
+      });
+      g.traverse(o=>{o.renderOrder=1e6;o.frustumCulled=false;});
+      this.scene.add(g);
+    }
+    this.draw();
+  }
+  /** Stand in the field and look at a place on the wall. */
+  look({x,z,top}) {
+    const far=Math.hypot(x,z),k=(far-Math.min(34,far*0.45))/far;
+    this.stand({eye:[x*k,-9,z*k],target:[x,-top/2,z],zoom:null});
   }
   on(surface) {
     const keys=[surface.key,...surface.twins.map(t=>t.key)];

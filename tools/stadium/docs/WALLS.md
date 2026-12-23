@@ -5,19 +5,22 @@ Changed walls stay out of NetPlay, ranked play and league games. League exports 
 
 ## Open the window
 
-From `tools/stadium`, with Python 3.9 or newer and Tk 8.6 or newer:
+Start `mssb-park-editor`, choose your clean game and a park, then press **Walls** at the top. No Python is needed.
 
-```sh
-python3 geometry/window.py
-```
+1. **Start from** has the original wall and a few examples.
+2. Pick a point in the list on the left, or drag it in one of the two drawings: toward home from above, up or down from home plate. You can also
+   type a height or a move. A negative number moves the wall away from home, where that is allowed.
+3. **Change** applies a value to one point, to left, center or right field, or to the whole wall. Each point stays inside its own limits.
+4. The limits and their reasons are beside the point. The full check runs after every change, and again before a copy is built.
+5. **Undo**, **Redo**, **Reset point** and **Reset wall** take changes back. **Show original** compares with the original park. The dashed line
+   in the drawings and the thin line in the 3D view are the original wall.
+6. **Save wall** keeps a small file with your changes and no game data. **Build private copy** makes a new folder with the game in it. It shows
+   the free space, needs about 1.5 GB, and never replaces a file. **Stop** keeps nothing.
 
-1. **Original USA ISO:** choose your clean game. The window then shows the real field of each park.
-2. **Park:** pick one. **Start from** has the original wall and a few examples.
-3. Pick a point in the table (arrow keys work) or click it in a picture. Set its height, or how far it moves toward home. A negative number
-   moves it away, where that is allowed. **Change** applies a value to one point, to left, center or right field, or to the whole wall.
-4. The limits and their reasons are beside the point. **Check this wall** runs the full check. Building always runs it again.
-5. **Save design** keeps a small file with your changes and no game data. **Build private copy** makes a new folder with the game in it.
-   It needs 1.6 GB, and it never replaces a file.
+**Keyboard:** Tab to a drawing. Left and Right pick a point. Up and Down change it by 0.1, Page Up and Page Down by 1. Ctrl+Z undoes. Without 3D, the
+two drawings take the whole space and everything else works.
+
+**Pictures** and **Walls** keep separate files. The 3D view shows both together. **Export pack** contains only the pictures.
 
 **Units:** one unit is one metre (3.28 feet). Second base is 38.79 units from home, which is a 90-foot diamond.
 
@@ -87,6 +90,22 @@ It reads the finished file again and compares it with the original:
 `test_walls.py` breaks every park on purpose: only the drawing moved, only the solid wall moved, a wrong box, grass behind the wall, a changed infield
 and one changed picture byte. Each is caught.
 
+The program and the first Python version (`geometry/walls.py`) must agree. `geometry/wall_cases.py` writes Python's answers for the original walls,
+every example, values at and past each limit, and 220 random walls per park. `tests/walls.rs` compares the finished file, the report and every refusal. Two runs
+of 2,086 cases, one with Python 3.12 and one with 3.9, gave the same bytes and the same words. They refused 960 and 878 cases. Most walls are in both runs. One private
+copy of each of the six parks was the same file byte for byte. Most checks also run on an invented park and an invented game, so they need no disc.
+
+**Speed** on the Linux test machine, middle value of 5 checks and 3 copies, with the game already in the disk cache:
+
+| | Python | Park Editor |
+|---|---|---|
+| Check a wall, Yoshi Park | 4.9 s | 0.06 s |
+| Check a wall, Mario Stadium | 3.6 s | 0.04 s |
+| Private copy, Yoshi Park | 27 s | 5.3 s |
+| Private copy, Mario Stadium, where the game's size table changes too | 54 s | 5.8 s |
+
+A slow drive makes the copies slower.
+
 ## Results in the running game
 
 2026-12-23, official Project Rio 2.3.0, no network, stock disc against one edited private copy per park. After a real hit the ball was placed
@@ -110,8 +129,14 @@ end of a three-inning game between two computer teams.
 - Four shots met something besides the wall. In Bowser Castle three balls over the wall hit a landed Thwomp, two on the original disc and one on the changed
   one. In Yoshi Park one ball just over the deeper fence hit one of the posts that stand 0.3 above it. With the closer Bowser wall, a ball that hit a Thwomp behind it became a ground-rule double. In the original it fell back into play.
 
-**Not played:** the largest allowed changes. The live walls were up to 10 high and 5 closer. Walls of 12, and moves of 6 or 8, passed only the check
-on the file. The Chicago backdrop with a wall from the new editor was not played either.
+**A wall of 12:** made in the new window and played with the Moonlight Park pictures. Mario Stadium, left field 12 high, center 4 closer. Balls at 1.6 to 11.6
+bounced off the raised wall at three places, and balls at about 14.5 went over for home runs. Two computer teams finished three innings. The solid park and
+the drawn corners in memory were the file exactly, no fielder went behind the wall, and Rio logged no emulator error.
+The original park got the same 16 balls: six of them, at about 8 and 11.5 along left field, were home runs there and stayed in play here. In center the ball came
+back at 95.9 instead of 99.9.
+
+**Not played:** walls of 12 in Yoshi Park and Bowser Castle, and moves of 6 or 8. Those passed only the check on the file. The Chicago backdrop
+with a wall from the new editor was not played either.
 
 The shots show that the wall works. They do not show whether a wall is fair: nobody measured robbed home runs, many games, or players against players. The
 game's own cameras and replays were not studied.
@@ -119,28 +144,35 @@ game's own cameras and replays were not studied.
 ## Command line
 
 ```sh
-python3 geometry/walls.py parks                                  # every park and why
-python3 geometry/walls.py show yoshi-park                        # points, limits, reasons, examples
-python3 geometry/walls.py check GAME.iso --park yoshi-park 4:top=8 4:in=2
-python3 geometry/walls.py check GAME.iso my.park-walls.json
-python3 geometry/workshop.py walls GAME.iso NEW_FOLDER --design my.park-walls.json
-MSSB_DISC=GAME.iso python3 geometry/test_walls.py                # about 6 minutes; without the disc it takes a second
+mssb-park-editor walls parks                                     # every park and why
+mssb-park-editor walls show yoshi-park                           # points, limits, reasons, examples
+mssb-park-editor walls check GAME.iso --park yoshi-park 4:top=8 4:in=2
+mssb-park-editor walls check GAME.iso my.park-walls.json
+mssb-park-editor walls build GAME.iso NEW_FOLDER my.park-walls.json
+mssb-park-editor walls compare MY_FOLDER their.Park.check.json
 ```
+
+`check` also reads an extracted game folder. `build` needs the ISO.
+
+**The Python version stays as the reference.** `geometry/walls.py` has the same `parks`, `show` and `check`, `workshop.py walls` builds the same copy, and
+`geometry/window.py` still opens its own window. Only Python has the Chicago backdrop and the hazard plans.
 
 ## Files
 
 | File | Content |
 |---|---|
-| `geometry/parks.json` | Each park's wall line, heights, points, limits and reasons, measured from the game's files. No game data |
-| `geometry/walls.py` | Limits, the moving rule, and the checks. One rule for every park |
-| `geometry/wall_editor.py`, `window.py` | The window |
-| `geometry/workshop.py`, `disc_writer.py`, `pair_check.py` | The private copy. Parks that share one file between table entries have all of them updated |
-
-A packaged app must include `parks.json` beside `walls.py`.
+| `geometry/parks.json` | Each park's wall line, heights, points, limits and reasons, measured from the game's files. No game data. Built into the program |
+| `src/walls.rs`, `src/wallcheck.rs`, `src/parkfile.rs` | Limits and the moving rule, the checks, and the park file. One rule for every park |
+| `src/copy.rs` | The private copy and the comparison. Parks that share one file between table entries have all of them updated |
+| `ui/walls.mjs` | The Walls window |
+| `geometry/walls.py`, `workshop.py`, `disc_writer.py`, `pair_check.py` | The Python reference |
 
 **Design file:** `{"format": "mssb-park-walls", "version": 1, "game": "GYQE01-r0", "park": "yoshi-park", "name": "...", "points": [{"point": 4,
-"top": 8, "in": 5}]}`. Points left out keep the original wall. Studies saved in Park Editor (`.park-release.json`) still build
-exactly as before, in the tab **Park Editor studies**.
+"top": 8, "in": 5}]}`. Points left out keep the original wall.
+
+**Older studies:** a saved **Field layout** study (`.park-release.json`) with a changed wall still opens in Park Editor, under **Offline layout**.
+**Continue in Walls** moves its shape over, within 0.03 units, and sets the study back to the original wall. The Python workshop still
+builds the study itself exactly as before.
 
 **How a point moves:** a place on the wall face, its cap or hung on it moves with the wall. The face stretches in height, and what lies behind and below
 the top stays at its height. Ground in front is squeezed evenly over 6 to 12 units instead of being passed over. A place shared with a building
@@ -148,7 +180,7 @@ belongs to the wall. `parks.json` lists the drawn pieces that must stay.
 
 ## Known side effects
 
-- Pictures stretch with a taller wall. In Mario Stadium the bunting is clearly too long on a wall of 10.
+- Pictures stretch with a taller wall. In Mario Stadium the bunting is clearly too long on a wall of 10, and three times as long on a wall of 12.
 - Painted light and shadow stay as they were. When the Yoshi Park fence moves out, a thin bright strip shows between the fence and its painted shadow.
 - In DK Jungle a raised bank hides the low plants that grow on its edge.
 - Fielders can climb the new height wherever the original wall was climbable.

@@ -272,7 +272,7 @@ fn program(path: &Path) -> Result<PathBuf> {
     if !path.is_file() {
         return err("Choose the Project Rio program itself.");
     }
-    Ok(path.canonicalize()?)
+    Ok(crate::paths::real(path)?)
 }
 
 /// Stops Rio and removes the folder however the run ends.
@@ -363,16 +363,15 @@ pub fn photograph(
         return err("Choose between 1 and 24 camera spots.");
     }
     let rio = program(rio)?;
-    let disc = if disc.is_dir() {
+    let disc = crate::paths::real(&if disc.is_dir() {
         disc.join("sys/main.dol")
     } else {
         disc.to_path_buf()
-    }
-    .canonicalize()?;
+    })?;
     let user = tempfile::Builder::new()
         .prefix("park-rio-")
         .tempdir_in(scratch)?;
-    let user_path = user.path().canonicalize()?;
+    let user_path = crate::paths::real(user.path())?;
     user_folder(&user_path, job)?;
     let (log, dump) = (
         user_path.join("Logs/dolphin.log"),

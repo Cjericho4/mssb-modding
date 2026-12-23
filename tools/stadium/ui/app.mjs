@@ -1,10 +1,12 @@
 import {ParkView} from "./view.mjs";
 import {mountLayout} from "./layout.mjs";
 import {leagueTools} from "./match.mjs";
+import {wallPoints,HAZARDS} from "./layout.mjs";
+import {wallTools} from "./walls.mjs";
 
 /** Stands in when the browser has no 3D graphics. Designing and exporting still work. */
-const flat={load() {},show() {},focus() {},stand() {},version() {}};
-function withoutView() {view=flat;$("view").hidden=$("views").hidden=true;$("no3d").hidden=false;}
+const flat={load() {},show() {},focus() {},stand() {},version() {},wall() {},mark() {},look() {}};
+function withoutView() {view=flat;$("view").hidden=$("views").hidden=true;$("no3d").hidden=false;document.querySelector("main").classList.add("flat");}
 
 const $=id=>document.getElementById(id);
 const key=location.hash.slice(1);
@@ -37,26 +39,39 @@ const safely=f=>async(...a)=>{try {return await f(...a);} catch (e) {say(e.messa
 function busy(text) {$("busy").textContent=text ?? "";$("busy").hidden=!text;}
 
 const blank=park=>({format:"mssb-park-design",version:1,name:"My club",park,designs:{}});
-let parks=[],park=null,surface=null,project=null,dirty=false,original=false,view=null;
+let parks=[],park=null,surface=null,project=null,dirty=false,original=false,view=null,walling=false;
 const layout=mountLayout($("fieldHost"),()=>changed());
-const league=leagueTools({$,el,dialog,call,browser,download,layout,changed,
+const walls=wallTools({$,el,call,say,safely,dialog,browser,download,view:()=>view ?? flat,rail:()=>rail(),noted:()=>changed(dirty)});
+const league=leagueTools({$,el,dialog,call,browser,download,layout,changed,wall:()=>walls.changed(),
   current:()=>({project,park,parks,dirty}),fileName:()=>fileName()});
 
 function changed(yes=true) {
   dirty=yes;
-  const experimental=project && league.experimental();
-  $("saved").textContent=[experimental && "Offline layout",dirty && "Unsaved"].filter(Boolean).join(" · ");
+  const experimental=!!project && league.experimental(),wall=walls.changed();
+  $("saved").textContent=[wall && "Offline wall",experimental && "Offline layout",(dirty || walls.unsaved()) && "Unsaved"].filter(Boolean).join(" · ");
+  // Each mode has its own files, so only its own buttons show.
+  for (const id of ["league","samples","save","visit","export"]) $(id).hidden=walling;
+  for (const id of ["saveWall","buildWall","compareCopies"]) $(id).hidden=!walling;
+  $("picturesMode").setAttribute("aria-pressed",String(!walling));$("wallsMode").setAttribute("aria-pressed",String(walling));
+  // The name belongs to what is being changed: the pictures or the wall.
+  document.querySelector(".name span").textContent=walling ? "Wall name" : "Design name";
+  if (document.activeElement!==$("name") && project) $("name").value=walling ? walls.name : project.name;
+  $("name").disabled=walling && !wall;
+  $("wallsMode").disabled=!project;$("saveWall").disabled=$("buildWall").disabled=!wall;
   $("samples").disabled=!parks.length;
+  // The old layout window holds hazard studies, and wall studies only when an old file brings one in. Walls has everything else.
+  $("layout").hidden=walling || !(experimental || Object.hasOwn(HAZARDS,park?.park ?? ""));
   $("layout").disabled=$("league").disabled=!project || !!park?.minigame;
   $("export").disabled=$("save").disabled=!project || experimental;
   $("visit").disabled=!Object.keys(project?.designs ?? {}).length;
-  $("layout").textContent=experimental ? "Offline layout" : "Field layout";
+  $("layout").textContent=experimental ? "Offline layout" : "Hazard study";
+  $("toWalls").hidden=!(experimental && park?.park==="mario-stadium");
   $("saveLayout").textContent=experimental ? "Save study" : "Save release";
   $("saveLayout").disabled=!experimental && !Object.keys(project?.designs ?? {}).length;
   $("export").title=$("save").title=experimental ? "Save a release to keep layout edits. Restore original rules for art-only export." : "";
   $("export").disabled ||= !Object.keys(project?.designs ?? {}).length;
 }
-addEventListener("beforeunload",e=>{if (dirty) e.preventDefault();});
+addEventListener("beforeunload",e=>{if (dirty || walls.unsaved()) e.preventDefault();});
 
 function dialog(title,build) {
   const d=$("dialog"),form=el("form",{method:"dialog"},el("h2",{id:"dialog-title",textContent:title}));
@@ -103,11 +118,25 @@ function chooseGame() {
   });
 }
 
+/** Pictures or walls. Both belong to the same park and show together in the 3D view. */
+function mode(now) {
+  walling=now;document.querySelector("main").classList.toggle("walls",now);
+  changed(dirty);
+  if (now) {night(false);walls.mode(true);$("compare").textContent="Show original";}
+  else {walls.mode(false);panel();rail();}
+}
+
 function rail() {
+  const held=document.activeElement?.closest?.("#parks .surface");
+  draw();
+  if (held) $("parks").querySelector('[aria-current="true"]')?.focus();
+}
+function draw() {
   $("parks").replaceChildren(...parks.flatMap(p=>{
     const open=park?.park===p.id;
     const head=el("button",{className:"park",textContent:p.name,aria:{expanded:String(open)},onclick:safely(()=>openPark(p.id))});
     if (!open) return [head];
+    if (walling) return [head,...walls.rows()];
     const groups=[...new Set(park.surfaces.map(s=>s.group))];
     return [head,...groups.flatMap(g=>[groups.length>1 && el("h3",{textContent:g}),
       ...park.surfaces.filter(s=>s.group===g).map(s=>el("button",{className:"surface",aria:{current:String(s===surface)},onclick:()=>select(s)},
@@ -120,9 +149,9 @@ const elsewhere=s=>s.files.filter(f=>f!==park.name && !s.idle.includes(f))
   .map(f=>f==="Mario Stadium minigame" ? "Mario Stadium at night and in minigames" : f);
 
 let opening=0;
-async function openPark(id,next=null,release=null) {
+async function openPark(id,next=null,release=null,wall=null) {
   if (park?.park===id && !next) return;
-  if (!next && dirty && !await confirm("Leave this park?","A design covers one park. Save this one first if you want to keep it.","Leave without saving")) return;
+  if (!next && (dirty || walls.unsaved()) && !await confirm("Leave this park?","A design covers one park. Save this one first if you want to keep it.","Leave without saving")) return;
   const mine=++opening;
   busy("Loading the park…");
   try {
@@ -130,6 +159,8 @@ async function openPark(id,next=null,release=null) {
     if (mine!==opening) return;
     try {view ??= new ParkView($("view"),withoutView);} catch {withoutView();}
     await view.load(loaded);
+    if (mine!==opening) return;
+    await walls.load(id,wall?.points,wall?.name);
     if (mine!==opening) return;
     previews.clear();showOriginal(false);
     park=loaded;project=next ?? {...blank(id),name:project?.name ?? "My club"};
@@ -144,6 +175,7 @@ async function openPark(id,next=null,release=null) {
     await Promise.all(park.surfaces.filter(s=>project.designs[s.id]).map(render));
     if (mine!==opening) return;
     select(park.surfaces.find(s=>project.designs[s.id]) ?? park.surfaces[0]);
+    if (walling || wall) mode(true);
   } finally {if (mine===opening) busy();}
 }
 
@@ -153,7 +185,9 @@ function night(on) {
 }
 
 function select(s) {
-  surface=s ?? null;rail();panel();
+  surface=s ?? null;
+  if (walling) return;
+  rail();panel();
   if (!s) return;
   if (s.variant) night(true);
   view.focus(s);
@@ -279,6 +313,7 @@ function panel() {
 function showOriginal(on) {original=on;$("compare").setAttribute("aria-pressed",String(on));}
 function setOriginal(on) {
   showOriginal(on);
+  walls.original(on);
   for (const s of [...park.surfaces,...park.edge ? [park.edge] : []]) safely(()=>view.show(s,on ? null : previews.get(s.id) ?? null))();
 }
 
@@ -288,7 +323,10 @@ function download(text,name) {
 }
 const fileName=()=>project.name.replace(/[^a-z0-9 _-]/gi,"").trim() || "park design";
 
-$("name").addEventListener("input",e=>{if (project) {project.name=e.target.value;changed();}});
+$("name").addEventListener("input",e=>{
+  if (walling) walls.rename(e.target.value);
+  else if (project) {project.name=e.target.value;changed();}
+});
 $("picture").addEventListener("change",e=>{take(e.target.files[0]);e.target.value="";});
 $("save").addEventListener("click",safely(async()=>{
   const {text}=await call("save",{project});
@@ -302,10 +340,21 @@ $("project").addEventListener("change",safely(async e=>{
   await openDesign(await file.text());
 }));
 async function openDesign(text) {
-  let release=null;
-  if (JSON.parse(text)?.format==="mssb-park-release") release=(await call("inspect",text,true)).release;
+  let release=null,format=null;
+  try {format=JSON.parse(text)?.format;} catch {}
+  if (format==="mssb-park-walls") {
+    const wall=await call("wall-open",text,true);
+    // Pictures of the same park stay. A wall for another park opens that park.
+    const same=park?.park===wall.park;
+    if ((walls.unsaved() || dirty && !same) && !await confirm("Open this wall?","Your unsaved changes will be lost.","Open the wall")) return;
+    if (same) {await walls.load(wall.park,wall.points,wall.name);mode(true);}
+    else await openPark(wall.park,{...blank(wall.park),name:project?.name ?? "My club"},null,wall);
+    return;
+  }
+  if (format==="mssb-park-release") release=(await call("inspect",text,true)).release;
   const next=release?.project ?? await call("project",text,true);
-  if (dirty && !await confirm("Replace this design?","Your unsaved changes will be lost.","Open the other design")) return;
+  if ((dirty || walls.unsaved()) && !await confirm("Replace this design?","Your unsaved changes will be lost.","Open the other design")) return;
+  walling=false;walls.mode(false);document.querySelector("main").classList.remove("walls");
   await openPark(next.park,next,release);
 }
 const samples=[
@@ -323,7 +372,18 @@ $("samples").addEventListener("click",()=>dialog("Sample parks",(form,close)=>{
       })}))),
     el("div",{className:"end"},el("button",{type:"button",textContent:"Cancel",onclick:close})));
 }));
-$("closer").addEventListener("click",()=>view.focus(surface));
+$("closer").addEventListener("click",()=>walling ? walls.look() : view.focus(surface));
+$("picturesMode").addEventListener("click",()=>{if (walling) mode(false);});
+$("wallsMode").addEventListener("click",()=>{if (!walling) mode(true);});
+$("saveWall").addEventListener("click",()=>walls.save());
+$("buildWall").addEventListener("click",()=>walls.copy(park.name,Object.keys(project.designs).length>0));
+$("compareCopies").addEventListener("click",()=>walls.compare());
+/** An old study and the new walls never exist side by side: its shape moves over, and the study goes back to the original. */
+$("toWalls").addEventListener("click",()=>{
+  const {wall}=layout.get();
+  $("fieldDialog").close();layout.set(park.park);changed();
+  mode(true);walls.take(wallPoints(wall));
+});
 $("spot").addEventListener("change",e=>{
   const v=park.views.find(x=>x.id===e.target.value);
   if (v) view.stand(v.preview);
@@ -406,7 +466,7 @@ $("export").addEventListener("click",()=>dialog("Export texture pack",(form,clos
     } catch (e) {status.textContent=e.message;go.disabled=false;}
   }});
   
-  form.append(el("p",{textContent:`This changes how ${park.name} looks. Play stays the same.`}),
+  form.append(el("p",{textContent:`This changes how ${park.name} looks. Play stays the same.`+(walls.changed() ? " The changed wall is not in the pack. Build a private copy for that." : "")}),
     el("ul",{},...affected.map(s=>el("li",{},el("b",{textContent:s.name}),s.blank.length ? " (also clears the leftover original art under it)" : "",
       elsewhere(s).length ? ". The same picture is also used in "+elsewhere(s).join(", ")+", so it changes there too." : ". Not used anywhere else we found."))),
     el("label",{},"New folder name",name),el("div",{},el("b",{textContent:"Put it in"}),browser(false,p=>{folder=p;status.replaceChildren();})),
@@ -419,4 +479,4 @@ safely(async()=>{
   if (found) {parks=found;rail();await openPark(parks[0].id);} else chooseGame();
 })();
 // For the browser test.
-window.parkEditor={get view() {return view;},get park() {return park;}};
+window.parkEditor={get view() {return view;},get park() {return park;},get wall() {return walls.state;}};

@@ -47,7 +47,7 @@ python3 geometry/test_release.py
 (cd ../clonemaker/app && cargo test --locked --release)
 ```
 
-With an extracted folder, run `cargo test --locked -- --include-ignored`. With an ISO, add `--skip other_revisions_and_patched_games_are_refused` after `--include-ignored`. To check a saved wall, run `python3 geometry/release.py "$MSSB_DISC" "/path/to/study.park-release.json"`. Compare the geometry hash across hosts. The checker builds the wall in memory. It does not install it.
+For the tests that need the game, first run `python3 geometry/wall_cases.py "$MSSB_DISC" "/path/to/NEW.json"` once (about 8 minutes) and set WALL_CASES to that file. With an extracted folder, run `cargo test --locked -- --include-ignored`. With an ISO, add `--skip other_revisions_and_patched_games_are_refused` after `--include-ignored`. To check a saved wall, run `python3 geometry/release.py "$MSSB_DISC" "/path/to/study.park-release.json"`. Compare the geometry hash across hosts. The checker builds the wall in memory. It does not install it.
 
 ## Repeat the two-computer rehearsal
 
