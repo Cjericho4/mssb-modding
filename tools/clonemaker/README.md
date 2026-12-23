@@ -116,14 +116,16 @@ game list (**Config → Paths → Add…**). Keep your original `.iso` too; the 
 In **Slot it takes over**, ★ marks a recommended extra colour; × marks a slot another clone
 already uses. Hover over the slot list to read the full explanation.
 
-- **Toad slots (the default):** the game has no colour button. On the roster screen, put **Toad** on
-  a team several times. The first Toad is the normal red Toad; every extra Toad takes one of the
-  other colours by itself, and each of those is now your clone. The same goes for other families
-  (several Shy Guys if you used Shy Guy slots, and so on).
+- **Toad slots (the default):** on the team screen, point at **Toad** and press **L** (the game shows
+  **Change Color**). Each press shows the next Toad's name above the stats; the picture on the square
+  stays the red Toad. Stop at your clone's name and press **A**. The same goes for other families:
+  point at Shy Guy and press **L** if you used Shy Guy slots, and so on.
+  The game allows one Toad per team, whatever its colour. To put several Toad clones on one team, use Rio's
+  **Duplicate Characters** code or a different family for each clone.
 - **A main character such as Luigi:** pick Luigi as usual. He plays as your clone.
 
-With [Show clones as …](#advanced-options) on (the default), the extra Toads are listed with the
-cloned character's name and a picture in their colour, and the announcer uses that name.
+With [Show clones as …](#advanced-options) on (the default), the Toads you replaced show the
+cloned character's name and a picture in the clone's colour, and the announcer uses that name.
 
 ## Clones of several characters
 

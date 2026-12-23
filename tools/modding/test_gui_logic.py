@@ -145,7 +145,7 @@ def main():
           "DK can use the private entries after the setup table, but not shared entries 48 and 52")
     check(g.next_free_slot(ch, {29, 30}) == 31, "next free slot")
     hint = g.pick_hint(dol, 0, [29, 30, 31, 32, 1])
-    check("several Toads" in hint and "every extra one" in hint and "pick Luigi" in hint, "pick hint: %s" % hint)
+    check("point at Toad" in hint and "press L" in hint and "one Toad" in hint and "pick Luigi" in hint, "pick hint: %s" % hint)
 
     bad = []
     for c in range(cc.NUM_CHARS):

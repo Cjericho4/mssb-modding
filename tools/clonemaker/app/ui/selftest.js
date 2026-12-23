@@ -1019,7 +1019,7 @@ export async function run(options, app) {
     await shot("busy");
     await waitFor(() => !$("dialog").hidden && $("dialog-title").textContent === "Done!", "the done dialog", 900000);
     check($("dialog-text").textContent.startsWith("Saved to " + inDir("My Clones.iso") + ".\n\nOpen it in Dolphin"), "done text");
-    check($("dialog-text").textContent.includes("In the game, put several Toads on one team"), "done hint");
+    check($("dialog-text").textContent.includes("In the game, point at Toad on the team screen and press L"), "done hint");
     check(logHas("1 of 9 PNGs") && logHas("track 0: painted t01") && logHas("ARAM body: painted t01"), "the painted texture went in");
     check(logHas("animations: Luigi's (tracks 2-18 and ARAM master[461]") && logHas("animation frame rows of BlueToad"),
       "the first clone plays Luigi's animations");
@@ -1136,9 +1136,9 @@ export async function run(options, app) {
   async function longDialog(name, w, h, times = 1) {
     await resizeTo(w, h);
     const dir = "C:\\Users\\someone with a long name\\Documents\\Mario Superstar Baseball mods\\";
-    const hint = ["Blue Toad ones are Peach clones", "Purple Toad, Yellow Toad, Green Toad ones are King Boo clones",
-      "Red Noki, Green Noki ones are Donkey Kong clones"]
-      .map((c) => `In the game, put several Toads on one team: the game gives the extra ones colours by itself, and the ${c}.`).join(" ");
+    const hint = ["Peach clone (Blue Toad)", "King Boo clones (Purple Toad, Yellow Toad, Green Toad); a team can hold one Toad, or several with Rio's Duplicate Characters code",
+      "Donkey Kong clones (Red Noki, Green Noki); a team can hold one Noki, or several with Rio's Duplicate Characters code"]
+      .map((c) => `In the game, point at Toad on the team screen and press L (Change Color) until you reach the ${c}.`).join(" ");
     const closed = app.showInfo("Done!", `Saved to ${dir}Mario Superstar Baseball (US) - Multi Clones.iso.\n\n`
       + `Open it in Dolphin or Project Rio: File → Open…\n\n${Array(times).fill(hint).join("\n\n")}\n\n`
       + `The working folder was kept: ${dir}MSSB-Clone-Maker-work-PKWafm\\${"x".repeat(150)}`);

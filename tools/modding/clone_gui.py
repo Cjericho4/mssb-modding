@@ -48,14 +48,11 @@ PRETTY = {
 }
 
 
-FAMILY_PRETTY = {"ShyGuy": ("Shy Guy", "Shy Guys"), "DryBones": ("Dry Bones", "Dry Bones"),
-                 "Bros": ("Hammer Bro", "Hammer Bros")}
+FAMILY_PRETTY = {"ShyGuy": "Shy Guy", "DryBones": "Dry Bones", "Bros": "Hammer Bro"}
 
 
-def family_name(fam, plural=False):
-    n = cc.FAMILY_NAMES[fam]
-    one, many = FAMILY_PRETTY.get(n, (n, n + "s"))
-    return many if plural else one
+def family_name(fam):
+    return FAMILY_PRETTY.get(cc.FAMILY_NAMES[fam], cc.FAMILY_NAMES[fam])
 
 
 def pretty_name(c):
@@ -255,14 +252,10 @@ def pick_hint(dol, source, slots, ui_source=True):
     for s in variants:
         fams.setdefault(dol.family(s)[0], []).append(s)
     for fam, members in fams.items():
-        everyone = [c for c in range(cc.NUM_CHARS) if dol.family(c)[0] == fam and not dol.family(c)[3]]
-        names = ", ".join(pretty_name(s) for s in members)
-        if set(everyone) <= set(members):
-            parts.append("put several %s on one team: every extra one after the first is a %s clone (%s)"
-                         % (family_name(fam, True), src, names))
-        else:
-            parts.append("put several %s on one team: the game gives the extra ones colours by itself, and the "
-                         "%s ones are %s clones" % (family_name(fam, True), names, src))
+        names, family = ", ".join(pretty_name(s) for s in members), family_name(fam)
+        parts.append("point at %s on the team screen and press L (Change Color) until you reach the %s clone%s (%s)%s" % (
+            family, src, "" if len(members) == 1 else "s", names, "" if len(members) == 1 else
+            "; a team can hold one %s, or several with Rio's Duplicate Characters code" % family))
     for s in mains:
         parts.append("pick %s on the select screen%s" % (pretty_name(s), " (it now shows as %s)" % src if ui_source else ""))
     return "In the game, " + "; ".join(parts) + "." if parts else ""
