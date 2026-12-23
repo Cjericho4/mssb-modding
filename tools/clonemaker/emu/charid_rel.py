@@ -100,7 +100,8 @@ CASES = [
 def go(dol, rel, table, case, seed, cid, ret):
     name, pc, regs, (where, off, fmt), stops, _, extra = case
     u, secs = boot(dol, rel, table, seed)
-    text = secs[1]; textlen = struct.unpack_from('>I', rel, 0x58)[0]
+    text = secs[1]; stubs, size = struct.unpack_from('>II', rel, 0x4C + 7 * 8)   # the patched module's code ends in section 7
+    textlen = (stubs & ~1) + size - 0xD4 if size else struct.unpack_from('>I', rel, 0x58)[0]
     if fmt == 'B': cid &= 0xff
     elif cid > 0x7fff: cid -= 0x10000
     initial = regs(seed)

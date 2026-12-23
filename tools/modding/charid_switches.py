@@ -124,6 +124,51 @@ FAMILY_SITES = [(0x70358, 0x1C640006, 4), (0x7212C, 0x1C640006, 4), (0x27568, 0x
                 (0x240C0, 0x1C030006, 3), (0x2455C, 0x1C030006, 3), (0x23098, 0x1C030006, 3)]
 
 
+# The stubs go into the module's unused section 7, so game.rel and every retail section keep their size and
+# address: Project Rio reads the match state at fixed addresses. The room is made at the end of the file.
+STUB_SECTION, STUB_ROOM = 7, 1280
+
+
+def install_stubs(rel, extra):
+    """Write the stubs into the last STUB_ROOM bytes of game.rel, as executable section 7.
+
+    The room comes from the relocation list against main.dol, which ends the file. main.dol never moves, so the
+    halves of its addresses in lis/addi pairs can be written here instead of by OSLink. Each record dropped that
+    way frees 8 bytes. A record's offset counts from the one before it, so the next kept record takes over the
+    dropped distance. Branches into main.dol depend on where the module is loaded and stay in the list."""
+    bad = SystemExit("Cannot preserve the GYQE01 game module layout.")
+    u32 = lambda o: struct.unpack_from(">I", rel, o)[0]
+    (local, _), (dol, first) = [struct.unpack_from(">II", rel, u32(0x28) + k * 8) for k in (0, 1)]
+    start, entry = len(rel) - STUB_ROOM, 0x4C + STUB_SECTION * 8
+    if (local, dol, u32(entry), u32(entry + 4), u32(first)) != (3, 0, 0, 0, 0xCA01) or len(extra) > STUB_ROOM:
+        raise bad
+    records = list(struct.iter_unpack(">HBBI", rel[first + 8:]))
+    if records.pop()[:3] != (0, 203, 0):
+        raise bad
+    # one more record goes than the room needs: the new section record takes its place
+    drop, kept, at, skipped = STUB_ROOM // 8 + 1, [], 0, 0
+    for i, (delta, kind, section, address) in enumerate(records):
+        if kind not in (4, 6, 10):              # ADDR16_LO, ADDR16_HA, REL24
+            raise bad
+        at += delta
+        skipped += delta
+        follows = records[i + 1][0] if i + 1 < len(records) else 0
+        if drop and kind != 10 and at % 4 == 2 and skipped + follows <= 0xFFFF:
+            half = (address + 0x8000) >> 16 if kind == 6 else address
+            struct.pack_into(">H", rel, 0xD4 + at, half & 0xFFFF)
+            drop -= 1
+        else:
+            kept.append((skipped, kind, section, address))
+            skipped = 0
+    # naming section 7 in the list makes OSLink flush the instruction cache for it
+    kept += [(0, 202, STUB_SECTION, 0), (0, 203, 0, 0)]
+    body = b"".join(struct.pack(">HBBI", *r) for r in kept)
+    if drop or first + 8 + len(body) != start:
+        raise bad
+    rel[first + 8:] = body + bytes(extra).ljust(STUB_ROOM, b"\0")
+    struct.pack_into(">II", rel, entry, start | 1, len(extra))
+
+
 def attachment(id):
     if 33 <= id <= 36:
         return 33
@@ -136,11 +181,10 @@ def patch_rel(rel, pairs, captain_star, donor_ui_gameplay=False):
         return False
     bad = SystemExit("Unrecognized GYQE01 character special-case instructions in game.rel.")
     u32 = lambda o: struct.unpack_from(">I", rel, o)[0]
-    table, text_entry = u32(0x10), u32(0x10) + 8
-    text_start, text_len = u32(text_entry) & ~1, u32(text_entry + 4)
+    text_start, text_len = u32(0x54) & ~1, u32(0x58)
     imports, import_size = u32(0x28), u32(0x2C)
-    if (u32(0) != 3 or u32(0x1C) != 3 or table != 0x4C or u32(0x0C) != 17 or text_start != 0xD4
-            or text_len < RETAIL_TEXT_SIZE or text_len % 4 or text_start + text_len > imports
+    if (u32(0) != 3 or u32(0x1C) != 3 or u32(0x10) != 0x4C or u32(0x0C) != 17 or text_start != 0xD4
+            or text_len != RETAIL_TEXT_SIZE or text_start + text_len > imports
             or imports + import_size > len(rel) or import_size != 16):
         raise bad
     sites = SITES + ([(CAPTAIN_FIRST + k * CAPTAIN_STEP, CAPTAIN_LOAD, 23, 22) for k in range(12)] if captain_star else [])
@@ -169,45 +213,34 @@ def patch_rel(rel, pairs, captain_star, donor_ui_gameplay=False):
     for site, op, _ in families:
         if u32(text_start + site) != op or site in relocated:
             raise bad
-    extra = bytearray()
+    extra, stubs = bytearray(), len(rel) - STUB_ROOM - text_start  # the section's offset from .text
     if any(attachment(s) != attachment(c) for s, c in pairs):
         reads = [(0x0B9B4, 0xA8BF017A, 5), (0x69D3C, 0xA803017A, 0),
                  (0x7335C, 0xA804011A, 0), (0x144760, 0xA81B017A, 0)]
-        if text_len != RETAIL_TEXT_SIZE or any(u32(text_start + site) != load or site in relocated
-                                              for site, load, reg in reads):
+        if any(u32(text_start + site) != load or site in relocated for site, load, reg in reads):
             raise bad
         models = dict(pairs)
         extra.extend(models.get(i, i) for i in range(54))
         extra.extend(b"\0\0")
         for site, load, reg in reads:
-            entry = text_len + len(extra)
+            entry = stubs + len(extra)
             extra += struct.pack(">8I", load, RANGE_CHECK | reg << 16, 0x41810014, 0x48000005,
-                                 0x7D8802A6, 0x398C0000 | ((text_len - entry - 16) & 0xFFFF),
+                                 0x7D8802A6, 0x398C0000 | ((stubs - entry - 16) & 0xFFFF),
                                  0x7C0C00AE | reg << 21 | reg << 11, _b(entry + 28, site + 4))
             struct.pack_into(">I", rel, text_start + site, _b(site, entry))
-        extra += b"\0" * (-len(extra) % 32)
     for site, load, reg, scratch in sites:
-        entry = text_len + len(extra)
+        entry = stubs + len(extra)
         extra += struct.pack(">7I", load, RANGE_CHECK | reg << 16, 0x41810010,
                              0x3C000000 | scratch << 21 | MODEL_IDS >> 16,
                              0x38000000 | scratch << 21 | scratch << 16 | MODEL_IDS & 0xFFFF,
                              0x7C0000AE | reg << 21 | scratch << 16 | reg << 11, _b(entry + 24, site + 4))
         struct.pack_into(">I", rel, text_start + site, _b(site, entry))
     for site, op, reg in families:
-        entry = text_len + len(extra)
+        entry = stubs + len(extra)
         row = 0x7C656214 if op == RUNNER_ADD else (0x7D836378 if reg == 4 else 0x7D806378)
         extra += struct.pack(">10I", 0x28000035 | reg << 16, 0x4181001C, 0x3D80800F, 0x398C77E0,
                              0x7D8C00AE | reg << 11, 0x1D8C0006, row, _b(entry + 28, site + 4),
                              op, _b(entry + 36, site + 4))
         struct.pack_into(">I", rel, text_start + site, _b(site, entry))
-    extra += b"\0" * (-len(extra) % 32)
-    growth, end = len(extra), text_start + text_len
-    fields = [table + i * 8 for i in range(2, 17) if u32(table + i * 8)] + [imports + 4, imports + 12, 0x24, 0x28, 0x48]
-    for f in fields:
-        if (u32(f) & ~1 if f < imports else u32(f)) < end:
-            raise bad
-    for f in fields:
-        struct.pack_into(">I", rel, f, u32(f) + growth)
-    struct.pack_into(">I", rel, text_entry + 4, text_len + growth)
-    rel[end:end] = extra
+    install_stubs(rel, extra)
     return True
