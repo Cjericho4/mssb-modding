@@ -55,17 +55,13 @@ pub fn pretty_name(c: usize) -> String {
         }
     }
 }
-fn family_name(fam: u8, plural: bool) -> String {
-    let (one, many) = match fam {
-        3 => ("Shy Guy", "Shy Guys"),
-        9 => ("Dry Bones", "Dry Bones"),
-        7 => ("Hammer Bro", "Hammer Bros"),
-        _ => {
-            let n = FAMILY_NAMES[fam as usize];
-            return if plural { format!("{n}s") } else { n.into() };
-        }
-    };
-    if plural { many.into() } else { one.into() }
+fn family_name(fam: u8) -> &'static str {
+    match fam {
+        3 => "Shy Guy",
+        7 => "Hammer Bro",
+        9 => "Dry Bones",
+        _ => FAMILY_NAMES[fam as usize],
+    }
 }
 /// List every character that can supply a clone body.
 pub fn sources() -> Vec<Source> {
@@ -103,10 +99,7 @@ pub fn donor_choices(dol: &Dol, source: usize) -> Result<Vec<SlotChoice>> {
         let recommended = !main.contains(&(s as u8)) && fam[0] != 0 && fam[3] == 0;
         let name = pretty_name(s);
         let note = if recommended {
-            format!(
-                "recommended (an extra {} colour)",
-                family_name(fam[0], false)
-            )
+            format!("recommended (an extra {} colour)", family_name(fam[0]))
         } else {
             format!("replaces {name} on the select screen")
         };
@@ -154,7 +147,8 @@ pub fn default_rows(choices: &[SlotChoice]) -> Vec<CloneRow> {
 pub fn next_free_slot(choices: &[SlotChoice], used: &[usize]) -> Option<usize> {
     choices.iter().find(|c| !used.contains(&c.id)).map(|c| c.id)
 }
-/// Explain how to select the patched slots in the game, including automatic family colours.
+/// Explain how to select the patched slots in the game. Checked in Rio 2.3.0: L steps through a
+/// family's colours, and stock rules allow one member of a family per team.
 pub fn pick_hint(dol: &Dol, source: usize, slots: &[usize], ui_source: bool) -> Result<String> {
     check_id(source)?;
     let mut fams: Vec<(u8, Vec<usize>)> = Vec::new();
@@ -175,19 +169,21 @@ pub fn pick_hint(dol: &Dol, source: usize, slots: &[usize], ui_source: bool) -> 
     let src = pretty_name(source);
     let mut parts = Vec::new();
     for (fam, members) in fams {
-        let mut everyone = Vec::new();
-        for c in 0..54 {
-            let f = dol.family(c)?;
-            if f[0] == fam && f[3] == 0 {
-                everyone.push(c);
-            }
-        }
         let names = members
             .iter()
             .map(|s| pretty_name(*s))
             .collect::<Vec<_>>()
             .join(", ");
-        parts.push(if everyone.iter().all(|s|members.contains(s)) {format!("put several {} on one team: every extra one after the first is a {src} clone ({names})",family_name(fam,true))}else {format!("put several {} on one team: the game gives the extra ones colours by itself, and the {names} ones are {src} clones",family_name(fam,true))});
+        let family = family_name(fam);
+        parts.push(format!(
+            "point at {family} on the team screen and press L (Change Color) until you reach the {src} clone{} ({names}){}",
+            if members.len() == 1 { "" } else { "s" },
+            if members.len() == 1 {
+                String::new()
+            } else {
+                format!("; a team can hold one {family}, or several with Rio's Duplicate Characters code")
+            }
+        ));
     }
     for s in mains {
         parts.push(format!(
@@ -1133,7 +1129,7 @@ pub fn anim_choices(
         }
         let fam = dol.family(c)?[0];
         let name = if fam != 0 {
-            family_name(fam, false)
+            family_name(fam).into()
         } else {
             pretty_name(c)
         };

@@ -165,7 +165,7 @@ TLUT_FMT_RGB5A3 = 2
 ADDR_MENU_COMMON_DESC = 0x800E8BF8   # res table 0x800E8B08+0xF0 (also res_dol2 lbl_800EEFD0+0xF0)
 ADDR_MENU_GRID_DESC = 0x800E8CD8     # res table 0x800E8B08+0x1D0 (also res_dol2 lbl_800EEFD0+0x1D0)
 # retail copies of each descriptor tuple: (main.dol, menus.rel, game.rel, challenge.rel)
-MENU_DESC_COPIES = {ADDR_MENU_COMMON_DESC: (2, 0, 5, 1), ADDR_MENU_GRID_DESC: (2, 9, 5, 1)}
+MENU_DESC_COPIES = {ADDR_PORTRAIT_DESC: (2, 0, 5, 1), ADDR_MENU_COMMON_DESC: (2, 0, 5, 1), ADDR_MENU_GRID_DESC: (2, 9, 5, 1)}
 MENU_COMMON_RETAIL = (0x40B, 0x40106568, 0x1A9FE800, 0x68C10)
 MENU_GRID_RETAIL = (0x40B, 0x400ADFFC, 0x18AEE800, 0x4BAB0)
 SEQ_NAME, SEQ_MINI, SEQ_GRID = 0x82, 0x83, 0x19
@@ -2277,23 +2277,16 @@ def clone(args, log=print, progress=None):
         pfile = TextureFile(lzss_decompress(disc.read_zzzz(pdesc[2], pdesc[3]), pdesc[1] & 0x0FFFFFFF)[0])
         for S, rc in clones:
             copy_portrait(pfile, S, C, rc)
-        pcomp = lzss_compress_optimal(bytes(pfile.data))
-        if lzss_decompress(pcomp, len(pfile.data))[0] != bytes(pfile.data):
-            raise SystemExit("internal error: LZSS round trip failed (portraits)")
-        if len(pcomp) > pdesc[3]:
-            raise SystemExit("the re-packed HUD portrait file is %d B but only %d B fit at its disc offset; rerun with --ui donor"
-                             % (len(pcomp), pdesc[3]))
-        inplace.append((pdesc[2], pcomp + b"\0" * (pdesc[3] - len(pcomp))))
-        log("ui: HUD portraits %s := %s's (palette recoloured); file re-packed in place at ZZZZ.dat+0x%08X (%d of %d B)" % (
-            ", ".join(CHAR_NAMES[S] for S, _ in clones), CHAR_NAMES[C], pdesc[2], len(pcomp), pdesc[3]))
         # menu art (character_select.md section 8): preview name, mini picture, grid portrait
         common, cdesc = load_menu_file(disc, dol, ADDR_MENU_COMMON_DESC)
         grid, gdesc = load_menu_file(disc, dol, ADDR_MENU_GRID_DESC)
         ce, ge = patch_menu_art(common, grid, C, clones)
         log("ui: menus: preview name, mini picture and grid portrait of %s := %s's (pictures recoloured)" % (
             ", ".join(CHAR_NAMES[S] for S, _ in clones), CHAR_NAMES[C]))
-        for label, addr, desc, ed in (("common menu file", ADDR_MENU_COMMON_DESC, cdesc, ce), ("grid portrait file", ADDR_MENU_GRID_DESC, gdesc, ge)):
-            data = bytes(ed.data)
+        for label, addr, desc, data, grown in (("HUD portraits", ADDR_PORTRAIT_DESC, pdesc, pfile.data, 0),
+                                               ("common menu file", ADDR_MENU_COMMON_DESC, cdesc, ce.data, ce.grown),
+                                               ("grid portrait file", ADDR_MENU_GRID_DESC, gdesc, ge.data, ge.grown)):
+            data = bytes(data)
             comp = lzss_compress_optimal(data)
             if lzss_decompress(comp, len(data))[0] != data:
                 raise SystemExit("internal error: LZSS round trip failed (%s)" % label)
@@ -2308,7 +2301,7 @@ def clone(args, log=print, progress=None):
                     raise SystemExit("main.dol: expected %d copies of the %s descriptor, found %d" % (MENU_DESC_COPIES[addr][0], label, n))
                 desc_moves.append((label, addr, desc, new))
                 log("ui: %s (%d -> %d B%s) moved to ZZZZ.dat+0x%08X; %d DOL descriptor copies updated, REL copies below" % (
-                    label, len(data), len(comp), ", grew %d B" % ed.grown if ed.grown else "", new[2], n))
+                    label, len(data), len(comp), ", grew %d B" % grown if grown else "", new[2], n))
         if getattr(args, "colour_word", "none") == "none":
             rel_edits[0].append(("colour word", lambda rel: "colour word: label 0 for charIDs %s (relocation addends at %s)" % (
                 [S for S, _ in clones], ", ".join("0x%X" % o for o in patch_colour_word(rel, [S for S, _ in clones])) or "none needed")))

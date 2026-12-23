@@ -7,7 +7,7 @@ textures, a Mario who moves like Luigi, and so on.
 Each clone gets the character's look, voice, size and (if you like) stats. The Clone Maker never
 changes your original game. It saves a new `.iso` next to it.
 
-> **Beta.** Clones of Mario, Peach, King Boo and DK, and games mixing several of them, have been
+> **Beta.** Clones of Mario, Peach, King Boo, DK, Bowser, Boo and Dry Bones, and games mixing several of them, have been
 > played in Project Rio; other characters are still being tested. See [Known issues](#known-issues), and use the **Feedback** button in the app to tell us
 > what you find.
 
@@ -116,14 +116,17 @@ game list (**Config → Paths → Add…**). Keep your original `.iso` too; the 
 In **Slot it takes over**, ★ marks a recommended extra colour; × marks a slot another clone
 already uses. Hover over the slot list to read the full explanation.
 
-- **Toad slots (the default):** the game has no colour button. On the roster screen, put **Toad** on
-  a team several times. The first Toad is the normal red Toad; every extra Toad takes one of the
-  other colours by itself, and each of those is now your clone. The same goes for other families
-  (several Shy Guys if you used Shy Guy slots, and so on).
+- **Toad slots (the default):** on the team screen, point at **Toad** and press **L** (the game shows
+  **Change Color**). Each press shows the next Toad's name above the stats; the picture on the square
+  stays the red Toad. Stop at your clone's name and press **A**. The same goes for other families:
+  point at Shy Guy and press **L** if you used Shy Guy slots, and so on.
+  The game allows one Toad per team, whatever its colour. For more clones on one team, give each clone a
+  slot from a different family, turn on Rio's **Duplicate Characters** code, or
+  [plan both teams in Game Plan](#save-two-teams-for-project-rio).
 - **A main character such as Luigi:** pick Luigi as usual. He plays as your clone.
 
-With [Show clones as …](#advanced-options) on (the default), the extra Toads are listed with the
-cloned character's name and a picture in their colour, and the announcer uses that name.
+With [Show clones as …](#advanced-options) on (the default), the Toads you replaced show the
+cloned character's name and a picture in the clone's colour, and the announcer uses that name.
 
 ## Clones of several characters
 
@@ -346,6 +349,7 @@ with several characters, each clone follows the character it copies.
 - **On the select screen, the big 3D character behind the team shows the cloned character in
   its own colours**, not the clone's colour (those menu models can't be recoloured yet).
 - When Petey replaces Luigi, Exhibition uses Luigi’s 3D model on the captain selection screen. The name, portrait and voice belong to Petey. Petey appears on the field.
+- Project Rio’s stat files name a clone after the slot it uses. A Mario clone on the Blue Toad slot is listed as **Toad(B)**.
 - In-game testing covers a subset of characters. Custom stats are experimental. Keep the default stats for normal play.
 - The paired-team workflow targets private **No Game Mode** play. Ranked modes expect the original game.
   A live Rio 2.2.0 test verified all 18 lineup slots and positions on Mac and Linux.
@@ -385,7 +389,7 @@ Click **Feedback** at the top of the app, or
 **[open a report on GitHub](https://github.com/Cjericho4/mssb-modding/issues/new/choose)**.
 Choose **Bug report** or **Idea**. For a bug, please include:
 
-- the app version (in the release name, for example *v0.1.0-beta*) and Windows or Mac,
+- the app version (in the release name, for example *v0.9.0*) and Windows or Mac,
 - what you cloned: the character, the slots, colours, animations and whether you used your own
   textures,
 - what happened and on which screen, and the `… - Clones.log` file.

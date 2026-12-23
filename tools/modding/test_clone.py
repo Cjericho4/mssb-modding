@@ -148,6 +148,29 @@ def check_menu_art(disc, dol, pdisc, pdol, C, slots, ui_source, old_zz, new_zz, 
     return allowed_zz
 
 
+def linked_text(rel):
+    """game.rel's .text once OSLink has applied the relocations against main.dol, for a module loaded at 0x80C00000."""
+    base, (off, size) = 0x80C00000, cc.rel_header(rel)[1][1]
+    out, at, p = bytearray(rel[off:off + size]), 0, dict(cc.rel_header(rel)[2])[0] + 8  # after the SECTION 1 record
+    while True:
+        delta, kind, _, target = struct.unpack_from(">HBBI", rel, p)
+        p, at = p + 8, at + delta
+        if kind in (202, 203):   # the list has no other retail section
+            return bytes(out)
+        if kind == 10:           # REL24
+            word, = struct.unpack_from(">I", out, at)
+            struct.pack_into(">I", out, at, word & 0xFC000003 | (target - base - off - at) & 0x03FFFFFC)
+        elif kind in (4, 6):     # ADDR16_LO, ADDR16_HA
+            struct.pack_into(">H", out, at, (target if kind == 4 else target + 0x8000 >> 16) & 0xFFFF)
+        elif kind != 201:
+            raise SystemExit("game.rel: relocation kind %d against main.dol" % kind)
+
+
+def branch_offset(text, at):
+    word = struct.unpack_from(">I", text, at)[0] & 0x03FFFFFC
+    return word - (word >> 25 << 26)
+
+
 def check_rels(disc, dol, pdisc, pdol, C, slots, ui_source, colour_word, gameplay, stats=True):
     """menus/game/challenge.rel: aaaa.dat changes only inside the REL slots, menus.rel only at the
     colour-word relocation addends (and moved-descriptor copies), the RELs' descriptor copies of the
@@ -158,7 +181,7 @@ def check_rels(disc, dol, pdisc, pdol, C, slots, ui_source, colour_word, gamepla
     slots_aaaa = [(d[2], min(e for e in ends if e > d[2])) for d in descs]
     a, b = (disc.files / "aaaa.dat").read_bytes(), (pdisc.files / "aaaa.dat").read_bytes()
     check(len(a) == len(b) and not covered(diff_ranges(a, b), slots_aaaa), "aaaa.dat same size, byte-identical outside the three REL slots")
-    moves = [(dol.desc(x, 0), pdol.desc(x, 0)) for x in (cc.ADDR_MENU_COMMON_DESC, cc.ADDR_MENU_GRID_DESC) if dol.desc(x, 0) != pdol.desc(x, 0)]
+    moves = [(dol.desc(x, 0), pdol.desc(x, 0)) for x in (cc.ADDR_PORTRAIT_DESC, cc.ADDR_MENU_COMMON_DESC, cc.ADDR_MENU_GRID_DESC) if dol.desc(x, 0) != pdol.desc(x, 0)]
     donors = [S for S, _ in slots]
     for i, name in enumerate(cc.REL_NAMES):
         rel, prel = cc.load_rel(disc, dol, i), cc.load_rel(pdisc, pdol, i)
@@ -172,28 +195,32 @@ def check_rels(disc, dol, pdisc, pdol, C, slots, ui_source, colour_word, gamepla
             allowed += [(k, k + 16) for k in pos]
         if i == 1:
             # the charID special-case stubs (charid_switches.py): rebuilt here from the retail module
-            # and compared word for word; they grow .text, so .data sits later in the patched module
+            # and compared word for word.  They sit in the unused section 7; nothing retail moves
             ref = bytearray(rel)
             charid_switches.patch_rel(ref, [(S, C) for S in donors], stats, not ui_source and gameplay)
-            moved = len(ref) - len(rel)
-            check(len(prel) == len(ref), "game.rel grew by the special-case stubs only (%d B)" % moved)
+            old, new = cc.rel_header(rel)[1], cc.rel_header(prel)[1]
+            check(len(prel) == len(rel) and new[:7] + new[8:] == old[:7] + old[8:], "game.rel keeps its size and every retail section address")
+            before, after = linked_text(rel), linked_text(prel)
+            words = [k for k in range(0, len(before), 4) if before[k:k + 4] != after[k:k + 4]]
+            stubs = range(new[7][0] - new[1][0], new[7][0] - new[1][0] + new[7][1])
+            check(all(after[k] >> 2 == 18 and k + branch_offset(after, k) in stubs for k in words),
+                  "game.rel's linked code is retail's except %d branches into the stubs" % len(words))
         if i == 1 and gameplay:
             base, size = cc.rel_data_section(bytearray(rel))
             for off, rs in [cc.REL_VOICE] + cc.REL_TABLES:
-                allowed += [(base + moved + off + S * rs, base + moved + off + (S + 1) * rs) for S in donors]
-                check(all(prel[base + moved + off + S * rs:base + moved + off + (S + 1) * rs] == rel[base + off + C * rs:base + off + (C + 1) * rs] for S in donors),
+                allowed += [(base + off + S * rs, base + off + (S + 1) * rs) for S in donors]
+                check(all(prel[base + off + S * rs:base + off + (S + 1) * rs] == rel[base + off + C * rs:base + off + (C + 1) * rs] for S in donors),
                       "game.rel table 0x%X: donor rows = the source's" % off)
             # matchup matrix [batter][pitcher]: donor rows and columns = the source's, 54 x 54 only
             m = base + cc.REL_MATCHUPS
-            pm = m + moved
             src = lambda k: C if k in donors else k
-            allowed += [(pm + S * 55, pm + S * 55 + 54) for S in donors] + [(pm + j * 55 + S, pm + j * 55 + S + 1) for S in donors for j in range(54)]
-            check(all(prel[pm + j * 55 + k] == rel[m + src(j) * 55 + src(k)] for j in range(54) for k in range(54)),
+            allowed += [(m + S * 55, m + S * 55 + 54) for S in donors] + [(m + j * 55 + S, m + j * 55 + S + 1) for S in donors for j in range(54)]
+            check(all(prel[m + j * 55 + k] == rel[m + src(j) * 55 + src(k)] for j in range(54) for k in range(54)),
                   "game.rel matchup matrix 0x%X: donor rows and columns = the source's" % cc.REL_MATCHUPS)
             # throw release ticks, u8[54][5]: the patcher copies columns 0..2 with the clips
             t = base + 0x7D24
-            allowed += [(t + moved + S * 5, t + moved + S * 5 + 3) for S in donors]
-            check(all(prel[t + moved + S * 5:t + moved + S * 5 + 3] == rel[t + C * 5:t + C * 5 + 3] for S in donors),
+            allowed += [(t + S * 5, t + S * 5 + 3) for S in donors]
+            check(all(prel[t + S * 5:t + S * 5 + 3] == rel[t + C * 5:t + C * 5 + 3] for S in donors),
                   "game.rel throw release ticks 0x7D24: donor columns 0-2 = the source's")
         if i == 1:
             rel = bytes(ref)
@@ -317,7 +344,8 @@ def main():
     check(new_zz > old_zz, "ZZZZ.dat grew from %d to %d" % (old_zz, new_zz))
     # original ZZZZ.dat bytes unchanged except the stats block
     allowed_zz = [(cc.ZZZZ_STATS_OFFSET, cc.ZZZZ_STATS_OFFSET + cc.NUM_CHARS * cc.STATS_ROW)]
-    if ui_source:
+    portraits_moved = pdol.desc(cc.ADDR_PORTRAIT_DESC, 0) != pdesc     # eight different palettes can outgrow the retail space
+    if ui_source and not portraits_moved:
         allowed_zz.append((pdesc[2], pdesc[2] + pdesc[3]))       # the HUD portrait file, re-packed in place
     allowed_zz += check_menu_art(disc, dol, pdisc, pdol, C, slots, ui_source, old_zz, new_zz, args.relocate_menu_art)
     with open(disc.files / "ZZZZ.dat", "rb") as a, open(pdisc.files / "ZZZZ.dat", "rb") as b:
@@ -346,10 +374,16 @@ def main():
             check(prow[cc.FAMILY_UNIQUE] == src_u and prow[:2] == row[:2] and prow[3:] == row[3:],
                   "lbl_800E8558[%d] = %s (uniqueIdx %d -> %d, family/base/colour kept)" % (S, list(prow), row[cc.FAMILY_UNIQUE], src_u))
         check(all(pdol.read(cc.ADDR_FAMILY + c * 6, 6) == dol.read(cc.ADDR_FAMILY + c * 6, 6) for c in range(54) if c not in clone_ids), "all other lbl_800E8558 rows unchanged")
-        check(pdol.desc(cc.ADDR_PORTRAIT_DESC, 0) == pdesc and pdol.desc(cc.ADDR_PORTRAIT_DESC2, 0) == pdesc, "portrait descriptors unchanged (file re-packed in place)")
-        praw = pdisc.read_zzzz(pdesc[2], pdesc[3])
-        pdata, used = cc.lzss_decompress(praw, pdesc[1] & 0x0FFFFFFF)
-        check(used <= pdesc[3] and praw[used:] == b"\0" * (pdesc[3] - used), "re-packed portrait stream fits (%d of %d B) and is zero padded" % (used, pdesc[3]))
+        now = cc.portrait_desc(pdol)    # both DOL rows agree
+        if portraits_moved:
+            check(now[:2] == pdesc[:2] and now[2] >= old_zz and now[2] % 0x800 == 0 and now[2] + now[3] <= new_zz,
+                  "HUD portraits moved to the appendix (ZZZZ.dat+0x%08X, %d B)" % now[2:])
+            check(bytes(pdol.data).count(struct.pack(">4I", *now)) == 2 and bytes(pdol.data).count(struct.pack(">4I", *pdesc)) == 0,
+                  "HUD portraits: both DOL descriptor copies updated, none left over")
+        praw = pdisc.read_zzzz(now[2], now[3])
+        pdata, used = cc.lzss_decompress(praw, now[1] & 0x0FFFFFFF)
+        check(portraits_moved == (args.relocate_menu_art or used > pdesc[3]), "HUD portraits moved only when they need more than the retail %d B" % pdesc[3])
+        check(used <= now[3] and praw[used:] == b"\0" * (now[3] - used), "re-packed portrait stream fits (%d of %d B) and is zero padded" % (used, now[3]))
         ppf = cc.TextureFile(pdata)
         ppors = ppf.portraits()
         check(len(pdata) == len(pfile.data) and all(ppf.data[t["hdr"]:t["hdr"] + 0x20] == pfile.data[t["hdr"]:t["hdr"] + 0x20] for t in pfile.textures)
@@ -443,7 +477,7 @@ def main():
     allowed = [(dol.off(cc.ADDR_BLOB_LIS), dol.off(cc.ADDR_BLOB_LIS) + 4), (dol.off(cc.ADDR_BLOB_ADDI), dol.off(cc.ADDR_BLOB_ADDI) + 4),
                (dol.off(cc.ADDR_MASTER + 515 * 16), dol.off(cc.ADDR_MASTER + 515 * 16) + 16),
                ] + [(dol.off(a), dol.off(a) + 16) for a in cc.ADDR_REL_DESCS]  # RELs re-packed in place (size words)
-    for a in (cc.ADDR_MENU_COMMON_DESC, cc.ADDR_MENU_GRID_DESC):
+    for a in (cc.ADDR_PORTRAIT_DESC, cc.ADDR_MENU_COMMON_DESC, cc.ADDR_MENU_GRID_DESC):
         if pdol.desc(a, 0) != dol.desc(a, 0):    # moved menu file: every DOL copy of its descriptor
             k = bytes(dol.data).find(dol.read(a, 16))
             while k >= 0:

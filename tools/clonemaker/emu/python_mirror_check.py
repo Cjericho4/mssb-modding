@@ -34,8 +34,9 @@ for label, opts in cases:
     # game.rel: header, section table, every site word and the whole appended stub block
     u = lambda b, o: struct.unpack_from('>I', b, o)[0]
     assert len(pr) == len(xr) and pr[:0xd4] == xr[:0xd4], (label, 'rel header')
-    tl = u(xr, 0x58); assert tl > cs.RETAIL_TEXT_SIZE
-    assert pr[0xd4 + cs.RETAIL_TEXT_SIZE:0xd4 + tl] == xr[0xd4 + cs.RETAIL_TEXT_SIZE:0xd4 + tl], (label, 'stubs')
+    assert u(xr, 0x58) == cs.RETAIL_TEXT_SIZE, (label, 'retail .text size')
+    at, size = cc.rel_header(xr)[1][cs.STUB_SECTION]
+    assert size and pr[at:at + size] == xr[at:at + size], (label, 'stubs')
     if label == 'release':
         for site in (0x0B9B4, 0x69D3C, 0x7335C, 0x144760):
             i = 0xD4 + site
@@ -52,5 +53,5 @@ for label, opts in cases:
     for site, *_ in cs.SITES:
         assert pr[0xd4+site:0xd4+site+4] == xr[0xd4+site:0xd4+site+4] and xr[0xd4+site] >> 2 == 18, (label, hex(site))
     imp = u(xr, 0x28); assert pr[imp:] == xr[imp:], (label, 'relocations')
-    print('PASS python == rust: %-14s %d changed code bytes in main.dol, %d stub bytes in game.rel, captain star %s' % (label, n, tl - cs.RETAIL_TEXT_SIZE, star), flush=True)
+    print('PASS python == rust: %-14s %d changed code bytes in main.dol, %d stub bytes in game.rel, captain star %s' % (label, n, size, star), flush=True)
     for name in ('py', 'rs'): shutil.rmtree('.scratch/pyrs-' + name)

@@ -354,6 +354,13 @@ def menus_rel_size_masked(text):
     return re.sub(r"^(menus\.rel: .*re-packed in place at aaaa\.dat\+0x[0-9A-F]+ \()\d+ B", r"\1N B", text, flags=re.M)
 
 
+def game_rel_size_masked(text):
+    """The core also changes voice and handedness code in game.rel (check_roster_identity), so its
+    packed size differs by a few bytes. clone_case compares the unpacked modules."""
+    import re
+    return re.sub(r"^(game\.rel: .*re-packed in place at aaaa\.dat\+0x[0-9A-F]+ \()\d+ B", r"\1N B", text, flags=re.M)
+
+
 OLD_COLOUR_HELP = """  --colour-word {none,donor}
                         with --ui source: the colour word shown before a
                         clone's name on the roster screen; none (default: the
@@ -370,8 +377,9 @@ NEW_COLOUR_HELP = """  --colour-word {clone,donor,none}
 
 
 def colour_word_help(text):
-    """The reference's usage/help with the core's --colour-word choices and help."""
-    return text.replace("[--colour-word {none,donor}]", "[--colour-word {clone,donor,none}]").replace(OLD_COLOUR_HELP, NEW_COLOUR_HELP)
+    """The reference's usage/help with the core's --colour-word choices and help, and Python 3.9's
+    heading for the options (newer versions print "options:")."""
+    return text.replace("\noptions:\n", "\noptional arguments:\n").replace("[--colour-word {none,donor}]", "[--colour-word {clone,donor,none}]").replace(OLD_COLOUR_HELP, NEW_COLOUR_HELP)
 
 
 def check_colour_word(ma, mb, plan, label):
@@ -529,7 +537,6 @@ def check_voice_tree(a, b, disc, plan, label):
     clean_rel = cc.load_rel(od, cc.Dol((od.sys / "main.dol").read_bytes()), 1)
     base, _ = cc.rel_data_section(bytearray(clean_rel))
     assert cc.rel_header(ga)[1] == cc.rel_header(gb)[1], (label, "game.rel section offsets or sizes")
-    base += struct.unpack_from(">I", gb, 0x58)[0] - struct.unpack_from(">I", clean_rel, 0x58)[0]
     src_base = struct.unpack_from(">H", gb, base + VOICE_BASE + plan["source"] * 2)[0]
     for s in plan["slots"]:
         assert struct.unpack_from(">H", gb, base + VOICE_BASE + s * 2)[0] == src_base, (label, "0x8168 slot", s)
@@ -835,9 +842,9 @@ def cli_checks(cli, probe, work, disc):
         expected=command([sys.executable,MOD/"clone_character.py",*args])
         expected=tuple(colour_word_help(x) if isinstance(x,str) else x for x in expected)
         if "--dry-run" in args and expected[0]==0:
-            expected=(expected[0],colour_word_log(expected[1],voice_plan(disc,args)),expected[2])
+            expected=(expected[0],game_rel_size_masked(colour_word_log(expected[1],voice_plan(disc,args))),expected[2])
         actual=command([cli,*args])
-        actual=(actual[0],rust_only_log_dropped(menus_rel_size_masked(actual[1])),actual[2])
+        actual=(actual[0],rust_only_log_dropped(game_rel_size_masked(menus_rel_size_masked(actual[1]))),actual[2])
         assert expected==actual,(i,args,expected,actual)
     print("PASS CLI: %d help/usage/error/dry-run/listing comparisons" % len(cases),flush=True)
     base={"game":str(disc),"output":str(work/"output.iso"),"source":0,"clones":[{"slot":29,"colour":"blue"}],"keeplum":0.5,"regions":[0],"ui_source":True,"copy_stats":True,"keep_colour_word":False,"keep_work":False}
@@ -1059,14 +1066,15 @@ def anim_case(cli, work, disc, label, opts, anims, expect_error=None, same=False
         ga, gb = bytearray(cc.load_rel(pa, da, 1)), cc.load_rel(pb, db, 1)
         orig = cc.load_rel(cc.Disc(disc), od, 1)
         base_off, _ = cc.rel_data_section(bytearray(orig))
-        # the charID special-case stubs grow .text, which moves .data in both outputs equally
-        grown = struct.unpack_from(">I", gb, 0x58)[0] - struct.unpack_from(">I", orig, 0x58)[0]
-        assert grown >= 0 and struct.unpack_from(">I", ga, 0x58)[0] == struct.unpack_from(">I", gb, 0x58)[0], (label, "game.rel text size")
-        out_off = base_off + grown
+        # the charID special-case stubs sit in section 7; no retail section moves
+        sections = cc.rel_header(orig)[1]
+        for rel in (ga, gb):
+            now = cc.rel_header(rel)[1]
+            assert len(rel) == len(orig) and now[:7] + now[8:] == sections[:7] + sections[8:], (label, "game.rel layout")
         default_anims = cc.parse_char(opts[opts.index("--source") + 1])
         for s, a in rel_rows:
             for table, stride, start, end in ANIM_REL_ROWS:
-                dst = out_off + table + s * stride
+                dst = base_off + table + s * stride
                 plain_src = base_off + table + (s if no_gameplay else default_anims) * stride
                 assert ga[dst + start:dst + end] == orig[plain_src + start:plain_src + end], (label, "default timing", s)
                 src = base_off + table + a * stride
@@ -1209,7 +1217,7 @@ def multi_case(cli, work, disc, label, opts, groups, expect_error=None, voice_li
         if "--no-gameplay" not in opts:
             # clones of different characters meet with their characters' retail matchup
             go = cc.load_rel(od, retail_dol, 1)
-            bo, _ = cc.rel_header(go)[1][5]  # the stubs move .data in the patched rel
+            bo, _ = cc.rel_header(go)[1][5]
             for a in src:
                 for b in src:
                     assert gm[bm + MATCHUPS + a * 55 + b] == go[bo + MATCHUPS + src[a] * 55 + src[b]], (label, "matchup of clones", a, b)
@@ -1255,7 +1263,7 @@ def grid_cases(full):
             pairs=list(zip(donors,cc.COLOUR_PRESETS))
             yield "%d-all-presets" % src, ["--source",str(src)]+sum(
                 (["--slot","%d:%s" % (slot,preset)] for slot,preset in pairs),[])
-            if src==9:  # Eight Bowser portraits exceed the reference's HUD slot; four fit.
+            if src==9:  # Eight Bowser portraits outgrow the retail space, so that file moves; four fit in place.
                 for part in range(2):
                     yield "9-presets-%d" % part, ["--source","9"]+sum(
                         (["--slot","%d:%s" % (slot,preset)] for slot,preset in pairs[part*4:(part+1)*4]),[])

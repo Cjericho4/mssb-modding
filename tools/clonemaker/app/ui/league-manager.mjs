@@ -327,7 +327,7 @@ export async function openManager({names,teams,side,validateTeam,invoke,loadTeam
     form.replaceChildren();
     page.replaceChildren();
     panel.scrollTop = 0;
-    header.replaceChildren(tag("strong","Leagues"),tag("span","Saved on this device"),button("Back to editor",()=>dialog.close()));
+    header.replaceChildren(tag("strong","Leagues (preview)"),tag("span","Saved on this device"),button("Back to editor",()=>dialog.close()));
     rail.replaceChildren(button("+ New season",newSeason,"lm-new"),files("Restore backup…",1,restore));
     if (!book) {
       page.append(tag("h2","Keep your league together"),tag("p","Save rosters and uniforms, set a schedule and track each player across games."),

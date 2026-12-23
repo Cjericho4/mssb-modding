@@ -166,8 +166,8 @@ including alignment. Read section offsets from the output REL header.
 
 `--grid` runs the sampled matrix and option switches. `--full-grid` additionally
 compares every source with every preset, grouping the eight presets into eight
-clone rows per source. Bowser uses two four-clone groups because eight HUD
-portraits exceed the reference slot; the eight-clone rejection is compared too.
+clone rows per source. Eight Bowser HUD portraits outgrow the retail space, so that file
+moves to the end of ZZZZ.dat; two four-clone groups check the in-place case too.
 Each successful case compares all output files,
 the ISO bytes and normalized logs; sampled default-compatible cases also run
 `test_clone.py --patched` (excluding disabling flags and forced menu relocation,
@@ -408,7 +408,7 @@ python3 tools/clonemaker/emu/python_mirror_check.py
 The grid checks the Python and Rust outputs. It accounts for the documented
 [menu and sound differences](../API.md). The mirror check compares nine jobs.
 It checks DOL code, the hand masks and the game.rel patches. Both tools
-account for the 192-byte attachment code when the attachment class changes.
+account for the 184-byte attachment code when the attachment class changes.
 
 Use Unicorn for the PowerPC checks in `../emu/`. Start with `charid_dol.py`
 and `charid_rel.py`. For the examples below, extract a finished Source ISO
@@ -503,9 +503,12 @@ covers the instructions, jump tables, data and relocation records.
 
 ### game.rel (`src/charid_switches.rs`)
 
-Each site is the instruction that loads the ID. It becomes `b stub`; the stub is appended to the
-executable section with the appender `release_points.rs` already used (section-relative
-addresses and relocation records stay valid), and is:
+Each site is the instruction that loads the ID. It becomes `b stub`. The stubs sit in the module's
+unused section 7, at the end of the file, so game.rel and every retail section keep their size and
+address. Project Rio reads the match state at fixed addresses: growing `.text` stopped its live
+tracking. `src/game_code.rs` makes the room by writing 161 halves of main.dol addresses into the code
+at build time and dropping their relocation records. `test_clone.py` links both modules and checks that
+only the branches differ. A stub is:
 
 ```
 <the retail load>          ; e.g. lbz r4, 0x252(r24)
