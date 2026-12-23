@@ -72,6 +72,7 @@ This repository also holds the tools the Clone Maker is built on. They rely on w
 |---|---|
 | `tools/clonemaker` | The Clone Maker: Rust core (`core/`) and Tauri window (`app/`) for Windows, Mac and Linux. Contract between them: [API.md](tools/clonemaker/API.md); design notes: [core/README.md](tools/clonemaker/core/README.md). |
 | `tools/datamap` | List, extract and replace the game's files; stats, sounds and animations ([README](tools/datamap/README.md)). |
+| `tools/stadium` | The Park Editor: repaint the parks and edit their outfield walls. Early work, tested on Linux only, no download yet ([README](tools/stadium/README.md)). |
 | `tools/modding` | The original Python clone patcher (the reference the Rust core is tested against), the recolour audit and small inspectors. |
 
 Test builds of every change are under [Actions](https://github.com/Cjericho4/mssb-modding/actions)

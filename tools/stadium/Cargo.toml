@@ -1,0 +1,31 @@
+[package]
+name = "mssb-park-editor"
+version = "0.1.0"
+edition = "2024"
+description = "Offline editor for club signs and turf marks in Mario Superstar Baseball parks"
+publish = false
+
+[features]
+default = ["editor"]
+editor = []
+
+[lib]
+name = "park_editor"
+
+[[bin]]
+name = "mssb-park-editor"
+path = "src/main.rs"
+required-features = ["editor"]
+
+[dependencies]
+base64 = "0.23.1"
+mssb-clone-core = { path = "../clonemaker/core" }
+png = "0.18.1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.10"
+tempfile = "3.27.0"
+xxhash-rust = { version = "0.8.21", features = ["xxh64"] }
+
+[profile.dev]
+opt-level = 1
