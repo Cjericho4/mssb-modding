@@ -711,7 +711,9 @@ fn commands_and_mcp_give_the_same_answers() {
         ),
         ("look", json!({"design": "Same"})),
     ];
-    let folders = ["by call", "by mcp"].map(|n| temp.path().join(n).to_str().unwrap().to_owned());
+    // The full name: Windows may give the short one, RUNNER~1.
+    let here = park_editor::paths::real(temp.path()).unwrap();
+    let folders = ["by call", "by mcp"].map(|n| here.join(n).to_str().unwrap().to_owned());
     let mcp = over_mcp(&folders[1], &calls);
     for ((name, input), mcp) in calls.iter().zip(mcp) {
         let (code, out, _) = program(
