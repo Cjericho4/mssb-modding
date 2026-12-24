@@ -1,5 +1,4 @@
 //! The user's disc and everything the app asks about it.
-use super::art::Image;
 use super::body::Body;
 use super::flat::Flat;
 use super::plan::Sheet;
@@ -268,7 +267,7 @@ impl Game {
             self.paint_flat(id, &*self.flat(d)?, bold, keep, d.mirrored_logo, near)?
         };
         if let Some(o) = d.own.get(&id) {
-            touch::apply(&*self.actor(id)?, &o.touch_ups, &mut p.pictures)?;
+            touch::apply(&*self.actor(id)?, &o.touch_ups, &mut p.pictures, false)?;
         }
         if near {
             p.pictures.retain(|p| !p.far);
@@ -440,26 +439,26 @@ impl Game {
     }
     /// Write pictures for League Desk into a new folder, one folder for each character.
     pub fn league_pictures(&self, d: &Design, out: &Path, overlay: bool) -> Result<Report> {
-        export::league(self, d, out, overlay)
+        export::league(self, d, out, overlay, export::DESK_TAKES_FAR)
     }
     fn key(id: usize, d: &Design) -> Result<Key> {
         let bold =
             look::has_bold(id) && d.own.get(&id).and_then(|o| o.look.as_deref()) == Some("bold");
         Ok((id, bold, d.keep_one_part && check(id)?.own.is_some()))
     }
-    /// The near pictures' paint alone, without anything from the game.
+    /// The paint alone, near and far, without anything from the game.
     pub(super) fn overlays(&self, id: usize, d: &Design) -> Result<Vec<Picture>> {
         let a = self.actor(id)?;
         let mut out: Vec<Picture> = vec![];
         if !d.no_uniform() {
             let (flat, p) = (self.flat(d)?, self.prepared(Self::key(id, d)?)?);
             let logo = p.logo(&flat, d.mirrored_logo);
-            for u in p.uses.iter().filter(|u| !u.far) {
+            for u in &p.uses {
                 let s = &p.sheets[u.sheet];
                 let rgba = export::overlay(s, &flat, logo);
                 out.push(Picture {
                     texture: u.texture,
-                    far: false,
+                    far: u.far,
                     name: u.name.clone(),
                     width: s.w as u32,
                     height: s.h as u32,
@@ -467,31 +466,8 @@ impl Game {
                 });
             }
         }
-        for t in d
-            .own
-            .get(&id)
-            .map(|o| o.touch_ups.as_slice())
-            .unwrap_or_default()
-        {
-            let Some(tex) = a.model(t.far).pic(t.texture) else {
-                continue;
-            };
-            let art = Image::read(&t.png)?;
-            for o in a.near.pics.iter().filter(|o| o.name == tex.name) {
-                if let Some(p) = out.iter_mut().find(|p| p.texture == o.index) {
-                    let art = art.to(p.width as usize, p.height as usize);
-                    touch::cover_with(&mut p.rgba, &art.px, true);
-                } else {
-                    out.push(Picture {
-                        texture: o.index,
-                        far: false,
-                        name: o.name.clone(),
-                        width: art.w as u32,
-                        height: art.h as u32,
-                        rgba: art.px.clone(),
-                    });
-                }
-            }
+        if let Some(o) = d.own.get(&id) {
+            touch::apply(&a, &o.touch_ups, &mut out, true)?;
         }
         Ok(out)
     }

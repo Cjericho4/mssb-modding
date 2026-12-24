@@ -243,3 +243,158 @@ fn names_with_the_code() {
         }
     }
 }
+/// Near pictures that a far picture of its own belongs with: the ones that lie on the same places of the body. Largest share first.
+fn partners(a: &shirt::Actor, far: usize) -> Vec<usize> {
+    let spots = |m: &read::Model, only: Option<usize>| -> Vec<(read::V3, usize, f64)> {
+        let mut v = vec![];
+        for (t, tex) in m.tri.iter().zip(&m.tex) {
+            let Some(i) = tex.filter(|i| only.is_none_or(|o| o == *i)) else {
+                continue;
+            };
+            let q = t.map(|k| m.pos[k]);
+            for (x, y) in [(1, 1), (1, 4), (4, 1), (2, 2), (1, 2), (2, 1)] {
+                let (u, w) = (x as f64 / 6., y as f64 / 6.);
+                let p = std::array::from_fn(|k| q[0][k] * (1. - u - w) + q[1][k] * u + q[2][k] * w);
+                v.push((p, i, body::area(q)));
+            }
+        }
+        v
+    };
+    let near = spots(&a.near, None);
+    let mut share: std::collections::BTreeMap<usize, f64> = Default::default();
+    let mut all = 0.;
+    for (p, _, size) in spots(&a.far, Some(far)) {
+        let off = |q: &read::V3| (0..3).map(|k| (p[k] - q[k]).powi(2)).sum::<f64>();
+        if let Some(n) = near.iter().min_by(|x, y| off(&x.0).total_cmp(&off(&y.0))) {
+            *share.entry(n.1).or_default() += size;
+            all += size;
+        }
+    }
+    let mut v: Vec<(usize, f64)> = share.into_iter().filter(|s| s.1 > 0.03 * all).collect();
+    v.sort_by(|a, b| b.1.total_cmp(&a.1));
+    v.into_iter().map(|s| s.0).collect()
+}
+/// Files for League Desk with own far pictures, and which far file belongs to which near ones. UNIFORM_GAME=... UNIFORM_OUT=(new folder)
+/// UNIFORM_LOGO=(picture)
+#[test]
+#[ignore]
+fn far_files() {
+    let get = |k: &str| PathBuf::from(std::env::var(k).unwrap_or_else(|_| panic!("set {k}")));
+    let out = get("UNIFORM_OUT");
+    let g = Game::open(&get("UNIFORM_GAME"), &out).unwrap();
+    let logo = std::fs::read(get("UNIFORM_LOGO")).unwrap();
+    let d = Design {
+        name: "Far files".into(),
+        starter: Some(Chosen {
+            id: "raglan".into(),
+            colors: vec![],
+        }),
+        logo: Some(Art::read("Star.png", logo).unwrap()),
+        ..Design::default()
+    };
+    std::fs::create_dir(&out).unwrap();
+    std::fs::write(out.join("design.uniform"), d.to_json().unwrap()).unwrap();
+    let all = Design {
+        keep_one_part: false,
+        ..d.clone()
+    };
+    std::fs::write(out.join("design-all-parts.uniform"), all.to_json().unwrap()).unwrap();
+    for (name, d, overlay, far) in [
+        ("replacement", &d, false, true),
+        ("overlay", &d, true, true),
+        ("replacement-all-parts", &all, false, true),
+        ("overlay-all-parts", &all, true, true),
+        ("today-replacement", &d, false, false),
+        ("today-overlay", &d, true, false),
+    ] {
+        let r = export::league(&g, d, &out.join(name), overlay, far).unwrap();
+        println!(
+            "{name}: {} characters, {} files, {:?}",
+            r.characters,
+            r.files,
+            &r.notes[1..]
+        );
+    }
+    // which pictures this design, every starter and the switched-off kept part paint
+    let mut painted = std::collections::BTreeSet::new();
+    for s in starters() {
+        for keep_one_part in [true, false] {
+            for look in ["mild", "bold"] {
+                let mut d = Design {
+                    starter: Some(Chosen {
+                        id: s.id.into(),
+                        colors: vec![],
+                    }),
+                    keep_one_part,
+                    ..Design::default()
+                };
+                for id in [14, 37, 38] {
+                    d.own.insert(
+                        id,
+                        Own {
+                            look: Some(look.into()),
+                            touch_ups: vec![],
+                        },
+                    );
+                }
+                for v in export::everyone(|id| {
+                    Ok(g.paint(id, &d)?
+                        .pictures
+                        .into_iter()
+                        .map(|p| (id, p.far, p.texture, keep_one_part))
+                        .collect::<Vec<_>>())
+                })
+                .unwrap()
+                {
+                    painted.extend(v);
+                }
+            }
+        }
+    }
+    let is = |id, far, i| [true, false].map(|k| painted.contains(&(id, far, i, k)));
+    for id in 0..54 {
+        let a = g.actor(id).unwrap();
+        let copies = g.far_copies(id).unwrap();
+        for (far, m) in [(false, &a.near), (true, &a.far)] {
+            for t in &m.pics {
+                let [kept, all] = is(id, far, t.index);
+                let copy: Vec<usize> = copies
+                    .iter()
+                    .filter(|c| if far { c.1 } else { c.0 } == t.index)
+                    .map(|c| if far { c.0 } else { c.1 })
+                    .collect();
+                if copy.is_empty() {
+                    println!(
+                        "TABLE\t{id}\t{}\t{}\t{}\t{}x{}\t{}\t{}\t{}",
+                        spec::ROWS[id].name,
+                        if far { "far" } else { "near" },
+                        t.index,
+                        t.w,
+                        t.h,
+                        export::parts(&a, far, t.index),
+                        if kept {
+                            "always"
+                        } else if all {
+                            "without kept part"
+                        } else {
+                            "never"
+                        },
+                        if far {
+                            format!("{:?}", partners(&a, t.index))
+                        } else {
+                            String::new()
+                        }
+                    );
+                } else if far
+                    && (kept || all)
+                    && !copy.iter().any(|n| is(id, false, *n) != [false; 2])
+                {
+                    println!(
+                        "ALONE {id} far {} painted, but not its near {copy:?}",
+                        t.index
+                    );
+                }
+            }
+        }
+    }
+}

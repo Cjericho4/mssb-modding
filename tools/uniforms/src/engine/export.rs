@@ -239,46 +239,86 @@ fn shows(p: &Picture, under: &[&Tex]) -> bool {
             >= 16
     })
 }
+/// League Desk's versions so far build the far model from the near files only and refuse any other name. Set this to true when the version
+/// that takes `far_tNN_WxH.png` is out: then all 54 characters get their files.
+pub const DESK_TAKES_FAR: bool = false;
 /// `overlay`: only the artist's own colors on a transparent layer, without anything from the game.
 ///
-/// League Desk paints the far model from the same file, so it takes only near pictures that the far model has too, and one other picture
-/// stops its whole build. Those are left out here, by its own rule, and named.
-pub fn league(g: &Game, d: &Design, out: &Path, overlay: bool) -> Result<Report> {
+/// League Desk paints the far model from the near file when the far picture is a copy of the near one. `with_far`: the other far pictures get
+/// files of their own, `far_tNN_WxH.png` with the number and size of the far model. Without it, near pictures that have no far copy are left
+/// out, because one of them stops Desk's whole build, and the characters are named.
+pub fn league(g: &Game, d: &Design, out: &Path, overlay: bool, with_far: bool) -> Result<Report> {
     create(out)?;
     let list = everyone(|id| {
         let a = g.actor(id)?;
-        let far = g.far_copies(id)?;
+        let copies = g.far_copies(id)?;
         let pictures: Vec<Picture> = if overlay {
             g.overlays(id, d)?
         } else {
-            g.paint(id, d)?
-                .pictures
-                .into_iter()
-                .filter(|p| !p.far)
-                .collect()
+            g.paint(id, d)?.pictures
         };
-        let (mut files, mut left) = (0, vec![]);
-        let folder = out.join(ROWS[id].name.replace('.', ""));
-        for p in &pictures {
+        let good = |p: &Picture, under: &[&Tex]| !overlay || shows(p, under);
+        // near pictures that Desk can put on the far model by itself
+        let mut take: Vec<&Picture> = vec![];
+        let mut single: Vec<&Picture> = vec![];
+        for p in pictures.iter().filter(|p| !p.far) {
             let t = a
                 .near
                 .pic(p.texture)
                 .ok_or_else(|| bad("A picture is missing."))?;
-            let copies: Vec<&Tex> = far
+            let mut under: Vec<&Tex> = copies
                 .iter()
                 .filter(|(near, _)| *near == t.index)
                 .filter_map(|(_, far)| a.far.pic(*far))
                 .collect();
-            if copies.is_empty() {
-                let part = parts(&a, false, t.index);
-                if !left.contains(&part) {
-                    left.push(part);
+            if under.is_empty() {
+                single.push(p);
+                continue;
+            }
+            under.push(t);
+            if good(p, &under) {
+                take.push(p);
+            }
+        }
+        let mut left = vec![];
+        if with_far {
+            // far pictures that are not such a copy
+            let mut own: Vec<&Picture> = vec![];
+            for p in pictures.iter().filter(|p| p.far) {
+                let copied = copies
+                    .iter()
+                    .any(|(n, f)| *f == p.texture && take.iter().any(|t| t.texture == *n));
+                let t = a.far.pic(p.texture);
+                if !copied && t.is_some_and(|t| good(p, &[t])) {
+                    own.push(p);
                 }
-                continue;
             }
-            if overlay && !shows(p, &[&[t], copies.as_slice()].concat()) {
-                continue;
+            // near and far are cut up differently, so one far file belongs to several near ones. Desk wants at least one with them.
+            for p in single {
+                let t = a.near.pic(p.texture);
+                if !t.is_some_and(|t| good(p, &[t])) {
+                    continue;
+                }
+                if own.is_empty() {
+                    left.push(parts(&a, false, p.texture));
+                } else {
+                    take.push(p);
+                }
             }
+            take.extend(own);
+        } else {
+            left.extend(single.iter().map(|p| parts(&a, false, p.texture)));
+        }
+        left.dedup();
+        let folder = out.join(ROWS[id].name.replace('.', ""));
+        if !take.is_empty() {
+            create(&folder)?;
+        }
+        for p in &take {
+            let t = a
+                .model(p.far)
+                .pic(p.texture)
+                .ok_or_else(|| bad("A picture is missing."))?;
             let (mut w, mut h) = (p.width as usize, p.height as usize);
             let k = w / t.w;
             let small;
@@ -290,17 +330,11 @@ pub fn league(g: &Game, d: &Design, out: &Path, overlay: bool) -> Result<Report>
             } else {
                 &p.rgba
             };
-            if files == 0 {
-                create(&folder)?;
-            }
-            write(
-                &folder,
-                &format!("t{:02}_{}x{}.png", t.index, t.w, t.h),
-                &png(w, h, px)?,
-            )?;
-            files += 1;
+            let far = if p.far { "far_" } else { "" };
+            let name = format!("{far}t{:02}_{}x{}.png", t.index, t.w, t.h);
+            write(&folder, &name, &png(w, h, px)?)?;
         }
-        Ok((files, left))
+        Ok((take.len(), left))
     })?;
     let mut notes = vec![if overlay {
         "Original overlay: only your own colors, without the game's folds and shadows. In League Desk add these with \"Original overlay\". They may be shared.".to_string()
@@ -325,7 +359,7 @@ pub fn league(g: &Game, d: &Design, out: &Path, overlay: bool) -> Result<Report>
     }
     if !some.is_empty() {
         notes.push(format!(
-            "For the same reason League Desk leaves out these parts: {}.",
+            "League Desk leaves out these parts, because the game draws them differently close up and far away: {}.",
             some.join(", ")
         ));
     }
@@ -378,7 +412,7 @@ pub fn parts(a: &Actor, far: bool, i: usize) -> String {
         }
     }
     if out.is_empty() {
-        return "bat, glove or another face".into();
+        return "bat, glove, shine or another face".into();
     }
     out.join(", ")
 }

@@ -458,10 +458,26 @@ fn follows(paint: &[u8], below: &[u8], w: usize, h: usize) -> bool {
     aa > 0.5 * n && bb > 0.5 * n && sum(&a, &b) > 0.5 * (aa * bb).sqrt()
 }
 /// Put the artist's paint on the finished pictures. Every picture with the same bytes in the game gets it. Finished pictures come first, so
-/// that later paint lies on them.
-pub fn apply(a: &Actor, list: &[TouchUp], pictures: &mut Vec<Picture>) -> Result<()> {
+/// that later paint lies on them. `alone`: the pictures hold only paint on a transparent layer, nothing from the game.
+pub fn apply(a: &Actor, list: &[TouchUp], pictures: &mut Vec<Picture>, alone: bool) -> Result<()> {
     let (whole, dabs): (Vec<&TouchUp>, Vec<&TouchUp>) =
         list.iter().partition(|t| t.on_original.is_some());
+    // position of a picture, made from the game's own one when nobody painted it yet
+    let place = |pictures: &mut Vec<Picture>, o: &Tex, far: bool| -> usize {
+        let at = pictures
+            .iter()
+            .position(|p| p.texture == o.index && p.far == far);
+        at.unwrap_or_else(|| {
+            let k = scale(o);
+            let rgba = if alone {
+                vec![0; o.w * k * o.h * k * 4]
+            } else {
+                stock(o, k, false)
+            };
+            pictures.push(picture(o, far, o.w * k, o.h * k, rgba));
+            pictures.len() - 1
+        })
+    };
     for t in whole.into_iter().chain(dabs) {
         let Some(tex) = a.model(t.far).pic(t.texture) else {
             continue;
@@ -469,32 +485,21 @@ pub fn apply(a: &Actor, list: &[TouchUp], pictures: &mut Vec<Picture>) -> Result
         let art = Image::read(&t.png)?;
         for (far, m) in [(false, &a.near), (true, &a.far)] {
             for o in m.pics.iter().filter(|o| o.name == tex.name) {
-                let fresh = |w: usize, h: usize, rgba: Vec<u8>| Picture {
-                    texture: o.index,
-                    far,
-                    name: o.name.clone(),
-                    width: w as u32,
-                    height: h as u32,
-                    rgba,
-                };
                 if let Some(how) = t.on_original {
-                    let mut p = fresh(art.w, art.h, enlarged(o, art.w, art.h, how));
-                    cover_with(&mut p.rgba, &art.px, false);
+                    let mut px = if alone {
+                        vec![0; art.px.len()]
+                    } else {
+                        enlarged(o, art.w, art.h, how)
+                    };
+                    cover_with(&mut px, &art.px, alone);
                     pictures.retain(|q| (q.texture, q.far) != (o.index, far));
-                    pictures.push(p);
+                    pictures.push(picture(o, far, art.w, art.h, px));
                     continue;
                 }
-                let at = pictures
-                    .iter()
-                    .position(|p| p.texture == o.index && p.far == far)
-                    .unwrap_or_else(|| {
-                        let k = scale(o);
-                        pictures.push(fresh(o.w * k, o.h * k, stock(o, k, false)));
-                        pictures.len() - 1
-                    });
+                let at = place(pictures, o, far);
                 let p = &mut pictures[at];
                 let art = art.to(p.width as usize, p.height as usize);
-                cover_with(&mut p.rgba, &art.px, false);
+                cover_with(&mut p.rgba, &art.px, alone);
             }
         }
     }
@@ -514,27 +519,23 @@ pub fn apply(a: &Actor, list: &[TouchUp], pictures: &mut Vec<Picture>) -> Result
                 && t.on_original.is_none()
                 && a.near.pic(t.texture).is_some_and(|x| x.name == from.name)
         }) {
-            let at = pictures
-                .iter()
-                .position(|p| p.texture == o.index && p.far)
-                .unwrap_or_else(|| {
-                    let k = scale(o);
-                    pictures.push(Picture {
-                        texture: o.index,
-                        far: true,
-                        name: o.name.clone(),
-                        width: (o.w * k) as u32,
-                        height: (o.h * k) as u32,
-                        rgba: stock(o, k, false),
-                    });
-                    pictures.len() - 1
-                });
+            let at = place(pictures, o, true);
             let p = &mut pictures[at];
             let art = Image::read(&t.png)?.to(p.width as usize, p.height as usize);
-            cover_with(&mut p.rgba, &art.px, false);
+            cover_with(&mut p.rgba, &art.px, alone);
         }
     }
     Ok(())
+}
+fn picture(o: &Tex, far: bool, w: usize, h: usize, rgba: Vec<u8>) -> Picture {
+    Picture {
+        texture: o.index,
+        far,
+        name: o.name.clone(),
+        width: w as u32,
+        height: h as u32,
+        rgba,
+    }
 }
 /// The game's own picture at another size, made in one of the usual ways. Holes stay hard.
 fn enlarged(t: &Tex, w: usize, h: usize, how: Enlarge) -> Vec<u8> {
