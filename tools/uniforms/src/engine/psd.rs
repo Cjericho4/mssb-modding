@@ -489,8 +489,8 @@ pub fn read(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
         for p in out.as_chunks_mut::<4>().0 {
             let a = p[3] as f32 / 255.;
             if p[3] > 0 && p[3] < 255 {
-                for c in 0..3 {
-                    p[c] = ((p[c] as f32 - 255. * (1. - a)) / a + 0.5).clamp(0., 255.) as u8;
+                for v in &mut p[..3] {
+                    *v = ((*v as f32 - 255. * (1. - a)) / a + 0.5).clamp(0., 255.) as u8;
                 }
             }
         }

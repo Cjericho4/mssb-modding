@@ -297,7 +297,7 @@ fn donkey_kong(a: &Actor, far: bool) -> Vec<Sheet> {
             let side = |a: [f64; 2], b: [f64; 2], x: f64, y: f64| {
                 (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])
             };
-            for j in 0..n {
+            for (j, on) in blade.iter_mut().enumerate() {
                 let (x, y) = ((j % g.w) as f64, (j / g.w) as f64);
                 let s = [
                     side(p[0], p[1], x, y),
@@ -308,7 +308,7 @@ fn donkey_kong(a: &Actor, far: bool) -> Vec<Sheet> {
                 let edge = [(p[0], p[1]), (p[1], p[2]), (p[2], p[0])]
                     .map(|(a, b)| 0.5 * ((b[0] - a[0]).abs().max((b[1] - a[1]).abs())));
                 if (0..3).all(|q| s[q] >= -edge[q]) || (0..3).all(|q| s[q] <= edge[q]) {
-                    blade[j] |= j % g.w >= 512;
+                    *on |= j % g.w >= 512;
                 }
             }
         }

@@ -55,19 +55,24 @@ fn gallery() {
         v.split(',').map(|v| v.parse().unwrap()).collect()
     });
     let mut designs: Vec<(String, Design)> = vec![];
-    if std::env::var("UNIFORM_STARTERS").is_ok() {
-        designs.extend(starters().iter().map(|s| {
-            (
-                s.id.to_string(),
-                Design {
-                    starter: Some(Chosen {
-                        id: s.id.into(),
-                        colors: vec![],
-                    }),
-                    ..Design::default()
-                },
-            )
-        }));
+    if let Ok(which) = std::env::var("UNIFORM_STARTERS") {
+        designs.extend(
+            starters()
+                .iter()
+                .filter(|s| which == "all" || which.split(',').any(|w| w == s.id))
+                .map(|s| {
+                    (
+                        s.id.to_string(),
+                        Design {
+                            starter: Some(Chosen {
+                                id: s.id.into(),
+                                colors: vec![],
+                            }),
+                            ..Design::default()
+                        },
+                    )
+                }),
+        );
     }
     for f in std::env::var("UNIFORM_ART")
         .unwrap_or_default()

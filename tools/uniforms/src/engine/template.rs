@@ -113,6 +113,7 @@ pub fn find(i: &Image) -> Option<Vec<u8>> {
     None
 }
 
+#[allow(clippy::type_complexity)] // starts of the letters, width, height, pixels
 static FONT: LazyLock<(Vec<usize>, usize, usize, Vec<u8>)> = LazyLock::new(|| {
     let i = image::load_from_memory(include_bytes!("font.png"))
         .expect("font.png is part of the program")
@@ -124,6 +125,7 @@ static FONT: LazyLock<(Vec<usize>, usize, usize, Vec<u8>)> = LazyLock::new(|| {
     (starts, w, h - 1, px[w..].to_vec())
 });
 /// Write a line of text. `anchor` 0 starts at x, 1 is centered on it, 2 ends there. Returns its width.
+#[allow(clippy::too_many_arguments)]
 pub fn text(
     on: &mut [u8],
     cw: usize,
