@@ -433,7 +433,7 @@ ol.steps { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; co
   .stage .label { left: 16px; top: 8px; max-width: calc(100% - 120px); }
   .stage .label h1 { font-size: 20px; line-height: 26px; }
   .modes { right: 12px; top: 8px; } .modes span { display: none; }
-  .turn { bottom: 8px; } .hintline { display: none; }
+  .turn { left: auto; right: 12px; bottom: 8px; transform: none; } .hintline { display: none; } /* beside the character, not on its feet */
   .views { padding: 1px; } .views [data-turn] { display: none; }
   .stage[data-mode="tex"] .tex { top: 60px; left: 12px; right: 12px; bottom: 8px; padding: 8px; }
   .bar #btn-adv { display: none; } /* the tab above it opens the same */

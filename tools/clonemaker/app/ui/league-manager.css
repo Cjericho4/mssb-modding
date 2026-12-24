@@ -14,7 +14,7 @@
 .league-manager :is(p,small) { color:var(--ink-2); overflow-wrap:anywhere; }
 .league-manager button, .league-manager :is(select,input[type=text]) {
   font:14px/20px var(--sans); color:var(--ink); padding:5px 12px;
-  border:1px solid var(--edge); border-radius:4px; min-height:32px; background:var(--card); min-width:0; max-width:100%; height:auto;
+  border:1px solid var(--edge); border-radius:4px; min-height:32px; background-color:var(--card); min-width:0; max-width:100%; height:auto;
 }
 .league-manager button { cursor:pointer; white-space:normal; }
 .league-manager button:not(:disabled):hover { background:color-mix(in srgb,var(--surface),var(--ink) 8%); }
@@ -75,4 +75,5 @@
 .lm-note:empty { display:none; }
 
 .lm-rail select { width:100%; }
+.league-manager select { padding-right:30px; } /* room for the arrow */
 .lm-form input[type=checkbox] { justify-self:start; }
