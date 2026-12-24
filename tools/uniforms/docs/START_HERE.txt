@@ -56,6 +56,8 @@ on a character could not be told apart from the game's own picture.
 "Export" puts the finished pack into Project Rio, or saves pictures for
 League Desk. A pack for Project Rio gives each character one look, for both
 teams. For two different uniforms in one game, use League Desk.
+League Desk can dress 45 of the 54 characters so far. The five Toads, two
+Koopas and two Paratroopas stay as in the game there.
 Please do not post a finished pack: it contains pictures made from your game.
 Send the design file instead. Each player opens it here and makes the pack
 from their own game.
