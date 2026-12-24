@@ -207,10 +207,12 @@ pub fn sheets(a: &Actor, row: &Row) -> Vec<Sheet> {
         };
         let between = |dk: f32, dc: f32| ease((dk - dc) / (dk + dc).max(1e-4) * 2.2 + 0.5);
         if s.trim.contains(&i) {
+            // the whole picture, also where this character does not use it: another one may
             let mask: Vec<f32> = (0..w * h)
-                .map(|j| (total[j] > 0. && share(j, &|r| r != HEAD) > 0.5) as u8 as f32)
+                .map(|j| (total[j] <= 0. || share(j, &|r| r != HEAD) > 0.5) as u8 as f32)
                 .collect();
-            add(&mut coat, &mask, &|_| Ink::plain(Plain::Trim), None);
+            let level = percentile(lum.iter().map(|v| *v as f64).collect(), 50.) as f32;
+            add(&mut coat, &mask, &|_| Ink::plain(Plain::Trim), Some(level));
         }
         if !s.tie.is_empty() {
             let (tie, near) = (
@@ -346,7 +348,7 @@ pub fn sheets(a: &Actor, row: &Row) -> Vec<Sheet> {
             }
         }
         let mut bleed = Vec::new();
-        if total.iter().any(|v| *v <= 0.) {
+        if !s.trim.contains(&i) && total.iter().any(|v| *v <= 0.) {
             for (j, (d, from)) in nearest(|j| total[j] > 0., w, h).into_iter().enumerate() {
                 if total[j] <= 0. && d <= 2.5 * k as f32 && show(from as usize) > 0.02 {
                     bleed.push([j as u32, from]);
@@ -569,7 +571,12 @@ fn cloth(
         coat[j] = Some(Coat {
             show,
             ink,
-            shade: ratio.powf(s.shade.unwrap_or(1.)),
+            // trousers are shared by all Toads, so they do not follow one Toad's own shade
+            shade: if s.pantsall && pants {
+                ratio
+            } else {
+                ratio.powf(s.shade.unwrap_or(1.))
+            },
             mark,
         });
     }

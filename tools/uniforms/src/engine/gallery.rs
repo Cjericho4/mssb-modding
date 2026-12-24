@@ -133,3 +133,72 @@ fn gallery() {
         }
     }
 }
+/// Pictures that several characters share in the game: does every ready design give them the same paint? UNIFORM_GAME=...
+#[test]
+#[ignore]
+fn shared_pictures() {
+    let game = std::env::var("UNIFORM_GAME").expect("set UNIFORM_GAME");
+    let g = Game::open(&PathBuf::from(game), &std::env::temp_dir()).unwrap();
+    let names = touch::names(&g).unwrap();
+    let mut worst = std::collections::BTreeMap::<String, (f64, String)>::new();
+    for s in starters() {
+        let d = Design {
+            starter: Some(Chosen {
+                id: s.id.into(),
+                colors: vec![],
+            }),
+            ..Design::default()
+        };
+        let all: Vec<Vec<Picture>> = export::everyone(|id| Ok(g.paint(id, &d)?.pictures)).unwrap();
+        for (name, users) in names.iter().filter(|(_, u)| u.len() > 1) {
+            let looks: Vec<(usize, bool, usize, Option<&Picture>)> = users
+                .iter()
+                .map(|&(id, far, i)| (id, far, i, all[id].iter().find(|p| p.name == *name)))
+                .collect();
+            if looks.iter().all(|l| l.3.is_none()) {
+                continue;
+            }
+            // against the first one that paints it, as the pack does; "stock" means only some of them paint it
+            let first = looks.iter().find(|l| l.3.is_some()).unwrap();
+            for l in &looks {
+                let off = match l.3 {
+                    None => -1.,
+                    Some(p) => {
+                        let f = first.3.unwrap();
+                        p.rgba
+                            .iter()
+                            .zip(&f.rgba)
+                            .map(|(a, b)| a.abs_diff(*b) as f64)
+                            .sum::<f64>()
+                            / p.rgba.len() as f64
+                    }
+                };
+                if off < 0. || off > 0.5 {
+                    let a = g.actor(l.0).unwrap();
+                    let key = format!(
+                        "{} t{} {} | as {} t{}",
+                        spec::ROWS[l.0].name,
+                        l.2,
+                        export::parts(&a, l.1, l.2),
+                        spec::ROWS[first.0].name,
+                        first.2
+                    );
+                    let e = worst.entry(key).or_insert((f64::MIN, String::new()));
+                    if off > e.0 {
+                        *e = (off, s.id.into());
+                    }
+                }
+            }
+        }
+    }
+    for (k, (off, at)) in worst {
+        println!(
+            "SHARED {k}: {}",
+            if off < 0. {
+                "not painted here".into()
+            } else {
+                format!("{off:.1} in {at}")
+            }
+        );
+    }
+}
