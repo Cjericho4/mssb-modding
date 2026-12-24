@@ -49,7 +49,7 @@ export async function send(state,named,saveDesign,kept,keep) {
       parts.push(radio(true,"Only your paint","Use this one. In League Desk it goes under Original overlay. It holds your own paint, so you may share it."),
         radio(false,"Complete pictures","For Private replacement in League Desk. They contain parts of the game: keep them on your own computer."));
     }
-    if (way==="league") parts.push(el("p",{className:"quiet",textContent:"League Desk can dress 45 of the 54 characters so far. The five Toads, two Koopas and two Paratroopas stay as in the game. A pack for Project Rio dresses everybody."}));
+    if (way==="league") parts.push(el("p",{className:"quiet",textContent:"League Desk can wear it on all 54 characters. The five Toads, two Koopas and two Paratroopas need the next League Desk, which is not out yet. A pack for Project Rio dresses everybody now."}));
     parts.push(line("Name",name),el("div",{className:"field"},el("span",{textContent:way==="rio" ? "Project Rio folder" : "Folder"}),where));
     if (way==="rio") parts.push(el("button",{type:"button",className:"link",textContent:"Save the pack in another folder instead",onclick:()=>{way="pack";form();}}));
     if (state.mayHoldGameArt && way==="league" && overlay) parts.push(el("p",{className:"wrong",textContent:"On one or more characters your paint could not be told apart from the game's own picture. Keep these pictures to yourself."}));
@@ -70,7 +70,8 @@ export async function send(state,named,saveDesign,kept,keep) {
   function done(r) {
     const short=name.value.trim(),steps=way==="league" ? [
       "In League Desk open Artwork and choose the club and the character.",
-      `Choose ${overlay ? "Original overlay" : "Private replacement"}, press Add PNGs, and pick the files from that character's folder. Keep the file names.`] :
+      `Choose ${overlay ? "Original overlay" : "Private replacement"}, press Add PNGs, and pick the files from that character's folder. Keep the file names.`,
+      'Leave the folder "Needs the newer League Desk" alone for now: today\'s League Desk refuses those files. Once you have the next one, also add the files from the character\'s folder in there, to the same layer.'] :
       r.replaced ? ["If this pack is already active in Rio, there is nothing to click.","If a game is running, stop it and start it again. Rio reads the pictures when a game starts."] : [
       ...(way==="pack" ? ["Copy the folder into Rio's texture pack folder: in Rio press Textures, then Open Texture Packs Folder."] : []),
       "In Project Rio press Textures. Load Custom Textures must be ticked.",

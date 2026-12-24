@@ -884,11 +884,15 @@ const OVERLAY_NOTE: &str = "Pictures for League Desk, with only your own paint o
 
 In League Desk: Artwork, choose the club and the character, Original overlay, Add PNGs, and pick the files from that character's folder.
 Keep the file names. They hold your own paint, so you may share them, unless Uniform Maker warned you.
+Leave the folder \"Needs the newer League Desk\" alone until you have the next League Desk: today's version refuses those files. With the
+newer one, also add the files from the character's folder in there, to the same layer.
 ";
 const REPLACE_NOTE: &str = "Complete pictures for League Desk.
 
 In League Desk: Artwork, choose the club and the character, Private replacement, Add PNGs, and pick the files from that character's folder.
 Keep the file names. These pictures contain parts of the game. Keep them on your own computer.
+Leave the folder \"Needs the newer League Desk\" alone until you have the next League Desk: today's version refuses those files. With the
+newer one, also add the files from the character's folder in there, to the same layer.
 ";
 
 /// `%C3%89clair.png` as `Éclair.png`.
