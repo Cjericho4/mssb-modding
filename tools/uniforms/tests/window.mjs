@@ -183,7 +183,7 @@ try {
   await page.context().grantPermissions(["clipboard-read","clipboard-write"]);await page.getByRole("button",{name:"Copy the code"}).click();await page.getByRole("button",{name:"Copied"}).waitFor();assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),code);
   await page.getByRole("button",{name:"Done"}).click();const last=await state();
   await page.click("#menu summary");await page.click("#help");const facts=await page.locator("#facts").innerText();assert(facts.includes(await page.locator("#version").innerText()) && /\d+\.\d+\.\d+/.test(facts));
-  await page.getByRole("button",{name:"Copy these lines"}).click();await page.getByRole("button",{name:"Copied"}).waitFor();await shot("17 version and help");await page.getByRole("button",{name:"Done"}).click();
+  await page.getByRole("button",{name:"Copy these lines"}).click();await page.getByRole("button",{name:"Copied"}).waitFor();await page.waitForTimeout(300);await shot("17 version and help");await page.getByRole("button",{name:"Done"}).click();
   await page.click("#menu summary");await page.click("#quit");await page.getByText("Uniform Maker is closed").waitFor();
   await new Promise(ok=>app.exitCode===null ? app.once("exit",ok) : ok());
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(home,"last.uniform"),"utf8")).own).sort(),Object.keys(last.own).sort(),"the design is kept for the next start");

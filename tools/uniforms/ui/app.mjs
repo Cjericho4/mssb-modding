@@ -474,7 +474,7 @@ menu("help",()=>{
   copy.addEventListener("click",act(async()=>{await navigator.clipboard.writeText(facts);copy.textContent="Copied";}));
   const done=el("button",{className:"main",textContent:"Done"});done.addEventListener("click",()=>d.close());
   d.replaceChildren(el("header",{},el("h2",{textContent:"Version and help"})),el("div",{className:"in"},
-    el("p",{className:"about",id:"facts",textContent:facts}),
+    el("p",{className:"facts",id:"facts",textContent:facts}),
     el("p",{textContent:"Something went wrong? Tell us what you did and what you saw, and add these lines. A screenshot helps. Please never send your game or files from it."}),
     el("p",{},el("a",{href:"https://github.com/Cjericho4/mssb-modding/issues/new/choose",target:"_blank",rel:"noreferrer",textContent:"Report a problem"})," or ",
       el("a",{href:"https://mssb.coltonjbradshaw.com/uniform-maker/",target:"_blank",rel:"noreferrer",textContent:"look for a newer version"}),". Both open the internet. Uniform Maker itself never does.")),
