@@ -1,4 +1,6 @@
 //! What the artist made. A saved design is this struct as JSON; it never holds anything from the game.
+use super::art::Image;
+use super::flat::SIZE;
 use super::{Result, bad};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
@@ -32,12 +34,17 @@ pub struct Art {
 impl Art {
     /// Check an uploaded file and guess its use. An error is a plain sentence for the artist.
     pub fn read(name: &str, bytes: Vec<u8>) -> Result<Self> {
-        let _ = (name, bytes);
-        Err(bad("Not built yet"))
+        let usage = Image::read(&bytes)?.guess();
+        Ok(Self {
+            name: name.into(),
+            bytes: Arc::new(bytes),
+            r#use: usage,
+        })
     }
     /// Width, height and RGBA. For a PSD: the flattened image in the file.
     pub fn picture(&self) -> Result<(u32, u32, Vec<u8>)> {
-        Err(bad("Not built yet"))
+        let i = Image::read(&self.bytes)?;
+        Ok((i.w as u32, i.h as u32, i.px))
     }
 }
 
@@ -52,7 +59,7 @@ pub struct Starter {
 }
 /// Every ready design, in the order to show them.
 pub fn starters() -> Vec<Starter> {
-    Vec::new()
+    super::starters::all()
 }
 /// A starter with the artist's colors, in the order of `Starter::colors`. Missing colors take the first values.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,6 +107,9 @@ pub struct Design {
     pub cloth: Option<[u8; 3]>,
     /// Color variants keep one part in its original color.
     pub keep_one_part: bool,
+    /// Show a one-sided logo also where the game mirrors the chest: one half, and its mirror image beside it. A mark that reads the same
+    /// mirrored is always shown.
+    pub mirrored_logo: bool,
     /// Keyed by character ID, 0 to 53.
     pub own: BTreeMap<usize, Own>,
 }
@@ -113,6 +123,7 @@ impl Default for Design {
             starter: None,
             cloth: None,
             keep_one_part: true,
+            mirrored_logo: true,
             own: BTreeMap::new(),
         }
     }
@@ -144,17 +155,47 @@ impl Design {
     }
 }
 
+/// What the artist should know about this design as a whole, in plain words. Usually empty.
+pub fn advice(d: &Design) -> Result<Vec<String>> {
+    let f = super::flat::Flat::new(super::compose::flat(d)?);
+    let mut out = vec![];
+    if f.has_logo && !f.even_logo {
+        out.push(if d.mirrored_logo {
+            "This logo is one-sided. Most characters mirror the chest, so there it shows one half and its mirror image: letters cannot be read. You can leave it off on those characters."
+        } else {
+            "This logo is one-sided, so it is left off on the characters that mirror the chest."
+        }.to_string());
+    }
+    Ok(out)
+}
+
 /// The whole design as a bare flat template, 2048 x 2048 RGBA: for gallery pictures.
 pub fn flat(d: &Design) -> Result<(u32, u32, Vec<u8>)> {
-    let _ = d;
-    Err(bad("Not built yet"))
+    Ok((SIZE as u32, SIZE as u32, super::compose::flat(d)?))
 }
 
 /// A labeled template file, PSD or PNG. None: empty. With a design: that design, to go on painting in Photoshop.
 /// Labels lie between the areas, never on them, so nothing has to be hidden before saving.
 pub fn template(d: Option<&Design>, psd: bool) -> Result<Vec<u8>> {
-    let _ = (d, psd);
-    Err(bad("Not built yet"))
+    let art = d.map(super::compose::flat).transpose()?;
+    super::template::labeled(art.as_deref(), psd)
+}
+
+/// Changes whenever the flat template of a design changes.
+pub(super) fn fingerprint(d: &Design) -> u64 {
+    use xxhash_rust::xxh64::xxh64;
+    let art = |a: &Option<Art>| {
+        a.as_ref()
+            .map_or(0, |a| xxh64(&a.bytes, a.r#use as u64 + 1))
+    };
+    let text = format!(
+        "{:?}{:?}{}{}",
+        d.starter,
+        d.cloth,
+        art(&d.art),
+        art(&d.logo)
+    );
+    xxh64(text.as_bytes(), 0)
 }
 
 mod b64 {
@@ -166,6 +207,9 @@ mod b64 {
     }
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<Vec<u8>>, D::Error> {
         let s = String::deserialize(d)?;
-        BASE64_STANDARD.decode(s).map(Arc::new).map_err(D::Error::custom)
+        BASE64_STANDARD
+            .decode(s)
+            .map(Arc::new)
+            .map_err(D::Error::custom)
     }
 }

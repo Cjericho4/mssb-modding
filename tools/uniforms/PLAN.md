@@ -44,7 +44,8 @@ Final form. The types are in `src/engine/design.rs` and `src/engine/game.rs`, wi
 ```rust
 Art { name, bytes, use }     Art::read(name, bytes) -> Result<Art>      art.picture() -> Result<(w, h, rgba)>    // PNG, JPEG, WebP or PSD
 starters() -> Vec<Starter { id, name, colors: Vec<(what, rgb)> }>       Chosen { id, colors }
-Design { version, name, art, logo, starter: Option<Chosen>, cloth: Option<rgb>, keepOnePart, own: { id: Own { look, touchUps } } }
+Design { version, name, art, logo, starter: Option<Chosen>, cloth: Option<rgb>, keepOnePart, mirroredLogo, own: { id: Own { look, touchUps } } }
+advice(&design) -> Vec<String>   // notes on the whole design: show them above the wall, with the mirroredLogo switch
 Design::from_json / to_json      flat(&design) -> (2048, 2048, rgba)    template(Option<&design>, psd) -> bytes
 Game::open(path, cache)          Game::clear_cache(cache)               // the app gives its cache folder; Game is Send + Sync
 characters()  model(id, far) -> Vec<Part>  stock(id)  paint(id, &design) -> Painted { pictures, notes }  thumbnail(id, &pictures, back, size)
