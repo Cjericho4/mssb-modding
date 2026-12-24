@@ -780,7 +780,7 @@ impl Table {
     pub fn not_practice(&self) -> Result<()> {
         if self.practicing() {
             return Err(err(
-                "This is the practice uniform of the tour. End the tour to save or export your own.",
+                "This is the practice uniform of the tour. End the tour to go on with your own.",
             ));
         }
         Ok(())

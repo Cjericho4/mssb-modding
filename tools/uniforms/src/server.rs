@@ -45,11 +45,8 @@ assets! {
     "/style.css" => "text/css", "../ui/style.css";
     "/three.module.js" => "text/javascript", "../../clonemaker/app/ui/vendor/three.module.js";
     "/three.core.js" => "text/javascript", "../../clonemaker/app/ui/vendor/three.core.js";
-    "/fonts/Inter-Regular.ttf" => "font/ttf", "../../clonemaker/app/ui/fonts/Inter-Regular.ttf";
-    "/fonts/Inter-Medium.ttf" => "font/ttf", "../../clonemaker/app/ui/fonts/Inter-Medium.ttf";
-    "/fonts/Inter-SemiBold.ttf" => "font/ttf", "../../clonemaker/app/ui/fonts/Inter-SemiBold.ttf";
-    "/fonts/Rajdhani-SemiBold.ttf" => "font/ttf", "../../clonemaker/app/ui/fonts/Rajdhani-SemiBold.ttf";
-    "/fonts/Rajdhani-Bold.ttf" => "font/ttf", "../../clonemaker/app/ui/fonts/Rajdhani-Bold.ttf";
+    "/fonts/AtkinsonHyperlegibleNext.ttf" => "font/ttf", "../ui/fonts/AtkinsonHyperlegibleNext.ttf";
+    "/fonts/Sansita-Bold.ttf" => "font/ttf", "../ui/fonts/Sansita-Bold.ttf";
 }
 
 /// The note this program leaves in every folder it makes. Only a folder with this note is ever replaced.

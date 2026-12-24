@@ -1,5 +1,7 @@
 # Uniform Maker: plan and contract
 
+How the window looks and speaks: `DESIGN.md`.
+
 For the league's texture artist. Not a programmer, works in Photoshop or a similar program, probably on Windows. Must never need a terminal, Python or us.
 
 ## The one thing it must do well

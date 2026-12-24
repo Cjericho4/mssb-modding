@@ -12,6 +12,11 @@ export function el(tag,set={},...kids) {
   return e;
 }
 
+/** One of the drawings at the top of index.html. */
+export function icon(name,more="") {
+  const e=el("span");e.innerHTML=`<svg class="i ${more}" aria-hidden="true"><use href="#i-${name}"/></svg>`;return e.firstChild;
+}
+
 export class Closed extends Error {}
 
 /** A thin line at the top while something the person asked for takes longer than a moment. */
@@ -43,7 +48,7 @@ async function request(what,data={},name="",signal) {
   }
   if (over && what!=="quit") return never();
   if (r.status===403) throw new Closed("This page is from an earlier start. Open Uniform Maker again.");
-  if (!r.ok) throw Error((await r.json().catch(()=>({}))).error || "Something went wrong.");
+  if (!r.ok) throw Error((await r.json().catch(()=>({}))).error || "That did not work. Try it once more.");
   return r.headers.get("content-type")==="application/json" && what!=="save" ? r.json() : r.arrayBuffer();
 }
 
@@ -62,8 +67,8 @@ export function paint(canvas,width,height,buffer,at) {
 let gone;
 export function say(text,bad=false) {
   const t=$("toast");
-  t.textContent=text;t.className=bad ? "toast bad" : "toast";t.hidden=false;
-  clearTimeout(gone);gone=setTimeout(()=>t.hidden=true,bad ? 9000 : 4500);
+  t.replaceChildren(icon(bad ? "warn" : "check"),el("span",{textContent:text}));t.className=bad ? "toast bad" : "toast";t.hidden=false;
+  clearTimeout(gone);gone=setTimeout(()=>t.hidden=true,bad ? 12000 : 7000);
 }
 export const trouble=e=>{
   if (e instanceof Closed) {

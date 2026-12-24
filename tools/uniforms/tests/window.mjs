@@ -1,6 +1,6 @@
 // Walks through the whole window in a real browser, once.
 //   PLAYWRIGHT=path/to/node_modules/playwright UNIFORM_MAKER=path/to/program node tests/window.mjs [GAME]
-// Without GAME: the invented game. SHOTS=folder saves pictures: with a real game they contain game art, so keep them out of the repository.
+// VIEW=1280x720, LOOK=dark and BROWSER=firefox try another window. Without GAME: the invented game. SHOTS=folder saves pictures: with a real game they contain game art, so keep them out of the repository.
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {createRequire} from "node:module";
@@ -9,8 +9,8 @@ import {tmpdir} from "node:os";
 import {join,resolve,delimiter} from "node:path";
 import {crc32,deflateSync} from "node:zlib";
 
-const {PLAYWRIGHT,UNIFORM_MAKER,SHOTS,BROWSER_ARGS="--use-angle=vulkan --enable-features=Vulkan"}=process.env;
-const {chromium}=createRequire(import.meta.url)(resolve(PLAYWRIGHT)),real=process.argv[2],game=real ? resolve(real) : "invented game";
+const {PLAYWRIGHT,UNIFORM_MAKER,SHOTS,VIEW="1440x900",LOOK="light",BROWSER="chromium",BROWSER_ARGS="--use-angle=vulkan --enable-features=Vulkan"}=process.env;
+const browsers=createRequire(import.meta.url)(resolve(PLAYWRIGHT)),chrome=BROWSER==="chromium",[width,height]=VIEW.split("x").map(Number),real=process.argv[2],game=real ? resolve(real) : "invented game";
 const work=mkdtempSync(join(tmpdir(),"uniform-window-")),home=join(work,"home"),folder=n=>{const f=join(work,n);mkdirSync(f,{recursive:true});return f;};
 
 function png(w,h,color) {
@@ -29,11 +29,16 @@ const documents=folder("person/Documents");folder("person/Desktop");
 const env={...process.env,HOME:join(work,"person"),PATH:bin+delimiter+process.env.PATH};
 const app=spawn(resolve(UNIFORM_MAKER),["--stay","--no-open","--home",home,...(real ? [] : ["--invented"])],{env,stdio:["ignore","pipe","inherit"]});
 const url=await new Promise(ok=>app.stdout.on("data",d=>{const m=/http\S+/.exec(d);if (m) ok(m[0]);}));
-const browser=await chromium.launch({args:BROWSER_ARGS.split(" ")}),page=await browser.newPage({viewport:{width:1440,height:900},acceptDownloads:true});
+const browser=await browsers[BROWSER].launch(chrome ? {args:BROWSER_ARGS.split(" ")} : {}),page=await browser.newPage({viewport:{width,height},colorScheme:LOOK,acceptDownloads:true});
 const wrong=[],times={};
 page.on("pageerror",e=>wrong.push(e.stack));page.on("console",m=>m.type()==="error" && wrong.push(m.text()));
 page.on("request",r=>{if (!/^(http:\/\/127\.0\.0\.1:|data:|blob:)/.test(r.url())) wrong.push("left this computer: "+r.url());});
-const shot=n=>SHOTS && page.screenshot({path:join(SHOTS,n+".png")});
+/** A picture, after everything that opens has opened. Whatever can be pressed must be large enough. */
+const shot=async n=>{
+  await page.waitForTimeout(260);if (SHOTS) await page.screenshot({path:join(SHOTS,n+".png")});
+  const small=await page.evaluate(()=>[...document.querySelectorAll("button,summary,input,select,[role=tab]")].filter(e=>e.checkVisibility() && !e.closest(".code details")).map(e=>[(e.closest("label") ?? e).getBoundingClientRect(),e]).filter(([r])=>r.height<31.5 || r.width<31.5).map(([r,e])=>`${e.id || e.textContent || e.type} ${r.width}x${r.height}`));
+  assert.deepEqual(small,[],"too small to press");
+};
 const state=()=>page.evaluate(()=>window.uniformMaker.state),until=(f,a)=>page.waitForFunction(f,a,{timeout:+(process.env.WAIT ?? 180000)});
 const drawn=()=>until(()=>{const m=window.uniformMaker;return m.wall.stamps===m.state.stamps && m.wall.cards.every(c=>m.wall.good(c));});
 const look=id=>page.evaluate(id=>{const c=window.uniformMaker.wall.cards[id].pics[0],d=c.getContext("2d").getImageData(0,0,c.width,c.height).data;let n=0,s=[0,0,0];for (let i=0;i<d.length;i+=4) if (d[i+3]) {n++;for (let k=0;k<3;k++) s[k]+=d[i+k];}return {n,mean:s.map(v=>Math.round(v/n))};},id);
@@ -53,7 +58,7 @@ try {
   // 1. The game
   assert(!page.url().includes("#"),"the key stays out of the address");
   await clock("open the game",async()=>{
-    if (real) {await page.click("#pick-game");await choose(game);await page.locator("dialog footer button").click();}
+    if (real) {await page.click("#pick-game");await choose(game);await page.locator("dialog footer .main").click();}
     else await page.evaluate(()=>{});
     if (!real) {
       const key=new URL(url).hash.slice(1);
@@ -63,11 +68,11 @@ try {
   });
   // Every step, some done by the person and some shown.
   await tip("Drop your image here");const inside=()=>page.evaluate(()=>{const r=document.querySelector(".tip").getBoundingClientRect();return r.left>=0 && r.top>=0 && r.right<=innerWidth+1 && r.bottom<=innerHeight+1;});
-  await next();await tip("Say how it is used");await shot("0 tour used");await page.click("[data-use=front]");await tip("Everybody wears it");assert(await inside());
+  await next();await tip("Choose how it is used");await shot("0 tour used");await page.click("[data-use=front]");await tip("Everybody wears it");assert(await inside());
   await page.locator(".player").first().click();await tip("Turn the model");await next();await tip("Paint one by hand");assert(await inside());
   await page.locator("#about .hand button").first().click();await tip("Keep working in Photoshop");await next();await tip("Save your design");
-  await page.click("#save");await tip("Take it into the game");await page.setViewportSize({width:1024,height:576});await page.waitForTimeout(400);assert(await inside(),"small window");await shot("0 tour small");
-  await page.setViewportSize({width:1440,height:900});await page.click("#export");await tip("That is all");await until(()=>!window.uniformMaker.state.practice);assert.equal((await state()).art,null);await next();
+  await page.click("#save");await tip("Put it in the game");await page.setViewportSize({width:1024,height:576});await page.waitForTimeout(400);assert(await inside(),"small window");await shot("0 tour small");
+  await page.setViewportSize({width,height});await page.click("#export");await tip("That's all");await until(()=>!window.uniformMaker.state.practice);assert.equal((await state()).art,null);await next();
   await until(()=>!window.uniformMaker.tour.on);await page.locator("body[data-screen=drop]").waitFor();
   assert.equal((await page.locator("#first-shirts .shirt").count())>=3,true);await page.waitForTimeout(600);await shot("2 drop");
   // What cannot work yet says what comes first.
@@ -83,8 +88,8 @@ try {
 
   // 4. Watch the file, and save it as Photoshop does: a new file in place of the old one
   const file=join(folder("art"),"Night stripes.png");writeFileSync(file,stripes([250,205,60],[25,40,96]));
-  await page.getByRole("button",{name:"Watch this file"}).first().click();await choose(file);await page.locator("dialog footer button").click();
-  await page.getByText("Watching Night stripes.png").waitFor();await drawn();
+  await page.getByRole("switch",{name:"Watch this file"}).first().click();await choose(file);await page.locator("dialog footer .main").click();
+  await page.locator("#art [role=switch][aria-checked=true]").waitFor();await drawn();
   await clock("everybody, after a save",async()=>{
     writeFileSync(file+".tmp",stripes([255,255,255],[190,24,44]));renameSync(file+".tmp",file);
     await until(()=>window.uniformMaker.state.watched[0]?.updates===1);await drawn();
@@ -93,7 +98,7 @@ try {
 
   // The tour in the middle of the work, ended with Escape: everything is back, also the watched file.
   {
-    const mine=await state();await page.click("#menu summary");await page.click("#tour");await tip("Drop your image here");await next();await tip("Say how it is used");
+    const mine=await state();await page.click("#menu summary");await page.click("#tour");await tip("Drop your image here");await next();await tip("Choose how it is used");
     await page.keyboard.press("Escape");await until(()=>!window.uniformMaker.tour.on && !window.uniformMaker.state.practice);
     const back=await state();for (const k of ["art","logo","starter","name","own","unsaved","canUndo"]) assert.deepEqual(back[k],mine[k],k);
     assert.equal(back.watched[0].path,mine.watched[0].path);await drawn();
@@ -110,8 +115,12 @@ try {
   await page.click("[data-turn='180']");await page.waitForTimeout(900);await shot("7 one back");
   await page.click("#far");await until(()=>window.uniformMaker.turner.now.far && !window.uniformMaker.turner.working);assert((await seen())[1]>3000);await shot("8 far away");await page.click("#near");
 
+  // What is for everybody stays in reach beside what is for one.
+  assert(await page.locator("#about").isVisible() && !await page.locator("#art").isVisible());await page.click("#tab-all");assert(await page.locator("#art").isVisible());await shot("8 one, everybody's side");
+  await page.keyboard.press("ArrowRight");assert(await page.locator("#about").isVisible());
+
   // 5. Paint one by hand
-  await page.getByRole("button",{name:"Save the pictures to paint"}).click();await page.getByText("Watching the folder").waitFor();
+  await page.getByRole("button",{name:"Get the pictures to paint"}).click();await page.getByText("Watching the folder").waitFor();
   const id=0,paintIn=(await state()).watched.find(w=>w.slot.character===id).path;assert(paintIn.startsWith(documents));
   const pictures=readdirSync(paintIn).filter(n=>n.endsWith(".png"));assert(pictures.length>0);
   const before=(await state()).stamps;
@@ -124,7 +133,7 @@ try {
   await page.waitForTimeout(1200);await shot("9 painted by hand");await page.click("#back");await drawn();
 
   // A ready design, a color and a logo
-  await page.locator("#shirts .shirt").nth(2).click();await until(()=>window.uniformMaker.state.starter);
+  await page.click("#fold-ready summary");await page.locator("#shirts .shirt").nth(2).click();await until(()=>window.uniformMaker.state.starter);
   await page.locator("#colors input").first().evaluate(e=>{for (const [v,n] of [["#112233","input"],["#2040a0","input"],["#2040a0","change"]]) {e.value=v;e.dispatchEvent(new Event(n,{bubbles:true}));}});
   await until(()=>JSON.stringify(window.uniformMaker.state.starter.colors[0])==="[32,64,160]");
   await drop("#logo","Star.png",png(128,128,(x,y)=>[255,255,255,Math.hypot(x-64,y-64)<56 ? 255 : 0]));await until(()=>window.uniformMaker.state.logo);
@@ -168,7 +177,7 @@ try {
   await page.click("#undo");await until(old=>JSON.stringify(window.uniformMaker.state.own)===old,JSON.stringify(again.own));
   // A picture that several characters share: asked once, without blocking, and the export brings the code.
   const pair=real ? ["Red Toad","Blue Toad"] : ["Player 21","Player 22"],ids=await page.evaluate(n=>n.map(n=>window.uniformMaker.wall.cards.find(c=>c.info.name===n).info.id),pair);
-  await page.evaluate(id=>window.uniformMaker.wall.pick(id),ids[0]);await page.getByRole("button",{name:"Save the pictures to paint"}).click();await page.getByText("Watching the folder").waitFor();
+  await page.evaluate(id=>window.uniformMaker.wall.pick(id),ids[0]);await page.getByRole("button",{name:"Get the pictures to paint"}).click();await page.getByText("Watching the folder").waitFor();
   const toad=(await state()).watched.find(x=>x.slot.character===ids[0]).path,pic=join(toad,readdirSync(toad).filter(n=>n.endsWith(".png")).sort()[0]);
   const save=c=>{const old=readFileSync(pic);writeFileSync(pic,png(old.readUInt32BE(16),old.readUInt32BE(20),()=>c));};
   const asks=page.locator(".one .ask"),paints=id=>page.evaluate(id=>window.uniformMaker.state.own[id]?.touched ?? 0,id);
@@ -176,11 +185,12 @@ try {
   await asks.getByRole("button",{name:"Everyone who shares it"}).click();await until(id=>window.uniformMaker.state.own[id]?.touched,ids[1]);await asks.waitFor({state:"detached"});
   const then=(await state()).stamps[ids[1]];save([40,120,230,255]);await until(([id,s])=>window.uniformMaker.state.stamps[id]!==s,[ids[1],then]);await page.waitForTimeout(500);assert.equal(await asks.count(),0,"asked only once");
   await page.getByRole("button",{name:"Back to automatic"}).click();await page.getByRole("button",{name:"Remove it"}).click();await until(ids=>ids.every(i=>!window.uniformMaker.state.own[i]?.touched),ids);
-  await page.getByRole("button",{name:"Save the pictures to paint"}).click();await page.getByText("Watching the folder").waitFor();save([250,200,30,255]);await asks.waitFor();
+  await page.getByRole("button",{name:"Get the pictures to paint"}).click();await page.getByText("Watching the folder").waitFor();save([250,200,30,255]);await asks.waitFor();
   await asks.getByRole("button",{name:`Only ${pair[0]}`}).click();await asks.waitFor({state:"detached"});assert.equal(await paints(ids[1]),0);await page.click("#back");await drawn();
   await page.click("#export");await page.getByRole("button",{name:"Add to Project Rio"}).click();await page.getByText("This pack needs a small code in Rio").waitFor({timeout:300000});await page.waitForTimeout(300);await shot("16 code for Rio");
   assert(existsSync(join(pack,"Code for Rio.txt")));const code=await page.locator(".code textarea").inputValue();assert(code.split("\n").length>=(real ? 60 : 1));
-  await page.context().grantPermissions(["clipboard-read","clipboard-write"]);await page.getByRole("button",{name:"Copy the code"}).click();await page.getByRole("button",{name:"Copied"}).waitFor();assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),code);
+  if (chrome) await page.context().grantPermissions(["clipboard-read","clipboard-write"]);
+  await page.getByRole("button",{name:"Copy the code"}).click();await page.getByRole("button",{name:"Copied"}).waitFor();if (chrome) assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),code);
   await page.getByRole("button",{name:"Done"}).click();const last=await state();
   await page.click("#menu summary");await page.click("#help");const facts=await page.locator("#facts").innerText();assert(facts.includes(await page.locator("#version").innerText()) && /\d+\.\d+\.\d+/.test(facts));
   await page.getByRole("button",{name:"Copy these lines"}).click();await page.getByRole("button",{name:"Copied"}).waitFor();await page.waitForTimeout(300);await shot("17 version and help");await page.getByRole("button",{name:"Done"}).click();

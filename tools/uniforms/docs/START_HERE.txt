@@ -1,4 +1,4 @@
-UNIFORM MAKER 0.3.0 (TEST 3)
+UNIFORM MAKER 0.4.0 (TEST 4)
 
 See your uniform on all 54 characters of Mario Superstar Baseball.
 Drop in one image, or start from a ready design.
@@ -30,19 +30,22 @@ At the first start it offers a guided tour of about two minutes. You find it
 again in the menu with three dots, top right: "Show me how".
 
 YOUR IMAGE
-Drop a PNG, JPEG or Photoshop file on the page. All characters put it on.
-"Use it as" decides whether it covers everything, sits on the front, or is
-a logo. For control over every part, use "Get the template for Photoshop".
+Drop a PNG, JPEG or Photoshop file on the white jersey. All characters put
+it on. "Use it as" decides whether it covers everything, sits on the front,
+or is a logo. For control over every part, use "Get the template for
+Photoshop". No image yet? Pick a ready design and change its colors.
 
 PHOTOSHOP AND LIVE UPDATES
-Choose your image with "Choose a file", or press "Watch this file" after
-you dropped it. From then on every save in Photoshop updates everybody.
+Choose your image with "Choose a file", or switch on "Watch this file"
+after you dropped it. From then on every save in Photoshop updates everybody.
 You can watch the .psd itself. Photoshop must save it with "Maximize
 Compatibility". It asks about that when you save. Say yes.
 
 ONE CHARACTER BY HAND
-Click a character, then "Save the pictures to paint". A folder opens.
-Paint in the files and save. Only what you changed is kept.
+Click a character. On the left are two tabs: "Everybody" changes all
+characters, "Only Mario" (or whoever you clicked) changes just that one.
+There, press "Get the pictures to paint". A folder opens. Paint in the files
+and save. Only what you changed is kept.
 
 TEXTURES YOU ALREADY HAVE
 Drop finished textures with Rio's own names (tex1_...png), or a whole folder
@@ -53,16 +56,17 @@ PICTURES THAT CHARACTERS SHARE
 In the game many characters share pictures: all Toads the same vest, Mario
 and Baby Mario the same bat. When you paint one, the program asks whether
 only this character or everyone who shares it gets your paint. "Only" needs a
-small code in Rio. The export shows it with a Copy button and the clicks.
+small code in Rio. You get it with a Copy button and the clicks when you put
+the uniform in the game.
 Use the code only with No Game Mode, never in ranked games. Online, both
 players need the same pack and the same code.
 
-SAVE AND EXPORT
+SAVE IT, AND PUT IT IN THE GAME
 "Save design" makes one file with your image, logo, colors and paint. Send it
 to anybody who should have the uniform. The program warns you if your paint
 on a character could not be told apart from the game's own picture.
-"Export" puts the finished pack into Project Rio, or saves pictures for
-League Desk. A pack for Project Rio gives each character one look, for both
+"Put it in the game" adds the finished pack to Project Rio and shows the last
+clicks there, or saves pictures for League Desk. A pack for Project Rio gives each character one look, for both
 teams. For two different uniforms in one game, use League Desk.
 League Desk can wear it on all 54 characters. The five Toads, two Koopas and
 two Paratroopas need the next League Desk, which is not out yet. Their files

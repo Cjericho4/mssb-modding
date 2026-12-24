@@ -15,7 +15,7 @@ async function sample(second=false) {
   return new Promise(k=>c.toBlob(k));
 }
 
-/** app: {state(), one(), open(id), shut(), turner(), people()} */
+/** app: {tabs(which), state(), one(), open(id), shut(), turner(), people()} */
 export class Tour {
   constructor(app) {this.app=app;this.on=false;}
 
@@ -24,7 +24,7 @@ export class Tour {
       const end=yes=>{this.box?.remove();this.box=null;removeEventListener("keydown",key,true);ask("remember",{tour:true}).catch(trouble);done(yes);};
       const key=e=>{if (e.key==="Escape") {e.stopImmediatePropagation();end(false);}};
       addEventListener("keydown",key,true);
-      this.box=el("div",{className:"tip offer"},el("h2",{id:"tip-title",textContent:"New here?"}),el("p",{textContent:"I can show you the whole way in about two minutes: from an image to a uniform in the game. Your own work stays untouched."}),
+      this.box=el("div",{className:"tip offer"},el("h2",{id:"tip-title",textContent:"New here?"}),el("p",{id:"tip-text",textContent:"The tour goes from an image to a uniform in the game. It takes about two minutes, and your own work stays as it is."}),
         el("div",{className:"acts"},el("button",{type:"button",textContent:"Skip",onclick:()=>end(false)}),el("button",{type:"button",className:"main",textContent:"Take the tour",onclick:()=>end(true)})));
       this.frame();document.body.append(this.box);this.box.focus({preventScroll:true});
     });
@@ -34,22 +34,23 @@ export class Tour {
   steps() {
     const a=this.app,s=()=>a.state(),started=()=>s().art || s().starter,first=()=>document.querySelector("#wall .player:not([hidden])");
     return [
-      {at:()=>$("cloth"),title:"Drop your image here",text:"A PNG, a JPEG or a Photoshop file. You can also pick one of the ready designs below. No image at hand? Press Next and I take a sample.",
+      {at:()=>$("cloth"),title:"Drop your image here",text:"A PNG, a JPEG or a Photoshop file. You can also pick a ready design. No image at hand? Press Next, and the tour takes a sample.",
         done:()=>started() && document.body.dataset.screen==="room",show:async()=>{await ask("art",await sample(),"Sample.png");await nap(300);}},
-      {at:()=>s().art ? document.querySelector("#art .uses") : $("shirts"),title:"Say how it is used",
-        text:()=>s().art ? "All over, on the front, or as a logo. A file made from our template fits every part exactly. Try another one." : "Pick another design or change its colors. Everybody changes with it.",
+      {at:()=>s().art ? document.querySelector("#art .uses") : $("shirts"),title:"Choose how it is used",
+        text:()=>s().art ? "All over, on the front, or as a logo. A picture made from the template fits every part exactly. Try another one." : "Pick another design or change its colors. Everybody changes with it.",
         begin:()=>this.was=JSON.stringify([s().art?.use,s().starter]),done:()=>started() && JSON.stringify([s().art?.use,s().starter])!==this.was,
         show:async()=>{await ask("change",s().art ? {use:s().art.use==="front" ? "fabric" : "front"} : {cloth:[30,90,170]});await nap(1100);}},
-      {at:first,title:"Everybody wears it",text:"All 54 characters, front and back. Scroll to see them all. Click somebody to look closer.",
+      {at:first,title:"Everybody wears it",text:"All 54 characters, front and back. Scroll to see them all, and click somebody to look closer.",
         begin:()=>a.shut(),done:()=>a.one()!==null,show:async()=>{a.open(a.people()[0].id);await nap(900);}},
-      {at:()=>document.querySelector("#stage .views"),title:"Turn the model",text:"Drag it, or use these buttons. On the left is the original, on the right your uniform.",
+      {at:()=>document.querySelector("#stage .views"),title:"Turn the model",text:"Drag it, or use these buttons. The original stands beside your uniform, always from the same side.",
         begin:()=>this.yaw=a.turner()?.yaw ?? 0,done:()=>!a.turner() || Math.abs(a.turner().yaw-this.yaw)>40,show:async()=>{a.turner()?.to(180);await nap(1300);}},
-      {at:()=>document.querySelector("#about .hand"),title:"Paint one by hand",text:"This saves the character's pictures with your uniform on them. Paint in Photoshop and save: only this character changes. Everybody else stays automatic.",tap:true},
-      {at:()=>document.querySelector("#art .watch") ?? $("art"),title:"Keep working in Photoshop",
-        text:"Press Watch this file once. From then on every save, also of a .psd, dresses everybody again. Press Next to see what a save does.",tap:true,
+      {at:()=>document.querySelector("#about .hand"),title:"Paint one by hand",text:"This gives you the pictures of this character with your uniform on them. Paint in Photoshop and save: only this character changes.",tap:true,
+        begin:()=>a.tabs("one")},
+      {at:()=>document.querySelector("#art .watch") ?? $("art"),title:"Keep working in Photoshop",begin:()=>a.tabs("all"),
+        text:"This tab changes everybody. Switch on Watch this file, and every save in Photoshop dresses them again. Press Next to see what a save does.",tap:true,
         show:async()=>{await ask("art",await sample(true),"Sample.png");await nap(1500);}},
-      {at:()=>$("save"),title:"Save your design",text:"One file with your image, logo, colors and paint. Open it again later, or send it to somebody.",tap:true},
-      {at:()=>$("export"),title:"Take it into the game",text:"Export adds the finished uniform to Project Rio and tells you the last clicks there. For league games it saves pictures for League Desk.",tap:true},
+      {at:()=>$("save"),title:"Save your design",text:"You get one file with your image, logo, colors and paint. Open it again later, or send it to somebody.",tap:true},
+      {at:()=>$("export"),title:"Put it in the game",text:"This adds the uniform to Project Rio and shows you the last clicks there. For league games it saves pictures for League Desk.",tap:true},
     ];
   }
 
@@ -66,7 +67,7 @@ export class Tour {
     try {
       if (!this.app.state().game) {
         // Before that there is nothing else to explain.
-        await this.run({at:()=>$("pick-game"),title:"First, your game",text:"I need your own copy of the game: an .iso file, or a folder extracted by Dolphin. I only read it. The tour goes on by itself afterwards.",
+        await this.run({at:()=>$("pick-game"),title:"First, your game",text:"Choose your own copy: an .iso file, or a folder extracted by Dolphin. It is only read. The tour goes on by itself afterwards.",
           done:()=>this.app.state().game,only:true},"");
       }
       if (!this.stopped) {
@@ -74,7 +75,7 @@ export class Tour {
         const list=this.steps();
         for (let i=0;i<list.length && !this.stopped;i++) await this.run(list[i],`${i+1} of ${list.length}`,i===list.length-1);
       }
-      if (!this.stopped) await this.run({at:()=>null,title:"That is all",text:"Your own work is back now, exactly as you left it. You find this tour again in the menu at the top right: Show me how.",last:true,begin:()=>this.give()},"");
+      if (!this.stopped) await this.run({at:()=>null,title:"That's all",text:"Your own work is back, exactly as you left it. To see the tour again, open the menu with three dots and choose Show me how.",last:true,begin:()=>this.give()},"");
     } catch (e) {trouble(e);} finally {
       this.on=false;cancelAnimationFrame(this.loop);removeEventListener("keydown",this.key,true);removeEventListener("click",this.catch,true);
       this.box.remove();this.spot.remove();this.box=null;this.step=null;

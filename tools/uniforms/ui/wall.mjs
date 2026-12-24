@@ -1,6 +1,6 @@
 // The wall: every character, front and back. It asks only for characters that changed, the visible ones first, and keeps the old
 // picture on the screen until the new one is there.
-import {$,Closed,el,paint,parcel,trouble} from "./talk.mjs";
+import {$,Closed,el,icon,paint,parcel,trouble} from "./talk.mjs";
 
 /** Few at once on a small computer, so that it stays quick for everything else. */
 const CORES=navigator.hardwareConcurrency || 4,AT_ONCE=CORES<=4 ? 2 : CORES<=8 ? 3 : 4;
@@ -23,7 +23,7 @@ export class Wall {
   people(list) {
     this.see.disconnect();
     this.cards=list.map(info=>{
-      const pics=[el("canvas"),el("canvas")],wrong=el("span",{className:"bad",hidden:true}),mark=el("i",{className:"mark",hidden:true,title:"Touched up by hand"});
+      const pics=[el("canvas"),el("canvas")],wrong=el("span",{className:"bad",hidden:true}),mark=el("span",{className:"mark",hidden:true},icon("brush"),"Painted by hand");
       const box=el("button",{className:"player wait",type:"button"},el("span",{className:"pics"},...pics),el("b",{textContent:info.name}),wrong,mark);
       const card={info,box,pics,wrong,mark,visible:false,shown:-1,busy:false,failed:-1,when:0};
       box.card=card;box.setAttribute("aria-label",info.name+", front and back");
@@ -32,7 +32,7 @@ export class Wall {
       box.addEventListener("pointerleave",()=>clearTimeout(this.rest));
       return card;
     });
-    this.nobody=el("p",{className:"none",textContent:"Nobody has that name.",hidden:true});
+    this.nobody=el("div",{className:"none",hidden:true},el("p",{textContent:"Nobody has that name."}),el("button",{type:"button",textContent:"Show everybody",onclick:()=>this.all?.()}));
     this.box.replaceChildren(...this.cards.map(c=>c.box),this.nobody);
     for (const c of this.cards) this.see.observe(c.box);
   }
@@ -70,7 +70,7 @@ export class Wall {
     const all=this.cards.length,ready=this.cards.filter(c=>this.good(c)).length,busy=ready<all && this.enabled;
     if (busy) this.since??=performance.now(); else {this.since=null;clearTimeout(this.later);}
     const slow=busy && performance.now()-this.since>450;
-    $("ready").textContent=slow ? `${ready} of ${all} ready` : "";
+    $("ready").textContent=slow ? `Dressing everybody: ${ready} of ${all} ready` : busy ? $("ready").textContent : "Click somebody to look closer.";
     $("line").style.transform=`scaleX(${slow ? ready/all : 1})`;$("line").classList.toggle("on",slow);
     if (busy && !slow) {clearTimeout(this.later);this.later=setTimeout(()=>this.tell(),460);}
   }
