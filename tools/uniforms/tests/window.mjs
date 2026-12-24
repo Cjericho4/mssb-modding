@@ -80,7 +80,7 @@ try {
 
   // 2. An image: everybody wears it
   await clock("everybody, first time",async()=>{await drop("#cloth","Night stripes.png",stripes([250,205,60],[25,40,96]));await page.locator("body[data-screen=room]").waitFor();await drawn();});
-  await shot("3 wall");assert.equal((await state()).art.name,"Night stripes.png");
+  await shot("3 wall");assert(await page.locator("#toast").isHidden(),"the hint is gone once it is done");assert.equal((await state()).art.name,"Night stripes.png");
   const first=await look(0);assert(first.n>200);
   await page.click("#show-old");await until(()=>window.uniformMaker.wall.cards.slice(0,10).every(c=>window.uniformMaker.wall.good(c)));
   assert.notDeepEqual((await look(0)).mean,first.mean);await shot("4 originals");await page.click("#show-new");

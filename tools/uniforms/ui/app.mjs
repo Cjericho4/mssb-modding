@@ -1,4 +1,4 @@
-import {$,Closed,act,ask,el,icon,paint,parcel,save,say,stop,trouble} from "./talk.mjs";
+import {$,Closed,act,ask,el,hush,icon,paint,parcel,save,say,stop,trouble} from "./talk.mjs";
 import {Wall} from "./wall.mjs";
 import {pick,question} from "./pick.mjs";
 import {send} from "./send.mjs";
@@ -42,6 +42,7 @@ async function news(s) {
   if (document.activeElement!==$("name")) $("name").value=s.name;
   document.title=(s.name ? s.name+" - " : "")+"Uniform Maker";
   wall.enabled=!!s.game && started();
+  if (wall.enabled) hush();
   if (wall.enabled) wall.update(s);
   if (!started() && one!==null) shut();
   side(old);
@@ -434,7 +435,7 @@ const template=act(async(psd,design)=>{
   say(design ? "It is in your downloads. Paint on it in Photoshop, then drop it here." : "The template is in your downloads. Paint inside the marked areas, then drop it here.");
 });
 /** A button that cannot work yet says what comes first. */
-const press_=(id,f)=>$(id).addEventListener("click",act(async()=>{$("menu").open=false;if ($(id).getAttribute("aria-disabled")==="true") return say($(id).title);await f();}));
+const press_=(id,f)=>$(id).addEventListener("click",act(async()=>{$("menu").open=false;if ($(id).getAttribute("aria-disabled")==="true") return say($(id).title,false,true);await f();}));
 const menu=press_;
 $("pick-game").addEventListener("click",chooseGame);
 for (const id of ["cloth","choose-image"]) $(id).addEventListener("click",()=>choose("art"));target($("cloth"),"art");

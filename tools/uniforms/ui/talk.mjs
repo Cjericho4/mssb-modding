@@ -65,11 +65,13 @@ export function paint(canvas,width,height,buffer,at) {
 }
 
 let gone;
-export function say(text,bad=false) {
+/** `hint`: nothing was done, this only says what comes first. It goes away as soon as that happened (see `hush`). */
+export function say(text,bad=false,hint=false) {
   const t=$("toast");
-  t.replaceChildren(icon(bad ? "warn" : "check"),el("span",{textContent:text}));t.className=bad ? "toast bad" : "toast";t.hidden=false;
+  t.replaceChildren(...hint ? [] : [icon(bad ? "warn" : "check")],el("span",{textContent:text}));t.dataset.hint=hint ? "1" : "";t.className=bad ? "toast bad" : "toast";t.hidden=false;
   clearTimeout(gone);gone=setTimeout(()=>t.hidden=true,bad ? 12000 : 7000);
 }
+export const hush=()=>{if ($("toast").dataset.hint) $("toast").hidden=true;};
 export const trouble=e=>{
   if (e instanceof Closed) {
     const d=$("dialog");

@@ -74,7 +74,12 @@ export class Wall {
     if (busy) this.since??=performance.now(); else {this.since=null;clearTimeout(this.later);}
     const slow=busy && performance.now()-this.since>450;
     $("ready").textContent=slow ? `Dressing everybody: ${ready} of ${all} ready` : busy ? $("ready").textContent : "Click somebody to look closer.";
-    $("line").style.transform=`scaleX(${slow ? ready/all : 1})`;$("line").classList.toggle("on",slow);
+    const line=$("line"),fresh=slow && !line.classList.contains("on");
+    // It starts where the work is. Without this it would shrink from the full width of the last time.
+    if (fresh) line.style.transition="none";
+    line.style.transform=`scaleX(${slow ? ready/all : 1})`;
+    if (fresh) {line.offsetWidth;line.style.transition="";}
+    line.classList.toggle("on",slow);
     if (busy && !slow) {clearTimeout(this.later);this.later=setTimeout(()=>this.tell(),460);}
   }
 
