@@ -76,6 +76,8 @@ jobs:
         Copy-Item target/release/mssb-uniform-maker.exe 'download/Uniform Maker.exe'
         Copy-Item docs/START_HERE.txt 'download/Start here.txt'
         Copy-Item ../../LICENSE download/LICENSE.txt
+        New-Item -ItemType Directory 'download/Font licenses' | Out-Null
+        Copy-Item ui/fonts/*.txt 'download/Font licenses/'
 
     - uses: actions/upload-artifact@v4
       with:
@@ -142,6 +144,7 @@ jobs:
       run: |
         cp docs/START_HERE.txt "download/Start here.txt"
         cp ../../LICENSE download/LICENSE.txt
+        mkdir "download/Font licenses" && cp ui/fonts/*.txt "download/Font licenses/"
         ditto -c -k download Uniform-Maker-Mac.zip   # a zip made here keeps the app's permissions
 
     - uses: actions/upload-artifact@v4
