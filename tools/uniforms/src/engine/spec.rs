@@ -12,6 +12,7 @@ pub struct Far {
     pub trim: Vec<usize>,
     pub tie: Vec<Col>,
     pub tieclose: bool,
+    pub leave: Vec<[usize; 5]>,
 }
 #[derive(Deserialize, Clone, Default)]
 #[serde(default, deny_unknown_fields)]
@@ -53,6 +54,8 @@ pub struct Row {
     pub flat: bool,
     pub foot: bool,
     pub nologo: bool,
+    /// Areas that never take paint, such as a face beside the cap: picture, then left, top, right and bottom in original pixels.
+    pub leave: Vec<[usize; 5]>,
     pub far: Option<Far>,
     /// Color variants: which paint job is left out, and the part in plain words.
     pub own: Option<[String; 2]>,
@@ -81,6 +84,7 @@ impl Row {
             s.trim = f.trim.clone();
             s.tie = f.tie.clone();
             s.tieclose = f.tieclose;
+            s.leave = f.leave.clone();
         }
         s
     }

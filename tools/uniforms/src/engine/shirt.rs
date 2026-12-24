@@ -165,12 +165,18 @@ pub fn sheets(a: &Actor, row: &Row) -> Vec<Sheet> {
                 .sum::<f32>()
                 / total[j].max(1e-12)
         };
+        let taken = |j: usize| {
+            let (x, y) = (j % w / k, j / w / k);
+            s.leave
+                .iter()
+                .any(|b| b[0] == i && (b[1]..b[3]).contains(&x) && (b[2]..b[4]).contains(&y))
+        };
+        // spots that may take paint
+        let open: Vec<bool> = (0..w * h).map(|j| total[j] > 0. && !taken(j)).collect();
         let mut coat: Vec<Option<Coat>> = vec![None; w * h];
         if cloth_here {
             let ok: Vec<bool> = (0..w * h)
-                .map(|j| {
-                    total[j] > 0. && share(j, &|r| allow[r as usize]) >= s.share.unwrap_or(0.6)
-                })
+                .map(|j| open[j] && share(j, &|r| allow[r as usize]) >= s.share.unwrap_or(0.6))
                 .collect();
             if ok.contains(&true) {
                 cloth(
@@ -220,7 +226,7 @@ pub fn sheets(a: &Actor, row: &Row) -> Vec<Sheet> {
                 Known::new(s.cloth.as_deref().unwrap_or_default(), 0.45),
             );
             for j in 0..w * h {
-                if total[j] <= 0. || share(j, &|r| r == TORSO) <= 0.6 {
+                if !open[j] || share(j, &|r| r == TORSO) <= 0.6 {
                     continue;
                 }
                 let d = tie.nearest(px(j)).0;
@@ -258,7 +264,7 @@ pub fn sheets(a: &Actor, row: &Row) -> Vec<Sheet> {
             );
             let mask: Vec<f32> = (0..w * h)
                 .map(|j| {
-                    if total[j] > 0. && share(j, &|r| (LEGL..=FOOT).contains(&r)) > 0.6 {
+                    if open[j] && share(j, &|r| (LEGL..=FOOT).contains(&r)) > 0.6 {
                         between(keep.nearest(px(j)).0, shoe.nearest(px(j)).0)
                     } else {
                         0.
@@ -276,7 +282,7 @@ pub fn sheets(a: &Actor, row: &Row) -> Vec<Sheet> {
             let (cap, keep) = (Known::new(&s.cap, 0.45), Known::new(&s.capkeep, 0.45));
             let mask: Vec<f32> = (0..w * h)
                 .map(|j| {
-                    if total[j] > 0. && share(j, &|r| r == HEAD) > 0.6 {
+                    if open[j] && share(j, &|r| r == HEAD) > 0.6 {
                         between(keep.nearest(px(j)).0, cap.nearest(px(j)).0)
                     } else {
                         0.
@@ -350,7 +356,8 @@ pub fn sheets(a: &Actor, row: &Row) -> Vec<Sheet> {
         let mut bleed = Vec::new();
         if !s.trim.contains(&i) && total.iter().any(|v| *v <= 0.) {
             for (j, (d, from)) in nearest(|j| total[j] > 0., w, h).into_iter().enumerate() {
-                if total[j] <= 0. && d <= 2.5 * k as f32 && show(from as usize) > 0.02 {
+                if total[j] <= 0. && !taken(j) && d <= 2.5 * k as f32 && show(from as usize) > 0.02
+                {
                     bleed.push([j as u32, from]);
                 }
             }
