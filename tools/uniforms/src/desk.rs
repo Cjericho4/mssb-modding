@@ -196,6 +196,15 @@ impl Desk {
         self.bell.notify_all();
         Ok(())
     }
+    /// The open design as a file. From now on it counts as saved.
+    pub fn save(&self) -> Result<String> {
+        let mut t = self.table();
+        let text = t.design.to_json()?;
+        t.saved = t.design.clone();
+        t.rev += 1;
+        self.bell.notify_all();
+        Ok(text)
+    }
     pub fn undo(&self) -> Result<()> {
         let game = self.game()?;
         let mut t = self.table();

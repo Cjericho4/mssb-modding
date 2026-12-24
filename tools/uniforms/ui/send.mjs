@@ -34,7 +34,7 @@ export async function send(state,named) {
       parts.push(radio(true,"Only your paint","Use this one. In League Desk it goes under Original overlay. It holds nothing from the game, so you may share it."),
         radio(false,"Complete pictures","For Private replacement in League Desk. They contain parts of the game: keep them on your own computer."));
     }
-    parts.push(line("Name",name),line(way==="rio" ? "Project Rio folder" : "Folder",where));
+    parts.push(line("Name",name),el("div",{className:"field"},el("span",{textContent:way==="rio" ? "Project Rio folder" : "Folder"}),where));
     if (way==="rio") parts.push(el("button",{type:"button",className:"link",textContent:"Save the pack in another folder instead",onclick:()=>{way="pack";form();}}));
     if (problem) parts.push(el("p",{className:"wrong",textContent:problem}));
     const go=el("button",{type:"button",className:"main big",textContent:way==="rio" ? "Add to Project Rio" : way==="pack" ? "Save the pack" : "Save the pictures",disabled:!target});
@@ -46,6 +46,8 @@ export async function send(state,named) {
       } catch (e) {form(e.message);}
     });
     d.replaceChildren(head("Export"),el("div",{className:"in"},...parts),el("footer",{},go));
+    // Choosing a folder used the same window and closed it.
+    d.onclose=null;if (!d.open) d.showModal();
   }
 
   function done(r) {
@@ -64,6 +66,5 @@ export async function send(state,named) {
       ...r.notes.map(n=>el("p",{className:"quiet",textContent:n}))),
       el("footer",{},el("button",{type:"button",textContent:"Show the folder",onclick:act(()=>ask("show",{path:r.folder}))}),el("button",{type:"button",className:"main",textContent:"Done",onclick:()=>d.close()})));
   }
-  d.onclose=null;form();
-  if (!d.open) d.showModal();
+  form();
 }

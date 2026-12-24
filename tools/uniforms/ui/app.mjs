@@ -69,11 +69,10 @@ function holder(slot,old) {
   box.dataset.seen=JSON.stringify(seen);
   if (!now) {
     const b=el("button",{type:"button",className:"empty",textContent:slot==="art" ? "Drop your image here, or click" : "Drop a logo here, or click"});
-    b.addEventListener("click",()=>choose(slot));target(b,slot);box.replaceChildren(b);return;
+    b.addEventListener("click",()=>choose(slot));box.replaceChildren(b);return;
   }
   const canvas=el("canvas"),held=el("div",{className:"held"},canvas,el("b",{textContent:now.name || "Image"}),
     el("span",{},el("button",{type:"button",className:"link",textContent:"Change",onclick:()=>choose(slot)}),el("button",{type:"button",className:"link",textContent:"Remove",onclick:()=>change({remove:slot})})));
-  target(held,slot);
   parcel("preview",{slot,size:192}).then(({head,data,from})=>{
     paint(canvas,head.width,head.height,data,from);
     // Only a square image can be the flat template.
@@ -122,7 +121,7 @@ const choose=act(async slot=>{
 /* ---- ready designs ---- */
 function jersey(canvas,flat) {
   // The template's front and sleeves, cut to a small shirt.
-  const c=canvas.getContext("2d"),n=canvas.width=canvas.height=184,k=n/100,s=flat.width/2048;
+  const c=canvas.getContext("2d",{willReadFrequently:true}),n=canvas.width=canvas.height=184,k=n/100,s=flat.width/2048;
   c.scale(k,k);c.imageSmoothingQuality="high";
   const cut=(points,f)=>{c.save();c.beginPath();points.forEach((p,i)=>i ? c.lineTo(...p) : c.moveTo(...p));c.closePath();c.clip();f();c.restore();};
   for (const m of [1,-1]) {
@@ -213,7 +212,7 @@ function about() {
   })}));
   const dropper=el("button",{type:"button",className:"empty",textContent:"Or drop a painted file here"});
   dropper.addEventListener("click",()=>files(async([f])=>ask("painted",await f.arrayBuffer(),one+"/"+f.name)));
-  target(dropper,slot);paintBox.append(dropper);
+  target(paintBox,slot);paintBox.append(dropper);
   parts.push(paintBox);box.replaceChildren(...parts);
 }
 
@@ -273,7 +272,9 @@ const template=act(async(psd,design)=>{
 });
 const menu=(id,f)=>$(id).addEventListener("click",act(async()=>{$("menu").open=false;await f();}));
 $("pick-game").addEventListener("click",chooseGame);
-$("cloth").addEventListener("click",()=>choose("art"));target($("cloth"),"art");
+for (const id of ["cloth","choose-image"]) $(id).addEventListener("click",()=>choose("art"));target($("cloth"),"art");
+// The whole section takes a drop, not only the small box in it.
+for (const s of ["art","logo"]) target($(s).closest("section"),s);
 $("template-first").addEventListener("click",()=>template(true,false));
 menu("template-psd",()=>template(true,false));menu("template-png",()=>template(false,false));menu("go-on",()=>template(true,true));
 menu("change-game",chooseGame);

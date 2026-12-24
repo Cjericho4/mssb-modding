@@ -1,0 +1,141 @@
+// Walks through the whole window in a real browser, once.
+//   PLAYWRIGHT=path/to/node_modules/playwright UNIFORM_MAKER=path/to/program node tests/window.mjs [GAME]
+// Without GAME: the invented game. SHOTS=folder saves pictures: with a real game they contain game art, so keep them out of the repository.
+import assert from "node:assert/strict";
+import {spawn} from "node:child_process";
+import {createRequire} from "node:module";
+import {chmodSync,cpSync,existsSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,renameSync,rmSync,writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join,resolve,delimiter} from "node:path";
+import {crc32,deflateSync} from "node:zlib";
+
+const {PLAYWRIGHT,UNIFORM_MAKER,SHOTS,BROWSER_ARGS="--use-angle=vulkan --enable-features=Vulkan"}=process.env;
+const {chromium}=createRequire(import.meta.url)(resolve(PLAYWRIGHT)),real=process.argv[2],game=real ? resolve(real) : "invented game";
+const work=mkdtempSync(join(tmpdir(),"uniform-window-")),home=join(work,"home"),folder=n=>{const f=join(work,n);mkdirSync(f,{recursive:true});return f;};
+
+function png(w,h,color) {
+  const raw=Buffer.alloc(h*(w*4+1));
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++) raw.set(color(x,y),y*(w*4+1)+1+x*4);
+  const part=(t,d)=>{const b=Buffer.concat([Buffer.from(t),d]),o=Buffer.alloc(b.length+8);o.writeUInt32BE(d.length);b.copy(o,4);o.writeUInt32BE(crc32(b),b.length+4);return o;};
+  const head=Buffer.alloc(13);head.writeUInt32BE(w);head.writeUInt32BE(h,4);head.set([8,6,0,0,0],8);
+  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n","latin1"),part("IHDR",head),part("IDAT",deflateSync(raw)),part("IEND",Buffer.alloc(0))]);
+}
+const stripes=(a,b,n=512)=>png(n,n,(x,y)=>[...(x%64<16 ? a : b),255]);
+
+// Opening folders and pages must not open anything on this computer.
+const bin=folder("bin"),opened=join(work,"opened");
+for (const n of ["xdg-open","open","explorer"]) {writeFileSync(join(bin,n),`#!/bin/sh\necho "$1" >> "${opened}"\n`);chmodSync(join(bin,n),0o755);}
+const documents=folder("person/Documents");folder("person/Desktop");
+const env={...process.env,HOME:join(work,"person"),PATH:bin+delimiter+process.env.PATH};
+const app=spawn(resolve(UNIFORM_MAKER),["--stay","--no-open","--home",home,...(real ? [] : ["--invented"])],{env,stdio:["ignore","pipe","inherit"]});
+const url=await new Promise(ok=>app.stdout.on("data",d=>{const m=/http\S+/.exec(d);if (m) ok(m[0]);}));
+const browser=await chromium.launch({args:BROWSER_ARGS.split(" ")}),page=await browser.newPage({viewport:{width:1440,height:900},acceptDownloads:true});
+const wrong=[],times={};
+page.on("pageerror",e=>wrong.push(e.message));page.on("console",m=>m.type()==="error" && wrong.push(m.text()));
+page.on("request",r=>{if (!/^(http:\/\/127\.0\.0\.1:|data:|blob:)/.test(r.url())) wrong.push("left this computer: "+r.url());});
+const shot=n=>SHOTS && page.screenshot({path:join(SHOTS,n+".png")});
+const state=()=>page.evaluate(()=>window.uniformMaker.state),until=(f,a)=>page.waitForFunction(f,a,{timeout:+(process.env.WAIT ?? 180000)});
+const drawn=()=>until(()=>{const m=window.uniformMaker;return m.wall.stamps===m.state.stamps && m.wall.cards.every(c=>m.wall.good(c));});
+const look=id=>page.evaluate(id=>{const c=window.uniformMaker.wall.cards[id].pics[0],d=c.getContext("2d").getImageData(0,0,c.width,c.height).data;let n=0,s=[0,0,0];for (let i=0;i<d.length;i+=4) if (d[i+3]) {n++;for (let k=0;k<3;k++) s[k]+=d[i+k];}return {n,mean:s.map(v=>Math.round(v/n))};},id);
+const drop=(sel,name,data)=>page.evaluate(([sel,name,b64])=>{
+  const t=new DataTransfer();t.items.add(new File([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],name));
+  for (const n of ["dragenter","dragover","drop"]) document.querySelector(sel).dispatchEvent(new DragEvent(n,{dataTransfer:t,bubbles:true,cancelable:true}));
+},[sel,name,data.toString("base64")]);
+const choose=async path=>{await page.waitForSelector("dialog[open] .list button");await page.fill("dialog input","");await page.fill("dialog input",path);await page.keyboard.press("Enter");};
+const clock=async(name,f)=>{const t=Date.now();await f();times[name]=((Date.now()-t)/1000).toFixed(2)+" s";};
+
+try {
+  // 1. The game
+  await page.goto(url);await page.getByText("Choose your game").waitFor();await shot("1 start");
+  assert(!page.url().includes("#"),"the key stays out of the address");
+  await clock("open the game",async()=>{
+    if (real) {await page.click("#pick-game");await choose(game);await page.locator("dialog footer button").click();}
+    else await page.evaluate(()=>{});
+    if (!real) {
+      const key=new URL(url).hash.slice(1);
+      await page.evaluate(([key,path])=>fetch("/api/open-game",{method:"POST",headers:{"x-key":key},body:JSON.stringify({path})}),[key,game]);
+    }
+    await page.locator("body[data-screen=drop]").waitFor({timeout:+(process.env.WAIT ?? 180000)});
+  });
+  assert.equal((await page.locator("#first-shirts .shirt").count())>=3,true);await page.waitForTimeout(600);await shot("2 drop");
+
+  // 2. An image: everybody wears it
+  await clock("everybody, first time",async()=>{await drop("#cloth","Night stripes.png",stripes([250,205,60],[25,40,96]));await page.locator("body[data-screen=room]").waitFor();await drawn();});
+  await shot("3 wall");assert.equal((await state()).art.name,"Night stripes.png");
+  const first=await look(0);assert(first.n>200);
+  await page.click("#show-old");await until(()=>window.uniformMaker.wall.cards.slice(0,10).every(c=>window.uniformMaker.wall.good(c)));
+  assert.notDeepEqual((await look(0)).mean,first.mean);await shot("4 originals");await page.click("#show-new");
+  for (const use of ["front","fabric"]) {await page.click(`[data-use=${use}]`);await until(u=>window.uniformMaker.state.art.use===u,use);}
+
+  // 4. Watch the file, and save it as Photoshop does: a new file in place of the old one
+  const file=join(folder("art"),"Night stripes.png");writeFileSync(file,stripes([250,205,60],[25,40,96]));
+  await page.getByRole("button",{name:"Watch this file"}).first().click();await choose(file);await page.locator("dialog footer button").click();
+  await page.getByText("Watching Night stripes.png").waitFor();await drawn();
+  await clock("everybody, after a save",async()=>{
+    writeFileSync(file+".tmp",stripes([255,255,255],[190,24,44]));renameSync(file+".tmp",file);
+    await until(()=>window.uniformMaker.state.watched[0]?.updates===1);await drawn();
+  });
+  const red=await look(0);assert(red.mean[0]>first.mean[0],`${first.mean} then ${red.mean}`);await shot("5 after a save");
+
+  // 3. One character, near and far
+  await clock("one character to turn",async()=>{await page.locator(".player").first().click();await until(()=>window.uniformMaker.turner?.paint?.size>0);});
+  const seen=()=>page.evaluate(()=>{const t=window.uniformMaker.turner,c=document.createElement("canvas");t.render(performance.now());c.width=t.canvas.width;c.height=t.canvas.height;const x=c.getContext("2d");x.drawImage(t.canvas,0,0);
+    const half=k=>{const d=x.getImageData(k*c.width/2,0,c.width/2,c.height).data;let n=0;for (let i=3;i<d.length;i+=4) n+=d[i]>0;return n;};return [half(0),half(1)];});
+  const near=await seen();assert(near[0]>5000 && near[1]>5000,`the models are visible: ${near}`);await shot("6 one front");
+  await page.click("[data-turn='180']");await page.waitForTimeout(900);await shot("7 one back");
+  await page.click("#far");await page.waitForTimeout(1200);assert((await seen())[1]>3000);await shot("8 far away");await page.click("#near");
+
+  // 5. Paint one by hand
+  await page.getByRole("button",{name:"Save the pictures to paint"}).click();await page.getByText("Watching the folder").waitFor();
+  const id=0,paintIn=(await state()).watched.find(w=>w.slot.character===id).path;assert(paintIn.startsWith(documents));
+  const pictures=readdirSync(paintIn).filter(n=>n.endsWith(".png"));assert(pictures.length>0);
+  const before=(await state()).stamps;
+  {
+    const f=join(paintIn,pictures[0]),old=readFileSync(f),w=old.readUInt32BE(16),h=old.readUInt32BE(20);
+    writeFileSync(f,png(w,h,()=>[0,220,90,255]));
+  }
+  await until(id=>window.uniformMaker.state.own[id]?.touched,id);
+  const after=(await state()).stamps;assert.deepEqual(after.map((v,i)=>v===before[i] ? -1 : i).filter(i=>i>=0),[id],"only this character is drawn again");
+  await page.waitForTimeout(1200);await shot("9 painted by hand");await page.click("#back");await drawn();
+
+  // A ready design, a color and a logo
+  await page.locator("#shirts .shirt").nth(2).click();await until(()=>window.uniformMaker.state.starter);
+  await page.locator("#colors input").first().evaluate(e=>{for (const [v,n] of [["#112233","input"],["#2040a0","input"],["#2040a0","change"]]) {e.value=v;e.dispatchEvent(new Event(n,{bubbles:true}));}});
+  await until(()=>JSON.stringify(window.uniformMaker.state.starter.colors[0])==="[32,64,160]");
+  await drop("#logo","Star.png",png(128,128,(x,y)=>[255,255,255,Math.hypot(x-64,y-64)<56 ? 255 : 0]));await until(()=>window.uniformMaker.state.logo);
+  await page.locator("#art").getByRole("button",{name:"Remove"}).click();await until(()=>!window.uniformMaker.state.art);await drawn();await shot("10 ready design");
+
+  // 6. Save, start again, open
+  await page.fill("#name","Harbor Night");await page.keyboard.press("Enter");await until(()=>window.uniformMaker.state.name==="Harbor Night");
+  const kept=await state(),saving=page.waitForEvent("download");await page.click("#save");const design=join(work,"kept.uniform");await (await saving).saveAs(design);
+  const text=readFileSync(design,"utf8");assert(text.length>500 && !/tex1_/.test(text));
+  await until(()=>!window.uniformMaker.state.unsaved);await page.click("#menu summary");await page.click("#new");await page.locator("body[data-screen=drop]").waitFor();
+  await drop("body","Harbor Night.uniform",readFileSync(design));await page.locator("body[data-screen=room]").waitFor();
+  const again=await state();for (const k of ["name","art","logo","starter","own","keepOnePart"]) assert.deepEqual(again[k],kept[k],k);
+  await drawn();
+
+  // 7. Export: a made-up Rio, a folder, and League Desk
+  const rio=folder("Rio user");folder("Rio user/Config");const other=folder("Rio user/TexturePacks/Somebody else");writeFileSync(join(other,"tex1_a.png"),"x");
+  await page.click("#export");await page.locator("dialog").getByRole("button",{name:/Choose folder|Change/}).click();await choose(rio);await page.getByRole("button",{name:"Use this folder"}).click();
+  await shot("11 export");
+  await clock("a pack for Rio",async()=>{await page.getByRole("button",{name:"Add to Project Rio"}).click();await page.getByText("Added to Project Rio").waitFor({timeout:300000});});
+  await shot("12 added");
+  const pack=join(rio,"TexturePacks","Harbor Night");assert(existsSync(join(pack,"Made by Uniform Maker.txt")));
+  const count=readdirSync(pack).filter(n=>/^tex1_.*\.png$/.test(n)).length;assert(count>1);
+  assert.deepEqual(readdirSync(join(rio,"TexturePacks")).sort(),["Harbor Night","Somebody else"]);assert.deepEqual(readdirSync(join(rio,"Config")),[]);assert.equal(readFileSync(join(other,"tex1_a.png"),"utf8"),"x");
+  await page.getByRole("button",{name:"Done"}).click();
+  await page.click("#export");await page.locator(".way").nth(1).click();await page.locator("dialog").getByRole("button",{name:/Choose folder|Change/}).click();
+  const league=folder("League");await choose(league);await page.getByRole("button",{name:"Use this folder"}).click();await shot("13 league");
+  await page.getByRole("button",{name:"Save the pictures"}).click();await page.locator("dialog h2",{hasText:"Saved"}).waitFor({timeout:300000});
+  assert(existsSync(join(league,"Harbor Night")));await page.getByRole("button",{name:"Done"}).click();
+  if (process.env.KEEP) {cpSync(pack,join(process.env.KEEP,"rio"),{recursive:true});cpSync(join(league,"Harbor Night"),join(process.env.KEEP,"league"),{recursive:true});cpSync(design,join(process.env.KEEP,"Harbor Night.uniform"));}
+
+  await page.click("#menu summary");await page.click("#quit");await page.getByText("Uniform Maker is closed").waitFor();
+  await new Promise(ok=>app.exitCode===null ? app.once("exit",ok) : ok());
+  assert(readFileSync(join(home,"last.uniform"),"utf8")===text,"the design is kept for the next start");
+  assert.deepEqual(wrong,[]);console.log("window ok",{pictures:count,...times});
+} catch (e) {
+  await shot("failed").catch?.(()=>{});console.error("wrong so far:",wrong);throw e;
+} finally {
+  await browser.close();app.kill();rmSync(work,{recursive:true,force:true});
+}

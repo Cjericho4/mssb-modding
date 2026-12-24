@@ -93,7 +93,7 @@ fn pictures<'a>(list: impl Iterator<Item = &'a Picture>) -> Answer {
     let (mut head, mut data) = (Vec::new(), Vec::new());
     for p in list {
         head.push(json!({"texture": p.texture, "width": p.width, "height": p.height, "at": data.len()}));
-        data.extend(&p.rgba);
+        data.extend(p.rgba.iter());
     }
     packed(&json!(head), &data)
 }
@@ -490,13 +490,7 @@ impl Server {
                 Value::Null
             }
             "/api/save" => {
-                let text = {
-                    let mut t = desk.table();
-                    t.saved = t.design.clone();
-                    t.rev += 1;
-                    t.design.to_json()?
-                };
-                return Ok(Answer::Bytes("application/json", text.into_bytes()));
+                return Ok(Answer::Bytes("application/json", desk.save()?.into_bytes()));
             }
             "/api/open" => {
                 let text = String::from_utf8(bytes).map_err(|_| err("This file is not a Uniform Maker design."))?;

@@ -1,0 +1,61 @@
+UNIFORM MAKER, TEST VERSION
+
+See your uniform on all 54 characters of Mario Superstar Baseball.
+Drop in one image, or start from a ready design.
+
+START ON WINDOWS
+1. Unzip this folder. There is nothing to install.
+2. Open "Uniform Maker.exe". Windows may warn you, because the program
+   is not signed. Choose "More info", then "Run anyway".
+3. It opens as a page in your web browser. It works offline.
+
+START ON A MAC
+1. Unzip, and move "Uniform Maker" into Applications.
+2. Open it. The Mac will say that it cannot check the app, because it is
+   not signed by Apple. Choose "Done".
+3. Open System Settings, then Privacy & Security. Scroll down to the
+   sentence about Uniform Maker and choose "Open Anyway".
+   You need this only once.
+   On macOS 14 or older you can also right-click the app and choose "Open".
+4. It opens as a page in your web browser. It works offline.
+   The Mac may ask whether it may open files on your Desktop or in
+   Downloads. Allow it, or it cannot read your game or your image.
+
+FIRST
+Choose your own clean USA copy of the game: an .iso file, or a folder
+extracted by Dolphin. The program only reads it. The first time takes a
+moment, because it prepares the characters.
+
+YOUR IMAGE
+Drop a PNG, JPEG or Photoshop file on the page. All characters put it on.
+"Use it as" decides whether it covers everything, sits on the front, or is
+a logo. For control over every part, use "Get the template for Photoshop".
+
+PHOTOSHOP AND LIVE UPDATES
+Choose your image with "Choose a file", or press "Watch this file" after
+you dropped it. From then on every save in Photoshop updates everybody.
+You can watch the .psd itself. Photoshop must save it with "Maximize
+Compatibility". It asks about that when you save. Say yes.
+
+ONE CHARACTER BY HAND
+Click a character, then "Save the pictures to paint". A folder opens.
+Paint in the files and save. Only what you changed is kept.
+
+SAVE AND EXPORT
+"Save design" makes a small file with only your own work. You can send it
+to anybody.
+"Export" puts the finished pack into Project Rio, or saves pictures for
+League Desk. A pack for Project Rio gives each character one look, for both
+teams. For two different uniforms in one game, use League Desk.
+
+CLOSE IT
+Use the button with three dots, top right, then "Quit Uniform Maker".
+If you only close the page, the program ends by itself after ten minutes.
+Open it again to go on where you stopped.
+
+SOMETHING BROKE?
+https://github.com/Cjericho4/mssb-modding/issues/new/choose
+Say what you did, what you saw, and whether you use Windows or a Mac.
+A screenshot helps. Please never attach your game or files from it.
+
+Fan-made. Not affiliated with Nintendo.

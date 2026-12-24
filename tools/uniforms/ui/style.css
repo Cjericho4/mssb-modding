@@ -61,7 +61,7 @@ button.link { border: 0; background: none; padding: 0; color: var(--ice); text-d
 
 /* the drop place: a shirt cut out of cloth, before it is sewn */
 #drop { padding: 30px max(24px, 6vw) 40px; }
-.cloth { position: relative; display: block; width: 100%; max-width: 1080px; margin: 0 auto; padding: 24px 28px 30px; border: 0; border-radius: 0; background: none; }
+.cloth { position: relative; display: block; width: 100%; max-width: 1080px; margin: 0 auto; padding: 8px 28px 14px; border: 0; border-radius: 0; background: none; }
 .cloth svg { display: block; width: 100%; max-height: min(52vh, 430px); }
 .piece path { fill: #fff; stroke: #b9c3d1; stroke-width: 1.5; transition: fill .2s; }
 .piece .stitch { fill: none; stroke: var(--ice); stroke-width: 2.5; stroke-dasharray: 9 7; stroke-linecap: round; }
@@ -69,10 +69,11 @@ button.link { border: 0; background: none; padding: 0; color: var(--ice); text-d
 .cloth.near .piece path:first-child { fill: var(--ice-soft); }
 .cloth.near .stitch { animation: sew .5s linear infinite; }
 @keyframes sew { to { stroke-dashoffset: -16; } }
-.say { position: absolute; left: 50%; top: 47%; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 6px; padding: 14px 26px 16px; background: var(--paper); border-radius: 4px; width: max-content; max-width: 92%; }
-.say b { font: 700 clamp(32px, 4.4vw, 54px)/1 var(--display); }
+.say { position: absolute; left: 50%; top: 55%; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 10px; width: 34%; text-align: center; }
+.say b { font: 700 clamp(26px, 4.2vw, 56px)/.98 var(--display); }
 .say span { font-size: 15px; color: var(--ink-2); }
-.under { text-align: center; color: var(--ink-2); }
+.acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.acts.mid { justify-content: center; }
 .start { max-width: 1080px; margin: 34px auto 0; }
 .start h2 { font-size: 24px; margin-bottom: 12px; }
 .shirts { display: flex; flex-wrap: wrap; gap: 14px 18px; }
@@ -90,12 +91,15 @@ button.link { border: 0; background: none; padding: 0; color: var(--ice); text-d
 .side section { padding: 16px 0 18px; border-bottom: 1px solid var(--rule); display: grid; gap: 12px; }
 .side section:last-child { border: 0; }
 .side h2 { font-size: 19px; }
+#art, #logo { display: grid; gap: 12px; }
+.lab + .uses { margin-top: -6px; }
 .held { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 4px 12px; align-items: center; }
 .held canvas { grid-row: span 2; width: 64px; height: 64px; object-fit: contain; background: repeating-conic-gradient(#e4e8ee 0 25%, #fff 0 50%) 0 0 / 14px 14px; border-radius: 4px; }
 .held b { font-weight: 600; overflow-wrap: anywhere; line-height: 1.3; }
 .held span { display: flex; gap: 12px; }
 .empty { border: 2px dashed #a9b6c7; border-radius: 6px; background: none; padding: 14px; color: var(--ink-2); width: 100%; }
-.empty.near { border-color: var(--ice); background: var(--ice-soft); }
+section.near, .about > .near { background: var(--ice-soft); box-shadow: 0 0 0 10px var(--ice-soft); }
+.near .empty { border-color: var(--ice); background: var(--card); }
 .uses { display: grid; grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: 6px; }
 .uses button { padding: 6px 2px 5px; display: grid; justify-items: center; gap: 3px; font-size: 12px; line-height: 1.2; }
 .uses svg { width: 38px; height: 38px; }
@@ -193,6 +197,7 @@ dialog input[type="text"] { width: 100%; padding: 8px 10px; border: 1px solid va
 .way { text-align: left; padding: 14px 16px; display: grid; gap: 6px; align-content: start; border-width: 2px; }
 .way b { font: 700 21px/1.1 var(--display); }
 .way[aria-pressed="true"] { border-color: var(--ice); background: #f3f9ff; }
+.in > .link { justify-self: start; }
 .field { display: grid; gap: 5px; }
 .field > span { font-weight: 600; font-size: 13px; }
 .field .path { display: flex; gap: 10px; align-items: center; overflow-wrap: anywhere; }

@@ -16,7 +16,7 @@ export class Closed extends Error {}
 
 /** A request. `data` is JSON, or a file's bytes with its name. */
 export async function ask(what,data={},name="",signal) {
-  const body=data instanceof ArrayBuffer || data instanceof Blob || typeof data==="string" ? data : JSON.stringify(data);
+  const body=data instanceof ArrayBuffer || data instanceof Blob ? data : JSON.stringify(data);
   const go=()=>fetch("/api/"+what,{method:"POST",headers:{"x-key":key,"x-name":encodeURIComponent(name)},body,signal});
   let r;
   try {r=await go();} catch (e) {
@@ -37,7 +37,8 @@ export async function parcel(what,data,signal) {
 
 export function paint(canvas,width,height,buffer,at) {
   if (canvas.width!==width || canvas.height!==height) {canvas.width=width;canvas.height=height;}
-  canvas.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(buffer,at,width*height*4),width,height),0,0);
+  // In normal memory: with a hundred of these, a graphics card that restarts would empty the whole wall.
+  canvas.getContext("2d",{willReadFrequently:true}).putImageData(new ImageData(new Uint8ClampedArray(buffer,at,width*height*4),width,height),0,0);
 }
 
 let gone;
