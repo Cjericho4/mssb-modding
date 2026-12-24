@@ -49,6 +49,14 @@ Drop finished textures with Rio's own names (tex1_...png), or a whole folder
 of them. Each one goes to its character. Pictures from a league pack have
 changed names and cannot be matched. Use the untagged ones.
 
+PICTURES THAT CHARACTERS SHARE
+In the game many characters share pictures: all Toads the same vest, Mario
+and Baby Mario the same bat. When you paint one, the program asks whether
+only this character or everyone who shares it gets your paint. "Only" needs a
+small code in Rio. The export shows it with a Copy button and the clicks.
+Use the code only with No Game Mode, never in ranked games. Online, both
+players need the same pack and the same code.
+
 SAVE AND EXPORT
 "Save design" makes one file with your image, logo, colors and paint. Send it
 to anybody who should have the uniform. The program warns you if your paint

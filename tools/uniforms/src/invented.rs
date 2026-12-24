@@ -2,7 +2,7 @@
 use crate::{
     engine::{
         Art, CharacterInfo, Design, ImageUse, LookChoice, Mesh, Painted, Part, Picture, Report,
-        Result, Starter, TouchUp,
+        Result, Shared, Starter, TouchUp,
     },
     source::Source,
 };
@@ -13,6 +13,11 @@ pub const NAME: &str = "invented game";
 const SIDE: u32 = 64;
 
 pub struct Invented;
+
+/// Players 21 and 22 share their picture, as many characters of the real game do.
+fn twin(id: usize) -> Option<usize> {
+    [(20, 21), (21, 20)].iter().find(|p| p.0 == id).map(|p| p.1)
+}
 
 fn cloth(id: usize) -> [u8; 3] {
     let h = id as f32 * 0.61803;
@@ -293,7 +298,39 @@ impl Source for Invented {
             .filter(|n| (1..=54).contains(n));
         let Some(id) = id else { return Ok(vec![]) };
         let list = self.read_touch_up(id - 1, d, name, bytes)?;
-        Ok(list.into_iter().map(|t| (id - 1, t)).collect())
+        let both = [Some(id - 1), twin(id - 1)].into_iter().flatten();
+        Ok(both
+            .flat_map(|id| list.iter().map(move |t| (id, t.clone())))
+            .collect())
+    }
+    fn shared_touch_ups(&self, d: &Design) -> Result<Vec<Shared>> {
+        let mut out = vec![];
+        for (&id, o) in &d.own {
+            for t in &o.touch_ups {
+                let other = twin(id).filter(|v| {
+                    let has = d.own.get(v).map_or(&[][..], |o| &o.touch_ups);
+                    !has.iter().any(|h| h.far == t.far && h.png == t.png)
+                });
+                if let Some(other) = other {
+                    out.push(Shared {
+                        id,
+                        texture: t.texture,
+                        far: t.far,
+                        part: "shirt".into(),
+                        others: vec![other],
+                    });
+                }
+            }
+        }
+        Ok(out)
+    }
+    fn share(&self, id: usize, t: &TouchUp) -> Result<Vec<(usize, TouchUp)>> {
+        Ok(twin(id).map(|v| (v, t.clone())).into_iter().collect())
+    }
+    fn rio_pack_apart(&self, d: &Design, out: &Path) -> Result<Report> {
+        let r = self.rio_pack(d, out)?;
+        fs::write(out.join("Code for Rio.txt"), "00000000 00000000")?;
+        Ok(r)
     }
     fn rio_pack(&self, d: &Design, out: &Path) -> Result<Report> {
         fs::create_dir(out)?;

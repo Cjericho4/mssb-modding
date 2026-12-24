@@ -1,7 +1,7 @@
 //! What the window asks a game. The real engine answers, or an invented game for trying the window without a disc.
 use crate::engine::{
-    self, Art, CharacterInfo, Design, Game, Mesh, Painted, Picture, Report, Result, Starter,
-    TouchUp,
+    self, Art, CharacterInfo, Design, Game, Mesh, Painted, Picture, Report, Result, Shared,
+    Starter, TouchUp,
 };
 use std::path::Path;
 
@@ -31,6 +31,10 @@ pub trait Source: Send + Sync {
     fn read_named(&self, d: &Design, name: &str, bytes: &[u8]) -> Result<Vec<(usize, TouchUp)>>;
     fn rio_pack(&self, d: &Design, out: &Path) -> Result<Report>;
     fn league_pictures(&self, d: &Design, out: &Path, overlay: bool) -> Result<Report>;
+    /// Touch-ups that a plain pack would also show on others. See PLAN.md, "Shared pictures".
+    fn shared_touch_ups(&self, d: &Design) -> Result<Vec<Shared>>;
+    fn share(&self, id: usize, t: &TouchUp) -> Result<Vec<(usize, TouchUp)>>;
+    fn rio_pack_apart(&self, d: &Design, out: &Path) -> Result<Report>;
     fn read_art(&self, name: &str, bytes: Vec<u8>) -> Result<Art> {
         Art::read(name, bytes)
     }
@@ -90,6 +94,15 @@ impl Source for Game {
     }
     fn rio_pack(&self, d: &Design, out: &Path) -> Result<Report> {
         Game::rio_pack(self, d, out)
+    }
+    fn shared_touch_ups(&self, d: &Design) -> Result<Vec<Shared>> {
+        Game::shared_touch_ups(self, d)
+    }
+    fn share(&self, id: usize, t: &TouchUp) -> Result<Vec<(usize, TouchUp)>> {
+        Game::share(self, id, t)
+    }
+    fn rio_pack_apart(&self, d: &Design, out: &Path) -> Result<Report> {
+        Game::rio_pack_apart(self, d, out)
     }
     fn league_pictures(&self, d: &Design, out: &Path, overlay: bool) -> Result<Report> {
         Game::league_pictures(self, d, out, overlay)

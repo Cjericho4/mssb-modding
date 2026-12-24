@@ -1,6 +1,6 @@
 //! The open design: what changed since when, undo, the saved copy for next time, and the files that are being watched.
 use crate::{
-    engine::{Art, Chosen, Design, ImageUse, Own, Painted, Result},
+    engine::{Art, Chosen, Design, ImageUse, Own, Painted, Result, Shared, TouchUp},
     err,
     source::Source,
 };
@@ -62,6 +62,11 @@ pub struct Table {
     painted: Vec<(usize, u64, Arc<Painted>)>,
     /// The design as last written to or read from a file by the user.
     pub saved: Arc<Design>,
+    /// Pictures that several characters share in the game: character, picture, far. True: a touch-up goes to everybody who has it, also when it
+    /// is saved again. False: only to this one. Not in the list: not asked yet.
+    answers: HashMap<(usize, usize, bool), bool>,
+    /// What the last drop of finished pictures did, for "only this one" afterwards.
+    dropped: Option<Dropped>,
     /// The person's own work while the tour uses a practice design.
     shelf: Option<Shelf>,
     /// Said once to the page, such as the reason a design could not be restored.
@@ -97,7 +102,14 @@ impl Drop for Busy<'_> {
     }
 }
 
+struct Dropped {
+    /// One picture each, for every character that has it.
+    groups: Vec<Vec<(usize, TouchUp)>>,
+    before: HashMap<usize, Vec<TouchUp>>,
+}
+
 struct Shelf {
+    answers: HashMap<(usize, usize, bool), bool>,
     design: Arc<Design>,
     saved: Arc<Design>,
     undo: Vec<Arc<Design>>,
@@ -190,6 +202,7 @@ impl Desk {
         let mut t = self.table();
         match Design::from_json(&text) {
             Ok(d) => {
+                t.answers = settled(&d);
                 t.design = Arc::new(d);
                 t.saved = t.design.clone();
             }
@@ -268,6 +281,7 @@ impl Desk {
         let game = self.game()?;
         let mut t = self.table();
         t.watched.clear();
+        t.answers = settled(&d);
         t.put(d, Step::Whole, &*game);
         t.saved = t.design.clone();
         t.rev += 1;
@@ -280,6 +294,7 @@ impl Desk {
         let mut t = self.table();
         if t.shelf.is_none() {
             t.shelf = Some(Shelf {
+                answers: std::mem::take(&mut t.answers),
                 design: t.design.clone(),
                 saved: t.saved.clone(),
                 undo: std::mem::take(&mut t.undo),
@@ -299,6 +314,7 @@ impl Desk {
         if let Some(own) = t.shelf.take() {
             t.put((*own.design).clone(), Step::None, &*game);
             (t.design, t.saved) = (own.design, own.saved);
+            t.answers = own.answers;
             (t.undo, t.redo, t.watched) = (own.undo, own.redo, own.watched);
             t.rev += 1;
         }
@@ -430,13 +446,148 @@ impl Desk {
             Slot::Character(id) => {
                 let design = self.table().design.clone();
                 let new = game.read_touch_up(id, &design, &name, &bytes)?;
+                let answers = self.table().answers.clone();
+                let mut copies = vec![];
+                for t in &new {
+                    if answers.get(&(id, t.texture, t.far)) == Some(&true) {
+                        copies.extend(game.share(id, t)?);
+                    }
+                }
                 self.change(Step::Whole, |d| {
                     // The new list also holds what was there before and still counts.
                     d.own.entry(id).or_default().touch_ups = new;
+                    lay(d, copies);
                     Ok(())
                 })
             }
         }
+    }
+
+    /// Touch-ups that others would show too in a plain pack: all of them, and those that nobody was asked about yet.
+    pub fn shared(&self) -> Result<(Vec<Shared>, Vec<Shared>)> {
+        let game = self.game()?;
+        let (design, answers) = {
+            let t = self.table();
+            (t.design.clone(), t.answers.clone())
+        };
+        let all = game.shared_touch_ups(&design)?;
+        let new = all.iter();
+        // "Everybody" that was undone is an open question again.
+        let new = new.filter(|s| answers.get(&(s.id, s.texture, s.far)) != Some(&false));
+        let new = new.cloned().collect();
+        Ok((all, new))
+    }
+    /// The answer for every open question about one character.
+    pub fn answer(&self, id: usize, everyone: bool) -> Result<()> {
+        let game = self.game()?;
+        let open = self.shared()?.1;
+        let design = self.table().design.clone();
+        let mine = design.own.get(&id).map_or(&[][..], |o| &o.touch_ups);
+        let mut copies = vec![];
+        let mut keys = vec![];
+        for s in open.iter().filter(|s| s.id == id) {
+            keys.push((id, s.texture, s.far));
+            let t = mine
+                .iter()
+                .find(|t| (t.texture, t.far) == (s.texture, s.far));
+            if let (true, Some(t)) = (everyone, t) {
+                copies.extend(game.share(id, t)?);
+            }
+        }
+        {
+            let mut t = self.table();
+            t.answers.extend(keys.into_iter().map(|k| (k, everyone)));
+            t.rev += 1;
+        }
+        self.change(Step::Whole, |d| {
+            lay(d, copies);
+            Ok(())
+        })
+    }
+    /// Take the paint off one character, and off everybody who got a copy of it.
+    pub fn forget(&self, id: usize) -> Result<()> {
+        self.stop_watching(Slot::Character(id));
+        let game = self.game()?;
+        let (design, answers) = {
+            let t = self.table();
+            (t.design.clone(), t.answers.clone())
+        };
+        let mut copies = vec![];
+        for t in design.own.get(&id).iter().flat_map(|o| &o.touch_ups) {
+            if answers.get(&(id, t.texture, t.far)) == Some(&true) {
+                copies.extend(game.share(id, t)?);
+            }
+        }
+        self.table().answers.retain(|k, _| k.0 != id);
+        self.change(Step::Whole, |d| {
+            d.own.entry(id).or_default().touch_ups.clear();
+            for (other, c) in &copies {
+                if let Some(o) = d.own.get_mut(other) {
+                    o.touch_ups.retain(|t| !same_paint(t, c));
+                }
+            }
+            Ok(())
+        })
+    }
+    /// Finished pictures under Rio's names, each for everybody who has it. Tells who has all of the shared ones, for "only this one".
+    pub fn drop_named(&self, groups: Vec<Vec<(usize, TouchUp)>>) -> Result<Vec<usize>> {
+        let mut both: Option<Vec<usize>> = None;
+        for g in &groups {
+            let ids = people(g);
+            if ids.len() > 1 {
+                both = Some(match both {
+                    Some(b) => b.into_iter().filter(|i| ids.contains(i)).collect(),
+                    None => ids,
+                });
+            }
+        }
+        let before = {
+            let t = self.table();
+            let own = t.design.own.iter();
+            own.map(|(id, o)| (*id, o.touch_ups.clone())).collect()
+        };
+        self.change(Step::Whole, |d| {
+            lay(d, groups.iter().flatten().cloned().collect());
+            Ok(())
+        })?;
+        self.table().dropped = Some(Dropped { groups, before });
+        Ok(both.unwrap_or_default())
+    }
+    /// Whether the last dropped pictures are still where they were put: then "only this one" can be offered.
+    pub fn still_dropped(&self) -> bool {
+        let t = self.table();
+        let has = |(id, c): &(usize, TouchUp)| {
+            let own = t.design.own.get(id);
+            own.is_some_and(|o| o.touch_ups.iter().any(|t| same_paint(t, c)))
+        };
+        t.dropped
+            .as_ref()
+            .is_some_and(|d| d.groups.iter().flatten().all(has))
+    }
+    /// The last dropped pictures belong to this character only. The others get back what they had.
+    pub fn only(&self, id: usize) -> Result<()> {
+        let Some(last) = self.table().dropped.take() else {
+            return Ok(());
+        };
+        let mine = |g: &&Vec<(usize, TouchUp)>| people(g).len() > 1 && people(g).contains(&id);
+        let groups: Vec<_> = last.groups.iter().filter(mine).collect();
+        {
+            let mut t = self.table();
+            for (_, c) in groups.iter().flat_map(|g| g.iter()).filter(|c| c.0 == id) {
+                t.answers.insert((id, c.texture, c.far), false);
+            }
+            t.rev += 1;
+        }
+        self.change(Step::Whole, |d| {
+            for (other, c) in groups.into_iter().flatten().filter(|c| c.0 != id) {
+                let own = d.own.entry(*other).or_default();
+                own.touch_ups.retain(|t| !same_paint(t, c));
+                let old = last.before.get(other).into_iter().flatten();
+                let old = old.filter(|t| (t.texture, t.far) == (c.texture, c.far));
+                own.touch_ups.extend(old.cloned());
+            }
+            Ok(())
+        })
     }
 
     /// One look at every watched file. A save counts once size and time stand still between two looks: Photoshop writes in
@@ -485,6 +636,32 @@ impl Desk {
             }
         }
     }
+}
+
+/// Give characters touch-ups. A new one takes the place of an older one on the same picture.
+fn lay(d: &mut Design, list: Vec<(usize, TouchUp)>) {
+    for (id, t) in list {
+        let own = d.own.entry(id).or_default();
+        own.touch_ups
+            .retain(|o| (o.texture, o.far) != (t.texture, t.far));
+        own.touch_ups.push(t);
+    }
+}
+/// The characters in a list of touch-ups, each once.
+fn people(list: &[(usize, TouchUp)]) -> Vec<usize> {
+    let mut ids: Vec<usize> = list.iter().map(|t| t.0).collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+fn same_paint(a: &TouchUp, b: &TouchUp) -> bool {
+    (a.texture, a.far) == (b.texture, b.far) && a.png == b.png
+}
+/// A design that is opened was finished before: each touch-up is where the person wanted it, and nobody is asked again.
+fn settled(d: &Design) -> HashMap<(usize, usize, bool), bool> {
+    let own = d.own.iter();
+    own.flat_map(|(id, o)| o.touch_ups.iter().map(|t| ((*id, t.texture, t.far), false)))
+        .collect()
 }
 
 impl Watched {
@@ -761,6 +938,89 @@ mod tests {
             *d.table().design.art.as_ref().unwrap().bytes == png(20)
         });
         d.end_practice().unwrap();
+    }
+
+    #[test]
+    fn a_shared_picture_is_asked_about_once() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("shirt.png");
+        fs::write(&file, png(1)).unwrap();
+        let d = desk();
+        let paint = |id: usize| {
+            let t = d.table();
+            let o = t.design.own.get(&id);
+            o.and_then(|o| o.touch_ups.first().map(|t| t.png[..] == png(9)[..]))
+        };
+        let open = || d.shared().unwrap().1.len();
+        d.watch(Slot::Character(20), temp.path().into()).unwrap();
+        fs::write(&file, png(2)).unwrap();
+        until("painted", || d.table().design.own.contains_key(&20));
+        assert!(open() > 0);
+        assert_eq!(paint(21), None, "nothing is shared before the answer");
+        d.answer(20, true).unwrap();
+        assert_eq!((open(), d.shared().unwrap().0.len()), (0, 0));
+        d.undo().unwrap();
+        assert!(open() > 0, "undone, so it is open again");
+        d.answer(20, true).unwrap();
+        // The next save goes to both, without another question.
+        fs::write(&file, png(9)).unwrap();
+        until("saved again", || paint(20) == Some(true));
+        assert_eq!((paint(21), open()), (Some(true), 0));
+        d.forget(20).unwrap();
+        assert_eq!((paint(20), paint(21)), (None, None));
+        // Only this one: it stays different, the export knows, and nobody asks again.
+        d.take(Slot::Character(20), &file, png(9)).unwrap();
+        d.answer(20, false).unwrap();
+        assert_eq!((paint(20), paint(21), open()), (Some(true), None, 0));
+        assert!(!d.shared().unwrap().0.is_empty());
+        d.take(Slot::Character(20), &file, png(9)).unwrap();
+        assert_eq!(open(), 0);
+        // Opened again later: not asked either.
+        let design = (*d.table().design).clone();
+        d.open(design).unwrap();
+        assert_eq!(open(), 0);
+    }
+
+    #[test]
+    fn a_dropped_picture_goes_to_everybody_or_to_one() {
+        let d = desk();
+        let game = d.game().unwrap();
+        let name = "tex1_64x64_invented21_14.png";
+        let read = |c: u8| {
+            let design = d.table().design.clone();
+            game.read_named(&design, name, &png(c)).unwrap()
+        };
+        let has = |id: usize, c: u8| {
+            let t = d.table();
+            let o = t.design.own.get(&id);
+            o.is_some_and(|o| o.touch_ups.iter().all(|t| t.png[..] == png(c)[..]))
+        };
+        // One group for each picture, near and far.
+        let groups = |list: Vec<(usize, TouchUp)>| {
+            let (far, near): (Vec<_>, Vec<_>) = list.into_iter().partition(|t| t.1.far);
+            vec![near, far]
+        };
+        assert_eq!(d.drop_named(groups(read(5))).unwrap(), [20, 21]);
+        assert!(has(20, 5) && has(21, 5) && d.still_dropped());
+        d.undo().unwrap();
+        assert!(!d.still_dropped());
+        d.redo().unwrap();
+        // Near and far of one character are not two characters.
+        let design = d.table().design.clone();
+        let own = "tex1_64x64_invented9_14.png";
+        let one = game.read_named(&design, own, &png(1)).unwrap();
+        assert!(d.drop_named(vec![one]).unwrap().is_empty());
+        d.undo().unwrap();
+        d.drop_named(groups(read(6))).unwrap();
+        d.only(20).unwrap();
+        assert!(
+            has(20, 6) && has(21, 5),
+            "the other one gets back what it had"
+        );
+        assert_eq!(
+            d.shared().unwrap().1.iter().filter(|s| s.id == 20).count(),
+            0
+        );
     }
 
     /// The three ways a program saves: over the old file, a new file put in its place, and a half-written file first.

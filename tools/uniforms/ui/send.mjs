@@ -2,6 +2,21 @@
 import {$,act,ask,el} from "./talk.mjs";
 import {pick} from "./pick.mjs";
 
+/** The code that keeps characters apart who share a picture in the game. The person puts it into Rio; we never touch Rio's settings. */
+function codeBox(code) {
+  const text=el("textarea",{readOnly:true,value:code,spellcheck:false});text.setAttribute("aria-label","Code for Rio");
+  const copy=el("button",{type:"button",className:"main",textContent:"Copy the code"});
+  copy.addEventListener("click",async()=>{
+    try {await navigator.clipboard.writeText(code);} catch {text.focus();text.select();document.execCommand("copy");}
+    copy.textContent="Copied";setTimeout(()=>copy.textContent="Copy the code",2500);
+  });
+  return el("div",{className:"code"},el("h3",{textContent:"This pack needs a small code in Rio"}),
+    el("p",{textContent:"Some of your paint is on one character only, although the game gives several of them the same picture. The code keeps them apart. If you have added it before, there is nothing to do."}),
+    text,el("div",{className:"acts"},copy),
+    el("ol",{className:"steps"},...["In Rio press Mods at the top and choose the tab Mario Superstar Baseball.","Press Add New Code, type a name such as Uniforms, paste the code and press Save.","Tick it in the list. If a game is running, stop it and start it again."].map(t=>el("li",{textContent:t}))),
+    el("p",{className:"quiet",textContent:"Online, both players need this pack and this code. Use it only with No Game Mode, never in ranked games, and never together with another player code. Without the code everybody still wears the uniform, and only this paint is missing. It is also in the pack's folder as Code for Rio.txt."}));
+}
+
 const line=(text,...kids)=>el("label",{className:"field"},el("span",{textContent:text}),...kids);
 
 export async function send(state,named,saveDesign,kept,keep) {
@@ -64,7 +79,7 @@ export async function send(state,named,saveDesign,kept,keep) {
     d.replaceChildren(head(way==="rio" ? (r.replaced ? "Updated in Project Rio" : "Added to Project Rio") : "Saved"),el("div",{className:"in"},
       el("ol",{className:"steps"},...steps.map(s=>el("li",{textContent:s}))),
       ...(way==="league" ? [] : [el("p",{textContent:"This pack gives each character one look for both teams. For two different uniforms in one game, export for League Desk."}),
-        ...r.notes.map(n=>el("p",{textContent:n})),
+        ...(r.code ? [codeBox(r.code)] : r.notes.map(n=>el("p",{textContent:n}))),
         el("div",{className:"share"},el("p",{textContent:"This pack contains pictures made from your game, so please don't post it. To share a uniform, send the design file instead: each player opens it here and makes the pack from their own game."}),
           el("button",{type:"button",textContent:"Save design",onclick:saveDesign}))]),
       ...(way==="league" ? r.notes.map(n=>el("p",{textContent:n})) : [])),

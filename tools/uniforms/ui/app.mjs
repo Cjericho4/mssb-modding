@@ -47,6 +47,10 @@ async function news(s) {
   side(old);
   if (old.flat!==s.flat && started()) {clearTimeout(advise.later);advise.later=setTimeout(advise,300);}
   if (one!==null) {about();if (old.stamps[one]!==s.stamps[one]) show();}
+  // Only paint by hand can raise the question.
+  if (Object.values(s.own).some(o=>o.touched)) {
+    if (JSON.stringify(old.stamps)!==JSON.stringify(s.stamps) || !old.game) {clearTimeout(shared.later);shared.later=setTimeout(shared,150);}
+  } else if (asked || dropAsk) {asked="";dropAsk=false;strip(null);}
   for (const w of s.watched) {
     const b=old.watched.find(o=>o.path===w.path);
     if (b && w.updates>b.updates) say(`${w.file} was saved. Updated.`);
@@ -55,6 +59,40 @@ async function news(s) {
 
 /** What to know about the whole design, such as letters that would come out mirrored. */
 const advise=act(async()=>{const list=await ask("advice");$("advice").textContent=list.join(" ");$("advice").hidden=$("mirror-box").hidden=!list.length;});
+
+/* ---- pictures that several characters share in the game ---- */
+const nameOf=id=>people.find(p=>p.id===id)?.name ?? "";
+let asked="";
+/** One question at a time, in both views. Until it is answered the paint is only on the character it was made for. */
+const shared=act(async()=>{
+  const {open,dropped}=await ask("shared"),q=open.find(o=>o.id===one) ?? open[0],seen=JSON.stringify(q ?? null);
+  if (dropAsk ? dropped && !q : seen===asked) return;
+  asked=seen;
+  dropAsk=false;
+  strip(q && (()=>{
+    const who=nameOf(q.id),others=q.others.map(nameOf),answer=everyone=>act(async()=>{strip(null);await ask("share",{id:q.id,everyone});say(everyone ? `${others.length+1} characters have it now. Later saves reach all of them.` : `Only ${who} has it. The export shows you the small code for Rio.`);});
+    const parts=[...new Set(q.parts.flatMap(p=>p.split(", ")))],what=parts.length>2 ? `pictures you painted (${parts.slice(0,2).join(", ")} and more)` : `the picture you painted (${parts.join(" and ")})`;
+    return [el("p",{},`In the game ${who} shares ${what} with ${list(others)}. Who gets your paint?`,el("small",{textContent:`Only ${who} needs a small code in Rio. You get it with the export.`})),
+      el("div",{className:"acts"},el("button",{type:"button",textContent:`Only ${who}`,onclick:answer(false)}),el("button",{type:"button",textContent:"Everyone who shares it",onclick:answer(true)}))];
+  }));
+});
+/** After finished textures were dropped: they went to everybody who has them, as in the game. */
+let dropAsk=false;
+function onlyOne(ids) {
+  const first=ids.includes(one) ? one : ids[0],pick=()=>{const p=el("select",{},...ids.map(i=>el("option",{value:i,textContent:nameOf(i),selected:i===first})));p.setAttribute("aria-label","Character");return p;};
+  dropAsk=true;asked="";
+  strip(()=>[el("p",{},`${list(ids.map(nameOf))} share this in the game, so all of them have it now.`,el("small",{textContent:"For only one of them Rio needs a small code. You get it with the export."})),
+    el("div",{className:"acts"},el("button",{type:"button",textContent:"Keep it on everyone",onclick:()=>{dropAsk=false;strip(null);}}),el("span",{textContent:"or"}),
+      el("button",{type:"button",textContent:"Only on",onclick:act(async()=>{const id=+$q(".ask select").value;dropAsk=false;strip(null);await ask("only",{id});say(`Only ${nameOf(id)} has it now.`);})}),pick())]);
+}
+const $q=s=>[...document.querySelectorAll(s)].find(e=>e.offsetParent) ?? document.querySelector(s);
+function strip(make) {
+  for (const box of document.querySelectorAll(".asks")) {
+    if (!make) {box.replaceChildren();continue;}
+    const e=el("div",{className:"ask"},...make());e.setAttribute("role","status");
+    box.replaceChildren(e);
+  }
+}
 
 /* ---- left side ---- */
 const drawing=use=>{
@@ -252,7 +290,7 @@ function about() {
     b.setAttribute("aria-pressed",String((own?.look ?? p.looks[0].id)===l.id));return b;
   }))));
   if (notes.length || p.ownPart) parts.push(el("div",{},el("h2",{textContent:"Good to know"}),el("ul",{},...notes.map(n=>el("li",{textContent:n})),
-    ...(p.ownPart ? [el("li",{textContent:`Keeps the original ${p.ownPart}, so the color variants stay apart. You can switch this off on the left.`})] : []))));
+    ...(p.ownPart && !notes.some(n=>n.includes(p.ownPart)) ? [el("li",{textContent:`Keeps the original ${p.ownPart}, so the color variants stay apart. You can switch this off on the left.`})] : []))));
   const touch=act(async()=>{
     const r=await ask("touch-up",{id:one});await ask("show",{path:r.folder});
     say(`Paint in ${r.files.length===1 ? r.files[0] : "these files"} and save. ${p.name} updates here.`);
@@ -300,16 +338,17 @@ const NAMED=/^tex1_\d+x\d+_.*\.png$/i,list=(names,most=4)=>names.length>most+1 ?
 
 /** Finished textures under Rio's names: each goes to its character. */
 async function named(files) {
-  const added=new Set(),unknown=[],problems=[];let part=[],size=0;
+  const added=new Set(),unknown=[],problems=[];let part=[],size=0,times=0,both=[];
   const push=async()=>{
     if (!part.length) return;
     const head=new TextEncoder().encode(JSON.stringify(part.map(f=>({name:f.name,size:f.size})))),n=new Uint8Array(4);new DataView(n.buffer).setUint32(0,head.length,true);
     const r=await ask("named",new Blob([n,head,...part]));
-    for (const a of r.added) added.add(a);unknown.push(...r.unknown);problems.push(...r.problems);part=[];size=0;
+    times++;both=r.shared;for (const a of r.added) added.add(a);unknown.push(...r.unknown);problems.push(...r.problems);part=[];size=0;
   };
   // The smaller copies of a texture (_mip1 and so on) are made again from the large one.
   for (const f of files.filter(f=>!/_mip\d+\.png$/i.test(f.name))) {part.push(f);size+=f.size;if (size>120e6) await push();}
   await push();
+  if (times===1 && both.length>1) onlyOne(both);
   const good=added.size ? `Added to ${list([...added])}.` : "";
   if (!unknown.length && !problems.length) return say(good || "There was nothing to add.");
   const text=[good];

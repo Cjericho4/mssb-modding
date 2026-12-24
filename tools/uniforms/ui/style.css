@@ -127,6 +127,16 @@ section.near, .about > .near { background: var(--ice-soft); box-shadow: 0 0 0 10
 
 .advice { padding: 10px 18px; background: #fff4d6; border-bottom: 1px solid #e6d29a; }
 
+/* a question that waits: it never covers or blocks the work */
+.ask { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 18px; background: var(--ice-soft); border-bottom: 1px solid #a9d3f2; animation: come .14s ease-out; }
+.ask p { flex: 1 1 320px; }
+.ask p small { display: block; font-size: 12.5px; color: var(--ink-2); }
+.ask .acts { align-items: center; }
+.ask select { padding: 6px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--card); }
+.code { display: grid; gap: 10px; padding: 14px 16px; border: 2px solid var(--ice); border-radius: 8px; }
+.code h3 { margin: 0; font: 700 19px/1.1 var(--display); }
+.code textarea { width: 100%; height: 74px; resize: vertical; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 6px; font: 12px/1.45 ui-monospace, Consolas, Menlo, monospace; color: var(--ink); background: var(--paper); }
+
 /* the wall: a team picture, not a grid of cards */
 .hall, .one { grid-column: 2; grid-row: 1; min-height: 0; display: flex; flex-direction: column; background: var(--wall); }
 .bar { display: flex; align-items: center; gap: 12px; padding: 10px 18px; background: var(--paper); border-bottom: 1px solid var(--rule); }

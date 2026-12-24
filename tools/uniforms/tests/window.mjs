@@ -166,9 +166,25 @@ try {
   await page.locator("dialog").getByRole("button",{name:"OK",exact:true}).click();await drawn();
   const moved=(await state()).stamps.filter((v,i)=>v!==stamps[i]).length;assert(moved>0 && moved<54,`${moved} characters drawn again`);
   await page.click("#undo");await until(old=>JSON.stringify(window.uniformMaker.state.own)===old,JSON.stringify(again.own));
+  // A picture that several characters share: asked once, without blocking, and the export brings the code.
+  const pair=real ? ["Red Toad","Blue Toad"] : ["Player 21","Player 22"],ids=await page.evaluate(n=>n.map(n=>window.uniformMaker.wall.cards.find(c=>c.info.name===n).info.id),pair);
+  await page.evaluate(id=>window.uniformMaker.wall.pick(id),ids[0]);await page.getByRole("button",{name:"Save the pictures to paint"}).click();await page.getByText("Watching the folder").waitFor();
+  const toad=(await state()).watched.find(x=>x.slot.character===ids[0]).path,pic=join(toad,readdirSync(toad).filter(n=>n.endsWith(".png")).sort()[0]);
+  const save=c=>{const old=readFileSync(pic);writeFileSync(pic,png(old.readUInt32BE(16),old.readUInt32BE(20),()=>c));};
+  const asks=page.locator(".one .ask"),paints=id=>page.evaluate(id=>window.uniformMaker.state.own[id]?.touched ?? 0,id);
+  save([230,40,160,255]);await asks.waitFor();assert.match(await asks.innerText(),new RegExp(`${pair[0]} shares (the picture|pictures) you painted`));await page.waitForTimeout(700);await shot("15 shared picture");assert.equal(await paints(ids[1]),0);
+  await asks.getByRole("button",{name:"Everyone who shares it"}).click();await until(id=>window.uniformMaker.state.own[id]?.touched,ids[1]);await asks.waitFor({state:"detached"});
+  const then=(await state()).stamps[ids[1]];save([40,120,230,255]);await until(([id,s])=>window.uniformMaker.state.stamps[id]!==s,[ids[1],then]);await page.waitForTimeout(500);assert.equal(await asks.count(),0,"asked only once");
+  await page.getByRole("button",{name:"Back to automatic"}).click();await page.getByRole("button",{name:"Remove it"}).click();await until(ids=>ids.every(i=>!window.uniformMaker.state.own[i]?.touched),ids);
+  await page.getByRole("button",{name:"Save the pictures to paint"}).click();await page.getByText("Watching the folder").waitFor();save([250,200,30,255]);await asks.waitFor();
+  await asks.getByRole("button",{name:`Only ${pair[0]}`}).click();await asks.waitFor({state:"detached"});assert.equal(await paints(ids[1]),0);await page.click("#back");await drawn();
+  await page.click("#export");await page.getByRole("button",{name:"Add to Project Rio"}).click();await page.getByText("This pack needs a small code in Rio").waitFor({timeout:300000});await page.waitForTimeout(300);await shot("16 code for Rio");
+  assert(existsSync(join(pack,"Code for Rio.txt")));const code=await page.locator(".code textarea").inputValue();assert(code.split("\n").length>=(real ? 60 : 1));
+  await page.context().grantPermissions(["clipboard-read","clipboard-write"]);await page.getByRole("button",{name:"Copy the code"}).click();await page.getByRole("button",{name:"Copied"}).waitFor();assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),code);
+  await page.getByRole("button",{name:"Done"}).click();const last=await state();
   await page.click("#menu summary");await page.click("#quit");await page.getByText("Uniform Maker is closed").waitFor();
   await new Promise(ok=>app.exitCode===null ? app.once("exit",ok) : ok());
-  assert.deepEqual(JSON.parse(readFileSync(join(home,"last.uniform"),"utf8")),JSON.parse(text),"the design is kept for the next start");
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(home,"last.uniform"),"utf8")).own).sort(),Object.keys(last.own).sort(),"the design is kept for the next start");
   assert.deepEqual(wrong,[]);console.log("window ok",{pictures:count,...times});
 } catch (e) {
   await shot("failed").catch?.(()=>{});console.error("wrong so far:",wrong);throw e;

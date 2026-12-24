@@ -1,7 +1,7 @@
 //! The window's own web server. It listens on this computer only and answers nobody without the key.
 use crate::{
     desk::{self, CHARACTERS, Desk, LARGEST, Slot, Step, Table},
-    engine::{Chosen, Design, Game, ImageUse, Picture, Report, Result},
+    engine::{CHARACTER_CODE, Chosen, Design, Game, ImageUse, Picture, Report, Result},
     err, folders,
     invented::{self, Invented},
     paths,
@@ -402,17 +402,13 @@ impl Server {
                     return Err(err("Unknown character."));
                 }
                 if i.forget {
-                    desk.stop_watching(Slot::Character(i.id));
+                    desk.forget(i.id)?;
+                } else {
+                    desk.change(Step::Whole, |d| {
+                        d.own.entry(i.id).or_default().look = i.look;
+                        Ok(())
+                    })?;
                 }
-                desk.change(Step::Whole, |d| {
-                    let own = d.own.entry(i.id).or_default();
-                    if i.forget {
-                        own.touch_ups.clear();
-                    } else {
-                        own.look = i.look;
-                    }
-                    Ok(())
-                })?;
                 Value::Null
             }
             "/api/undo" => {
@@ -604,7 +600,7 @@ impl Server {
                 let game = desk.game()?;
                 let design = desk.table().design.clone();
                 let people = game.characters();
-                let (mut at, mut new) = (from, Vec::new());
+                let (mut at, mut groups) = (from, Vec::new());
                 let (mut unknown, mut problems) = (Vec::new(), Vec::new());
                 for f in files {
                     let end = at.checked_add(f.size).ok_or_else(bad)?;
@@ -612,28 +608,60 @@ impl Server {
                     at = end;
                     match game.read_named(&design, &f.name, data) {
                         Ok(list) if list.is_empty() => unknown.push(f.name),
-                        Ok(list) => new.extend(list),
+                        Ok(list) => groups.push(list),
                         Err(e) => problems.push(json!({"name": f.name, "problem": e.message})),
                     }
                 }
-                let ids: std::collections::BTreeSet<usize> = new.iter().map(|n| n.0).collect();
+                let ids: std::collections::BTreeSet<usize> =
+                    groups.iter().flatten().map(|n| n.0).collect();
                 let added: Vec<&String> = people
                     .iter()
                     .filter(|p| ids.contains(&p.id))
                     .map(|p| &p.name)
                     .collect();
-                if !new.is_empty() {
-                    desk.change(Step::Whole, |d| {
-                        for (id, t) in new {
-                            let own = d.own.entry(id).or_default();
-                            own.touch_ups
-                                .retain(|o| (o.texture, o.far) != (t.texture, t.far));
-                            own.touch_ups.push(t);
-                        }
-                        Ok(())
-                    })?;
+                let shared = if groups.is_empty() {
+                    vec![]
+                } else {
+                    desk.drop_named(groups)?
+                };
+                json!({"added": added, "unknown": unknown, "problems": problems, "shared": shared})
+            }
+            // The last dropped pictures are for one character only.
+            "/api/only" => {
+                desk.only(body::<Id>(&bytes)?.id)?;
+                Value::Null
+            }
+            // Questions about pictures that several characters share in the game, one for each touched-up character.
+            "/api/shared" => {
+                let (all, open) = desk.shared()?;
+                let mut list: Vec<Value> = Vec::new();
+                for s in &open {
+                    let mut others: Vec<usize> = Vec::new();
+                    let mut parts: Vec<&str> = Vec::new();
+                    if list.iter().any(|l| l["id"] == s.id) {
+                        continue;
+                    }
+                    for s in open.iter().filter(|o| o.id == s.id) {
+                        others.extend(&s.others);
+                        parts.push(&s.part);
+                    }
+                    others.sort();
+                    others.dedup();
+                    parts.sort();
+                    parts.dedup();
+                    list.push(json!({"id": s.id, "others": others, "parts": parts}));
                 }
-                json!({"added": added, "unknown": unknown, "problems": problems})
+                json!({"open": list, "apart": !all.is_empty(), "dropped": desk.still_dropped()})
+            }
+            "/api/share" => {
+                #[derive(Deserialize)]
+                struct Input {
+                    id: usize,
+                    everyone: bool,
+                }
+                let i: Input = body(&bytes)?;
+                desk.answer(i.id, i.everyone)?;
+                Value::Null
             }
             "/api/save" => {
                 return Ok(Answer::Bytes("application/json", desk.save()?.into_bytes()));
@@ -687,7 +715,19 @@ impl Server {
                         } else {
                             paths::real(&i.folder).map_err(|_| err("That folder is not there."))?
                         };
-                        self.write_folder(&parent.join(&name), PACK_NOTE, |p| game.rio_pack(&d, p))?
+                        // A touch-up that only one of several characters may show needs the player code in Rio.
+                        if game.shared_touch_ups(&d)?.is_empty() {
+                            self.write_folder(&parent.join(&name), PACK_NOTE, |p| {
+                                game.rio_pack(&d, p)
+                            })?
+                        } else {
+                            let note = format!("{PACK_NOTE}\n{CODE_NOTE}");
+                            let mut r = self.write_folder(&parent.join(&name), &note, |p| {
+                                game.rio_pack_apart(&d, p)
+                            })?;
+                            r["code"] = json!(CHARACTER_CODE);
+                            r
+                        }
                     }
                     "league" => {
                         let parent =
@@ -834,6 +874,11 @@ This pack contains pictures made from your game, so please don't post it. To sha
 (Save design in Uniform Maker). Each player opens it there and makes the pack from their own game.
 
 Uniform Maker replaces this folder when you export again under the same name. Do not keep your own files in it.
+";
+const CODE_NOTE: &str = "Some touch-ups here are on one character only, although the game gives several characters the same picture. For that Rio needs the
+code in \"Code for Rio.txt\": Mods, Mario Superstar Baseball, Add New Code, paste it, Save, and tick it. In an online game both players
+need the same code and the same pack. Only in No Game Mode, never in ranked games. Use only one player code at a time.
+Without the code everybody still wears the uniform, and only these touch-ups are missing.
 ";
 const OVERLAY_NOTE: &str = "Pictures for League Desk, with only your own paint on them.
 
