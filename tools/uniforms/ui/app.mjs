@@ -72,7 +72,7 @@ const shared=act(async()=>{
   strip(q && (()=>{
     const who=nameOf(q.id),others=q.others.map(nameOf),answer=everyone=>act(async()=>{strip(null);await ask("share",{id:q.id,everyone});say(everyone ? `${others.length+1} characters have it now. Later saves reach all of them.` : `Only ${who} has it. The export shows you the small code for Rio.`);});
     const parts=[...new Set(q.parts.flatMap(p=>p.split(", ")))],what=parts.length>2 ? `pictures you painted (${parts.slice(0,2).join(", ")} and more)` : `the picture you painted (${parts.join(" and ")})`;
-    return [el("p",{},`In the game ${who} shares ${what} with ${list(others)}. Who gets your paint?`,el("small",{textContent:`Only ${who} needs a small code in Rio. You get it with the export.`})),
+    return [el("p",{},`In the game ${who} shares ${what} with ${list(others)}. Who gets your paint?`,el("small",{textContent:`If you choose only ${who}, Rio needs a small code. You get it with the export.`})),
       el("div",{className:"acts"},el("button",{type:"button",textContent:`Only ${who}`,onclick:answer(false)}),el("button",{type:"button",textContent:"Everyone who shares it",onclick:answer(true)}))];
   }));
 });
