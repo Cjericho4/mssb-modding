@@ -4,7 +4,7 @@ use super::art::Image;
 use super::cover::Cover;
 use super::design::{Design, Enlarge, TouchUp};
 use super::export::{everyone, parts, png};
-use super::game::{Game, Picture};
+use super::game::{Game, Picture, Shared};
 use super::img::{Filter, blur, luma, resize};
 use super::read::Tex;
 use super::shirt::{Actor, stock};
@@ -49,7 +49,7 @@ fn scale(t: &Tex) -> usize {
     }
 }
 /// The near picture that a far one was made from: the same drawing, a little different or smaller. Paint on the near one goes on both.
-fn source_of(a: &Actor, far: &Tex) -> Option<usize> {
+pub(super) fn source_of(a: &Actor, far: &Tex) -> Option<usize> {
     if a.near.pics.iter().any(|n| n.name == far.name) {
         return None;
     }
@@ -72,11 +72,12 @@ fn source_of(a: &Actor, far: &Tex) -> Option<usize> {
         .filter(|b| b.0 < 12.)
         .map(|b| b.1)
 }
-fn layout(a: &Actor) -> (usize, usize, Vec<Place>) {
+/// `held`: also the pictures that the standing model does not show, such as the bat and the glove. Files from before 24 December lack them.
+fn layout(a: &Actor, held: bool) -> (usize, usize, Vec<Place>) {
     let mut list: Vec<(bool, &Tex, usize)> = vec![];
     for (far, m) in [(false, &a.near), (true, &a.far)] {
         for t in &m.pics {
-            if m.tex.contains(&Some(t.index))
+            if (held && !far || m.tex.contains(&Some(t.index)))
                 && !list.iter().any(|(_, o, _)| o.name == t.name)
                 && !(far && source_of(a, t).is_some())
             {
@@ -85,7 +86,11 @@ fn layout(a: &Actor) -> (usize, usize, Vec<Place>) {
         }
     }
     // near before far, large before small
-    list.sort_by_key(|(far, t, k)| (*far, std::cmp::Reverse(t.h * k), t.index));
+    let worn = |far: bool, i: usize| a.model(far).tex.contains(&Some(i));
+    list.sort_by_key(|(far, t, k)| {
+        let last = !worn(*far, t.index);
+        (last, *far, std::cmp::Reverse(t.h * k), t.index)
+    });
     const GAP: usize = 60;
     // beside every picture there is room for its map
     let side = |w: usize| w / 2 + 24;
@@ -182,7 +187,7 @@ fn base(
 }
 pub fn files(g: &Game, id: usize, d: &Design) -> Result<Vec<(String, Vec<u8>)>> {
     let a = g.actor(id)?;
-    let (w, h, places) = layout(&a);
+    let (w, h, places) = layout(&a, true);
     let under = base(g, id, d, &a, w, h, &places)?;
     // what was painted before goes on the paint layer again
     let mut paint = vec![0u8; w * h * 4];
@@ -219,7 +224,8 @@ pub fn files(g: &Game, id: usize, d: &Design) -> Result<Vec<(String, Vec<u8>)>> 
             .model(p.far)
             .pic(p.texture)
             .ok_or_else(|| bad("A picture is missing."))?;
-        let (mw, mh) = (p.w / 2, p.h / 2);
+        let worn = a.model(p.far).tex.contains(&Some(p.texture));
+        let (mw, mh) = if worn { (p.w / 2, p.h / 2) } else { (0, 0) };
         let m = map(&a, p.far, t, mw, mh);
         for r in 0..mh {
             f[((p.y + r) * w + p.x + p.w + 16) * 4..][..mw * 4]
@@ -324,18 +330,24 @@ pub fn files(g: &Game, id: usize, d: &Design) -> Result<Vec<(String, Vec<u8>)>> 
 }
 pub fn read(g: &Game, id: usize, d: &Design, bytes: &[u8]) -> Result<Vec<TouchUp>> {
     let a = g.actor(id)?;
-    let (w, h, places) = layout(&a);
     if bytes.starts_with(&[0xFF, 0xD8]) {
         return Err(bad(
             "JPEG changes every color a little, so the app cannot see what you painted. Please save a PSD or PNG.",
         ));
     }
     let i = Image::read(bytes)?;
+    let (mut w, mut h, mut places) = layout(&a, true);
+    if (i.w, i.h) != (w, h) {
+        let old = layout(&a, false);
+        if (i.w, i.h) == (old.0, old.1) {
+            (w, h, places) = old;
+        }
+    }
     if (i.w, i.h) != (w, h) {
         let who = (0..54).find(|&o| {
             o != id
                 && g.actor(o)
-                    .is_ok_and(|a| layout(&a).0 == i.w && layout(&a).1 == i.h)
+                    .is_ok_and(|a| layout(&a, true).0 == i.w && layout(&a, true).1 == i.h)
         });
         return Err(bad(match who {
             Some(o) if ROWS[o].name != ROWS[id].name => format!(
@@ -574,6 +586,72 @@ pub fn names(g: &Game) -> Result<Names> {
                 if !list.iter().any(|l| l.0 == id) {
                     list.push((id, far, t.index));
                 }
+                // with the code a picture belongs to one character only
+                if let Some(own) = &t.own_name {
+                    out.entry(own.clone())
+                        .or_insert_with(|| vec![(id, far, t.index)]);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+/// Everybody else with this picture, or with the far version that takes its paint.
+pub fn share(g: &Game, id: usize, t: &TouchUp) -> Result<Vec<(usize, TouchUp)>> {
+    let a = g.actor(id)?;
+    let Some(pic) = a.model(t.far).pic(t.texture) else {
+        return Ok(vec![]);
+    };
+    let mut reach = vec![&pic.name];
+    if !t.far && t.on_original.is_none() {
+        let far = a.far.pics.iter();
+        reach.extend(
+            far.filter(|o| source_of(&a, o) == Some(t.texture))
+                .map(|o| &o.name),
+        );
+    }
+    let mut out: Vec<(usize, TouchUp)> = vec![];
+    for name in reach {
+        for &(other, far, texture) in g.names()?.get(name).map_or(&[][..], Vec::as_slice) {
+            if other != id && !out.iter().any(|o| o.0 == other) {
+                let copy = TouchUp {
+                    texture,
+                    far,
+                    ..t.clone()
+                };
+                out.push((other, copy));
+            }
+        }
+    }
+    Ok(out)
+}
+pub fn shared(g: &Game, d: &Design) -> Result<Vec<Shared>> {
+    let mut out = vec![];
+    for (&id, o) in &d.own {
+        for t in &o.touch_ups {
+            let others: Vec<usize> = share(g, id, t)?
+                .into_iter()
+                .filter(|(other, want)| {
+                    !d.own.get(other).is_some_and(|o| {
+                        o.touch_ups.iter().any(|have| {
+                            let name = |t: &TouchUp| {
+                                let a = g.actor(*other).ok()?;
+                                Some(a.model(t.far).pic(t.texture)?.name.clone())
+                            };
+                            have.png == want.png && name(have) == name(want)
+                        })
+                    })
+                })
+                .map(|v| v.0)
+                .collect();
+            if !others.is_empty() {
+                out.push(Shared {
+                    id,
+                    texture: t.texture,
+                    far: t.far,
+                    part: parts(&*g.actor(id)?, t.far, t.texture),
+                    others,
+                });
             }
         }
     }

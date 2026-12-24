@@ -56,6 +56,23 @@ design.may_hold_game_art()                                              // some 
 // no art, logo, starter and cloth: only touch-ups count, everybody else stays as in the game
 rio_pack(&design, out) -> Report                                        league_pictures(&design, out, overlay) -> Report
 ```
+**Shared pictures.** Many characters share pictures in the game: all Toads the same trim, Luigi and Baby Luigi the same bat (144 of 494 pictures, 53 characters). Rio names a picture
+after its bytes, so a plain pack has one version for all of them. New calls:
+```rust
+game.shared_touch_ups(&design) -> Vec<Shared { id, texture, far, part, others }>   // touch-ups that a plain pack would also show on `others`. Quick. Empty = nothing to ask
+game.share(id, &touch_up) -> Vec<(id, TouchUp)>          // "Everyone who shares it": add these to the others' own touch-ups; the wall then shows it too
+game.rio_pack_apart(&design, out) -> Report              // "Only Red Toad": like rio_pack, and it writes the code into the folder ("Code for Rio.txt")
+CHARACTER_CODE: &str                                     // the 69 lines, for the Copy button
+```
+- `read_named` still gives one entry for each character that shares a picture. Keep one entry (only him) or all (everyone). It also knows the names that the code makes; those belong to one character.
+- `rio_pack` stays as it is, with the note who else changes. League Desk pictures need no code: Desk marks every place in the lineup already, so a touch-up stays with its character there.
+- **What the app asks,** once, when somebody touches up or drops a shared picture (`shared_touch_ups` is not empty): "This picture is also on Blue Toad, Yellow Toad, ... Change it on: **Only
+  Red Toad** (needs a small code in Rio) or **Everyone who shares it**." Until somebody chooses, nothing is shared.
+- **On export to Rio,** when `shared_touch_ups` is not empty: write with `rio_pack_apart` and show the code with a Copy button and the clicks in Rio: right-click the game, Properties, Gecko
+  Codes, Add New Code, paste, Save, tick it; and in Config, General, "Enable Cheats". The same code and the same pack on both computers in NetPlay. Only in No Game Mode, never in ranked games. Only
+  one of the player codes at a time. Without the code the uniforms are still there and only these touch-ups are missing. The app never changes Rio's settings itself.
+- How it works and why only shared pictures are marked: `tools/player-tag/README.md`.
+
 **Photoshop.** The template PSD keeps every label and mark in the gaps *between* the areas, and the lines inside an area (collar, belt, center) are Photoshop ruler guides,
 which are never part of a picture. So the flattened image can be read as it is: there is no guide layer over the art that somebody could forget to hide.
 

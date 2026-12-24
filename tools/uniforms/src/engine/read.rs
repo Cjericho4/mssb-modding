@@ -1,5 +1,5 @@
 //! Reads one character model from the game: bones, triangles, pictures. Bind pose, upright: +Y up, facing +Z.
-use super::{Result, bad};
+use super::{Result, apart, bad};
 use mssb_clone_core::texture::{Gpc, decode_texture};
 use std::collections::HashMap;
 use std::hash::Hasher;
@@ -120,6 +120,8 @@ pub struct Tex {
     pub rgba: Vec<u8>,
     /// The file name Rio 2.3.0 asks for.
     pub name: String,
+    /// The name with the code for every character on its own, for a picture that others share.
+    pub own_name: Option<String>,
 }
 pub struct Model {
     pub bones: Vec<Bone>,
@@ -226,7 +228,7 @@ pub fn tagged_names(body: Vec<u8>) -> Result<Vec<String>> {
     }
     Ok(out)
 }
-fn picture(g: &Gpc, t: &mssb_clone_core::texture::Texture) -> Result<Tex> {
+fn picture(g: &Gpc, t: &mssb_clone_core::texture::Texture, id: usize) -> Result<Tex> {
     let bytes = t.bytes(&g.data)?;
     let rgb = decode_texture(&bytes, t)?;
     let mut rgba: Vec<u8> = rgb
@@ -265,6 +267,13 @@ fn picture(g: &Gpc, t: &mssb_clone_core::texture::Texture) -> Result<Tex> {
         h: t.h,
         wrap: [g.data[t.hdr + 12].min(2), g.data[t.hdr + 13].min(2)],
         rgba,
+        own_name: if t.fmt == 14 && apart::marked(id, t.index) {
+            let mut data = g.data[t.data..t.data + t.size].to_vec();
+            apart::mark(&mut data, id);
+            Some(name_of(g, t, &data)?)
+        } else {
+            None
+        },
         name: texture_name(g, t)?,
     })
 }
@@ -464,7 +473,8 @@ fn det3(m: &Mat) -> f64 {
         + c * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
 }
 
-pub fn read(body: Vec<u8>) -> Result<Model> {
+/// `id`: the character it belongs to, for the names of its pictures.
+pub fn read(body: Vec<u8>, id: usize) -> Result<Model> {
     let g = Gpc::new(body)?;
     let r = R(&g.data);
     let (at, root, skin_id, raw) = layout(&r)?;
@@ -498,7 +508,7 @@ pub fn read(body: Vec<u8>) -> Result<Model> {
         pics: g
             .textures
             .iter()
-            .map(|t| picture(&g, t))
+            .map(|t| picture(&g, t, id))
             .collect::<Result<_>>()?,
     };
     let geo = r.u32(8)?;

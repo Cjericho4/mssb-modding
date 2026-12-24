@@ -1,4 +1,5 @@
 //! Finished folders: a Rio texture pack, and pictures for League Desk.
+use super::apart::CODE;
 use super::art::Image;
 use super::body::regions;
 use super::design::Design;
@@ -9,7 +10,7 @@ use super::read::Tex;
 use super::shirt::Actor;
 use super::spec::ROWS;
 use super::{Result, bad};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -77,23 +78,42 @@ fn alike(a: &[u8], b: &[u8]) -> Result<bool> {
     Ok(a.px.len() == b.px.len() && off <= 4 * a.px.len() as u64)
 }
 
-pub fn rio_pack(g: &Game, d: &Design, out: &Path) -> Result<Report> {
-    create(out)?;
-    let list = everyone(|id| {
-        let mut mine: Vec<(String, Vec<u8>)> = vec![];
+/// The finished pictures of one character: (name in the game, name with the code, PNG).
+type Named = (String, Option<String>, Vec<u8>);
+fn finished(g: &Game, d: &Design) -> Result<Vec<Vec<Named>>> {
+    everyone(|id| {
+        let a = g.actor(id)?;
+        let mut mine: Vec<Named> = vec![];
         for p in g.paint(id, d)?.pictures {
-            if !mine.iter().any(|m| m.0 == p.name) {
-                mine.push((p.name, png(p.width as usize, p.height as usize, &p.rgba)?));
+            let own = a
+                .model(p.far)
+                .pic(p.texture)
+                .and_then(|t| t.own_name.clone());
+            if !mine.iter().any(|m| m.0 == p.name && m.1 == own) {
+                let data = png(p.width as usize, p.height as usize, &p.rgba)?;
+                mine.push((p.name, own, data));
             }
         }
         Ok(mine)
-    })?;
-    // some characters share a picture in the game: the first one's version is used
+    })
+}
+fn about(out: &Path, d: &Design) -> Result<()> {
+    let name = if d.name.trim().is_empty() {
+        "Uniforms"
+    } else {
+        d.name.trim()
+    };
+    let about = serde_json::json!({"name": name, "game": "baseball", "category": "character"});
+    write(out, "pack.json", format!("{about:#}\n").as_bytes())
+}
+/// One picture for each name of the game. Characters that share a picture get the version of the first one.
+pub fn rio_pack(g: &Game, d: &Design, out: &Path) -> Result<Report> {
+    create(out)?;
     let mut taken: BTreeMap<String, (usize, Vec<u8>)> = BTreeMap::new();
     let mut notes = vec![];
-    for (id, mine) in list.into_iter().enumerate() {
+    for (id, mine) in finished(g, d)?.into_iter().enumerate() {
         let mut said = vec![];
-        for (name, data) in mine {
+        for (name, _, data) in mine {
             let Some((owner, first)) = taken.get(&name) else {
                 taken.insert(name, (id, data));
                 continue;
@@ -117,19 +137,68 @@ pub fn rio_pack(g: &Game, d: &Design, out: &Path) -> Result<Report> {
     for (name, (_, data)) in &taken {
         write(out, &format!("{name}.png"), data)?;
     }
-    let name = if d.name.trim().is_empty() {
-        "Uniforms"
-    } else {
-        d.name.trim()
-    };
-    let about = serde_json::json!({"name": name, "game": "baseball", "category": "character"});
-    write(out, "pack.json", format!("{about:#}\n").as_bytes())?;
-    let files = taken.len();
+    about(out, d)?;
     Ok(Report {
         folder: out.into(),
-        files,
+        files: taken.len(),
         characters: 54,
         notes,
+    })
+}
+/// Name of the code file in a pack where every character is on its own.
+pub const CODE_FILE: &str = "Code for Rio.txt";
+/// Every character on its own: shared pictures are there once for each character, under the names that the code makes, and once under the
+/// game's name for somebody who forgot the code. That one is left as the uniform has it when only some of the characters were touched up.
+pub fn rio_pack_apart(g: &Game, d: &Design, out: &Path) -> Result<Report> {
+    create(out)?;
+    let list = finished(g, d)?;
+    let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let mut shared: BTreeMap<String, Vec<(usize, Vec<u8>)>> = BTreeMap::new();
+    for (id, mine) in list.into_iter().enumerate() {
+        for (name, own, data) in mine {
+            let Some(own) = own else {
+                files.insert(name, data);
+                continue;
+            };
+            shared.entry(name).or_default().push((id, data.clone()));
+            files.insert(own, data);
+        }
+    }
+    // without the code: what all of them wear, or the uniform without any touch-up
+    let names = g.names()?;
+    let mut plain = d.clone();
+    plain.own.values_mut().for_each(|o| o.touch_ups.clear());
+    let mut fallback: Option<BTreeMap<String, Vec<u8>>> = None;
+    for (name, looks) in shared {
+        let all = names.get(&name).map_or(0, Vec::len);
+        let mut same = looks.iter().map(|l| l.0).collect::<BTreeSet<_>>().len() == all;
+        for (_, data) in &looks[1..] {
+            same = same && (*data == looks[0].1 || alike(&looks[0].1, data)?);
+        }
+        if same || d.own.values().all(|o| o.touch_ups.is_empty()) {
+            files.entry(name).or_insert_with(|| looks[0].1.clone());
+            continue;
+        }
+        if fallback.is_none() {
+            let list = finished(g, &plain)?.into_iter().flatten();
+            fallback = Some(list.rev().map(|(name, _, data)| (name, data)).collect());
+        }
+        if let Some(data) = fallback.as_ref().and_then(|f| f.get(&name)) {
+            files.entry(name).or_insert_with(|| data.clone());
+        }
+    }
+    for (name, data) in &files {
+        write(out, &format!("{name}.png"), data)?;
+    }
+    write(out, CODE_FILE, CODE.replace('\n', "\r\n").as_bytes())?;
+    about(out, d)?;
+    Ok(Report {
+        folder: out.into(),
+        files: files.len(),
+        characters: 54,
+        notes: vec![format!(
+            "In this pack every character is on its own. It needs the code in \"{CODE_FILE}\", switched on in Rio on every computer in the game. Without the code everybody still wears the uniform, but touch-ups of shared pictures are missing."
+        )],
     })
 }
 
@@ -202,7 +271,7 @@ pub fn league(g: &Game, d: &Design, out: &Path, overlay: bool) -> Result<Report>
                 .collect();
             if copies.is_empty() {
                 let part = parts(&a, false, t.index);
-                if !part.is_empty() && !left.contains(&part) {
+                if !left.contains(&part) {
                     left.push(part);
                 }
                 continue;
@@ -307,6 +376,9 @@ pub fn parts(a: &Actor, far: bool, i: usize) -> String {
         if n[k] * 12 > all && !out.contains(name) {
             out.push(name);
         }
+    }
+    if out.is_empty() {
+        return "bat, glove or another face".into();
     }
     out.join(", ")
 }

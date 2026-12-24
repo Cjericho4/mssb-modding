@@ -77,6 +77,19 @@ pub struct Report {
     pub notes: Vec<String>,
 }
 
+/// A touch-up of a picture that other characters have too.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Shared {
+    pub id: usize,
+    pub texture: usize,
+    pub far: bool,
+    /// Where it is on the body, in plain words.
+    pub part: String,
+    /// Characters that show the same picture but do not have this touch-up.
+    pub others: Vec<usize>,
+}
+
 /// The pictures of one character in one look, ready to take any design.
 struct Prepared {
     sheets: Vec<Sheet>,
@@ -150,7 +163,7 @@ impl Game {
         if let Some(a) = self.actors[id].get() {
             return Ok(a.clone());
         }
-        let load = |far: usize| read(self.disc.load_subfile(&self.dol, id * 19 + far)?);
+        let load = |far: usize| read(self.disc.load_subfile(&self.dol, id * 19 + far)?, id);
         let (near, far) = (load(0)?, load(1)?);
         let body = Body::new(&near);
         let a = Arc::new(Actor {
@@ -374,14 +387,31 @@ impl Game {
         bytes: &[u8],
     ) -> Result<Vec<(usize, TouchUp)>> {
         let _ = d;
-        let names = match self.names.get() {
-            Some(n) => n,
-            None => {
-                let n = touch::names(self)?;
-                self.names.get_or_init(|| n)
-            }
-        };
+        let names = self.names()?;
         touch::read_named(self, names, name, bytes)
+    }
+    pub(super) fn names(&self) -> Result<&touch::Names> {
+        if self.names.get().is_none() {
+            let n = touch::names(self)?;
+            let _ = self.names.set(n);
+        }
+        self.names
+            .get()
+            .ok_or_else(|| bad("The engine stopped after an error. Please start the app again."))
+    }
+    /// Touch-ups that would also show on other characters in a plain Rio pack, because the game gives them the same picture. Empty: a plain
+    /// pack looks exactly like the wall. Otherwise offer `share` (everybody who has the picture) or `rio_pack_apart` (only this one).
+    pub fn shared_touch_ups(&self, d: &Design) -> Result<Vec<Shared>> {
+        touch::shared(self, d)
+    }
+    /// The same touch-up for every other character that has this picture, to be added to their own touch-ups.
+    pub fn share(&self, id: usize, t: &TouchUp) -> Result<Vec<(usize, TouchUp)>> {
+        check(id)?;
+        touch::share(self, id, t)
+    }
+    /// Like `rio_pack`, but every character is on its own. The pack also holds `CHARACTER_CODE` as a text file; it is needed in Rio.
+    pub fn rio_pack_apart(&self, d: &Design, out: &Path) -> Result<Report> {
+        export::rio_pack_apart(self, d, out)
     }
     /// The character of a name that one of the known player tag codes makes. Slow the first time, so only asked for unknown names.
     pub(super) fn tagged(&self, name: &str) -> Result<Option<usize>> {

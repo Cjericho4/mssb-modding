@@ -141,3 +141,115 @@ fn export_and_touch_up() {
         done("tagged name", t);
     }
 }
+
+/// One picture that Luigi and Baby Luigi share (their bat), painted for Luigi only.
+#[test]
+#[ignore]
+fn every_character_on_its_own() {
+    let get = |k: &str| PathBuf::from(std::env::var(k).unwrap_or_else(|_| panic!("set {k}")));
+    let (out, g) = (
+        get("UNIFORM_OUT"),
+        Game::open(&get("UNIFORM_GAME"), &std::env::temp_dir()).unwrap(),
+    );
+    fs::create_dir(&out).unwrap();
+    let mut d = Design {
+        starter: Some(Chosen {
+            id: "hoops".into(),
+            colors: vec![],
+        }),
+        ..Design::default()
+    };
+    let bat = g.stock(1).unwrap();
+    let bat = bat
+        .iter()
+        .find(|p| p.name.contains("_999cce2b"))
+        .unwrap()
+        .name
+        .clone();
+    let mut pink = vec![];
+    image::RgbaImage::from_pixel(256, 256, image::Rgba([255, 0, 200, 255]))
+        .write_to(
+            &mut std::io::Cursor::new(&mut pink),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+    let file = format!("{bat}.png");
+    let both = g.read_named(&d, &file, &pink).unwrap();
+    assert_eq!(both.iter().map(|v| v.0).collect::<Vec<_>>(), [1, 8]);
+    let t = both[0].1.clone();
+    assert_eq!(
+        g.share(1, &t)
+            .unwrap()
+            .iter()
+            .map(|v| v.0)
+            .collect::<Vec<_>>(),
+        [8]
+    );
+    d.own.entry(1).or_default().touch_ups.push(t);
+    let s = g.shared_touch_ups(&d).unwrap();
+    println!("{s:?}");
+    assert_eq!((s.len(), s[0].id, s[0].others.as_slice()), (1, 1, &[8][..]));
+
+    let names = |p: &std::path::Path| -> Vec<String> {
+        let mut v: Vec<String> = fs::read_dir(p)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        v.sort();
+        v
+    };
+    let r = g.rio_pack(&d, &out.join("plain")).unwrap();
+    println!("plain: {} files, {:?}", r.files, r.notes);
+    assert!(names(&out.join("plain")).contains(&file));
+    let t = Instant::now();
+    let r = g.rio_pack_apart(&d, &out.join("apart")).unwrap();
+    println!(
+        "apart: {} files in {:.1}s, {:?}",
+        r.files,
+        t.elapsed().as_secs_f64(),
+        r.notes
+    );
+    // without the code Baby Luigi keeps his bat, and everybody still wears what a plain pack without the touch-up has
+    let apart = names(&out.join("apart"));
+    assert!(!apart.contains(&file));
+    for n in names(&out.join("plain")) {
+        assert!(n == file || apart.contains(&n), "{n}");
+        if n != file && n != "pack.json" {
+            let read = |k: &str| fs::read(out.join(k).join(&n)).unwrap();
+            assert_eq!(read("plain"), read("apart"), "{n}");
+        }
+    }
+    assert!(apart.contains(&"Code for Rio.txt".to_string()));
+    // the pink bat is there once, and its name finds Luigi alone
+    let pinks: Vec<&String> = apart
+        .iter()
+        .filter(|n| {
+            n.ends_with(".png")
+                && image::open(out.join("apart").join(n))
+                    .is_ok_and(|i| i.into_rgba8().pixels().all(|p| p.0 == [255, 0, 200, 255]))
+        })
+        .collect();
+    assert_eq!(pinks.len(), 1);
+    let found = g.read_named(&d, pinks[0], &pink).unwrap();
+    assert_eq!(found.iter().map(|v| v.0).collect::<Vec<_>>(), [1]);
+
+    // League Desk marks every place in the lineup, so its pictures are separate already
+    g.league_pictures(&d, &out.join("league"), true).unwrap();
+    let has = |who: &str| {
+        names(&out.join("league").join(who))
+            .iter()
+            .filter(|n| {
+                image::open(out.join("league").join(who).join(n))
+                    .is_ok_and(|i| i.into_rgba8().pixels().all(|p| p.0 == [255, 0, 200, 255]))
+            })
+            .count()
+    };
+    assert_eq!((has("Luigi"), has("Baby Luigi")), (1, 0));
+
+    // everybody who shares it: nothing is left to warn about
+    for (id, t) in both {
+        d.own.entry(id).or_default().touch_ups = vec![t];
+    }
+    assert!(g.shared_touch_ups(&d).unwrap().is_empty());
+    assert_eq!(g.rio_pack(&d, &out.join("all")).unwrap().notes, [""; 0]);
+}

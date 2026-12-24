@@ -202,3 +202,44 @@ fn shared_pictures() {
         );
     }
 }
+/// The names with the code against the real code: UNIFORM_NAMES holds what it leaves in memory in a PowerPC emulator, one picture in each line:
+/// character, far (0 or 1), picture, name.
+#[test]
+#[ignore]
+fn names_with_the_code() {
+    let get = |k: &str| PathBuf::from(std::env::var(k).unwrap_or_else(|_| panic!("set {k}")));
+    let g = Game::open(&get("UNIFORM_GAME"), &std::env::temp_dir()).unwrap();
+    let mut n = 0;
+    for l in std::fs::read_to_string(get("UNIFORM_NAMES"))
+        .unwrap()
+        .lines()
+    {
+        let v: Vec<&str> = l.split(' ').collect();
+        let (id, i) = (v[0].parse().unwrap(), v[2].parse().unwrap());
+        let a = g.actor(id).unwrap();
+        let t = a.model(v[1] == "1").pic(i).unwrap();
+        assert_eq!(t.own_name.as_ref().unwrap_or(&t.name), v[3], "{l}");
+        n += 1;
+    }
+    println!("{n} names equal");
+    // a near picture and the far one that takes its paint should be shared by the same characters
+    let names = g.names().unwrap();
+    let who = |n: &str| -> Vec<usize> { names[n].iter().map(|v| v.0).collect() };
+    for id in 0..54 {
+        let a = g.actor(id).unwrap();
+        for o in &a.far.pics {
+            if let Some(near) = touch::source_of(&a, o).and_then(|i| a.near.pic(i))
+                && who(&near.name) != who(&o.name)
+            {
+                println!(
+                    "{}: near {} {:?}, far {} {:?}",
+                    spec::ROWS[id].name,
+                    near.index,
+                    who(&near.name),
+                    o.index,
+                    who(&o.name)
+                );
+            }
+        }
+    }
+}
