@@ -167,7 +167,7 @@ function colors() {
     };
     i.addEventListener("input",()=>{waiting={...write(rgb(i.value)),passing:true};push();});
     i.addEventListener("change",()=>{waiting=write(rgb(i.value));push();});
-    return el("label",{},i,name);
+    return el("label",{className:name.includes("your image") ? "auto" : ""},i,name);
   };
   if (s) {
     const read=n=>state.starter?.colors[n] ?? s.colors[n][1];
@@ -347,8 +347,8 @@ menu("quit",async()=>{
 $("undo").addEventListener("click",act(()=>ask("undo")));
 $("open").addEventListener("click",()=>files(([f])=>openDesign(f),".uniform"));
 const saveDesign=act(async()=>{
-  if (state.mayHoldGameArt && await question("This design may hold parts of the game","In one of the finished textures you dropped, your own paint could not be told apart from the game's picture. Keep this design file to yourself, or replace that texture with a smaller, not enlarged one.","Cancel","Save anyway")!=="Save anyway") return;
-  save(await ask("save"),(state.name || "My uniform")+".uniform");say(state.mayHoldGameArt ? "Saved in your downloads. Keep this file to yourself." : "Saved in your downloads. The file holds only your own work, so you can send it to anybody.");});
+  if (state.mayHoldGameArt && await question("This design may hold parts of the game","On one or more characters your paint could not be told apart from the game's own picture. Keep this design file to yourself. To be able to share it, go back to automatic on that character, or paint again on a layer of its own.","Cancel","Save anyway")!=="Save anyway") return;
+  save(await ask("save"),(state.name || "My uniform")+".uniform");say(state.mayHoldGameArt ? "Saved in your downloads. Keep this file to yourself." : "Saved in your downloads. It holds your image, logo, colors and paint. Send it to anybody who should have the uniform.");});
 $("save").addEventListener("click",saveDesign);
 $("export").addEventListener("click",act(()=>send(state,name=>ask("change",{name}),saveDesign)));
 $("name").addEventListener("change",()=>change({name:$("name").value.trim()}));

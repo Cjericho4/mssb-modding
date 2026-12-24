@@ -47,8 +47,9 @@ of them. Each one goes to its character. Pictures from a league pack have
 changed names and cannot be matched. Use the untagged ones.
 
 SAVE AND EXPORT
-"Save design" makes a small file with only your own work. You can send it
-to anybody.
+"Save design" makes one file with your image, logo, colors and paint. Send it
+to anybody who should have the uniform. The program warns you if your paint
+on a character could not be told apart from the game's own picture.
 "Export" puts the finished pack into Project Rio, or saves pictures for
 League Desk. A pack for Project Rio gives each character one look, for both
 teams. For two different uniforms in one game, use League Desk.

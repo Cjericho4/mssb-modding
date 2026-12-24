@@ -85,6 +85,9 @@ fn picture(texture: usize, far: bool, rgba: Vec<u8>) -> Picture {
     }
 }
 
+/// Four corners, the direction it faces, and its part of the picture from left to right.
+type Face = ([[usize; 3]; 4], [f32; 3], [f32; 2]);
+
 /// Six faces. Front and back show the two halves of the picture.
 fn block(lo: [f32; 3], hi: [f32; 3], texture: Option<usize>, color: [u8; 3]) -> Part {
     let p = |q: [usize; 3]| {
@@ -94,7 +97,7 @@ fn block(lo: [f32; 3], hi: [f32; 3], texture: Option<usize>, color: [u8; 3]) -> 
             [lo[2], hi[2]][q[2]],
         ]
     };
-    let faces: [([[usize; 3]; 4], [f32; 3], [f32; 2]); 6] = [
+    let faces: [Face; 6] = [
         (
             [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]],
             [0., 0., 1.],

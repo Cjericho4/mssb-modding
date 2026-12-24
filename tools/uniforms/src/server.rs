@@ -795,7 +795,7 @@ Uniform Maker replaces this folder when you export again under the same name. Do
 const OVERLAY_NOTE: &str = "Pictures for League Desk, with only your own paint on them.
 
 In League Desk: Artwork, choose the club and the character, Original overlay, Add PNGs, and pick the files from that character's folder.
-Keep the file names. These pictures hold nothing from the game, so you may share them.
+Keep the file names. They hold your own paint, so you may share them, unless Uniform Maker warned you.
 ";
 const REPLACE_NOTE: &str = "Complete pictures for League Desk.
 

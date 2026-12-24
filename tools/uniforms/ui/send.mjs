@@ -28,14 +28,15 @@ export async function send(state,named,saveDesign) {
       choice("league","League Desk","For league games, and for two different uniforms in one game."))];
     if (way==="league") {
       const radio=(on,title,text)=>{
-        const i=el("input",{type:"radio",name:"layer",checked:overlay===on,onchange:()=>overlay=on});
+        const i=el("input",{type:"radio",name:"layer",checked:overlay===on,onchange:()=>{overlay=on;form();}});
         return el("label",{className:"check"},i,el("span",{},title,el("small",{textContent:text})));
       };
-      parts.push(radio(true,"Only your paint","Use this one. In League Desk it goes under Original overlay. It holds nothing from the game, so you may share it."),
+      parts.push(radio(true,"Only your paint","Use this one. In League Desk it goes under Original overlay. It holds your own paint, so you may share it."),
         radio(false,"Complete pictures","For Private replacement in League Desk. They contain parts of the game: keep them on your own computer."));
     }
     parts.push(line("Name",name),el("div",{className:"field"},el("span",{textContent:way==="rio" ? "Project Rio folder" : "Folder"}),where));
     if (way==="rio") parts.push(el("button",{type:"button",className:"link",textContent:"Save the pack in another folder instead",onclick:()=>{way="pack";form();}}));
+    if (state.mayHoldGameArt && way==="league" && overlay) parts.push(el("p",{className:"wrong",textContent:"On one or more characters your paint could not be told apart from the game's own picture. Keep these pictures to yourself."}));
     if (problem) parts.push(el("p",{className:"wrong",textContent:problem}));
     const go=el("button",{type:"button",className:"main big",textContent:way==="rio" ? "Add to Project Rio" : way==="pack" ? "Save the pack" : "Save the pictures",disabled:!target});
     go.addEventListener("click",async()=>{
@@ -62,9 +63,10 @@ export async function send(state,named,saveDesign) {
     d.replaceChildren(head(way==="rio" ? (r.replaced ? "Updated in Project Rio" : "Added to Project Rio") : "Saved"),el("div",{className:"in"},
       el("ol",{className:"steps"},...steps.map(s=>el("li",{textContent:s}))),
       ...(way==="league" ? [] : [el("p",{textContent:"This pack gives each character one look for both teams. For two different uniforms in one game, export for League Desk."}),
+        ...r.notes.map(n=>el("p",{textContent:n})),
         el("div",{className:"share"},el("p",{textContent:"This pack contains pictures made from your game, so please don't post it. To share a uniform, send the design file instead: each player opens it here and makes the pack from their own game."}),
           el("button",{type:"button",textContent:"Save design",onclick:saveDesign}))]),
-      ...r.notes.map(n=>el("p",{className:"quiet",textContent:n}))),
+      ...(way==="league" ? r.notes.map(n=>el("p",{textContent:n})) : [])),
       el("footer",{},el("button",{type:"button",textContent:"Show the folder",onclick:act(()=>ask("show",{path:r.folder}))}),el("button",{type:"button",className:"main",textContent:"Done",onclick:()=>d.close()})));
   }
   form();

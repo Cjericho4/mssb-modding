@@ -138,7 +138,7 @@ try {
     for (const e of ["dragenter","dragover","drop"]) document.querySelector("#wall").dispatchEvent(new DragEvent(e,{dataTransfer:t,bubbles:true,cancelable:true}));
   },[[name,png(w,h,()=>[255,0,200,255]).toString("base64")],["tex1_64x64_0123456789abcdef_14.png",png(64,64,()=>[1,2,3,255]).toString("base64")]]);
   await page.getByText("Some pictures were added").waitFor();assert.match(await page.locator("dialog .in").innerText(),/^Added to .+\.\s+tex1_64x64_0123456789abcdef_14\.png belongs to no character/);await shot("14 textures");
-  await page.getByRole("button",{name:"OK"}).click();await drawn();
+  await page.locator("dialog").getByRole("button",{name:"OK",exact:true}).click();await drawn();
   const moved=(await state()).stamps.filter((v,i)=>v!==stamps[i]).length;assert(moved>0 && moved<54,`${moved} characters drawn again`);
   await page.click("#undo");await until(old=>JSON.stringify(window.uniformMaker.state.own)===old,JSON.stringify(again.own));
   await page.click("#menu summary");await page.click("#quit");await page.getByText("Uniform Maker is closed").waitFor();

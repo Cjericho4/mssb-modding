@@ -226,3 +226,5 @@ dialog p { white-space: pre-line; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 .colors label:only-of-type { grid-column: 1 / -1; }
 .about .link { justify-self: start; }
+.side section { grid-template-columns: minmax(0, 1fr); }
+.colors .auto input { border-style: dashed; border-color: var(--ink-2); opacity: .6; }
