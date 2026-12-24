@@ -122,8 +122,8 @@ function updateSourceLabels() {
   // With several characters, say "each clone ... it copies" and name them, so nobody reads it as one character.
   const names = state.groups.map((g) => sourceName(g.source)).join(", ");
   $("chk-ui-text").textContent = many
-    ? `Clones keep the name, voice and pictures of the character they copy (${names}). Recommended.`
-    : `Clones keep ${n}'s name, voice and pictures. Recommended.`;
+    ? `Menus, scoreboard and announcer show each clone as the character it copies (${names}). Recommended.`
+    : `Menus, scoreboard and announcer show clones as ${n}. Recommended.`;
   $("chk-stats-text").textContent = many ? `Clones play with the stats of the character they copy (${names})` : `Clones play with ${n}'s stats`;
 }
 
@@ -372,7 +372,7 @@ async function loadSource(g, reset) {
   try {
     info = await invoke("source_info", { source: src });
   } catch (e) {
-    if (seq === g.infoSeq) showRegions(g, null, `No preview for ${sourceName(src)}: ${e.error}`);
+    if (seq === g.infoSeq) showRegions(g, null, `${sourceName(src)} could not be read: ${e.error}`);
     return;
   }
   try {
@@ -677,7 +677,10 @@ function renderRoster() {
   for (const g of state.groups) {
     g.ui.root.hidden = g !== activeGroup;
     const base = sourceName(g.source);
-    g.ui.heading.replaceChildren(face(g.source, base), el("span", { textContent: base }), el("small", { textContent: String(g.rows.length) }));
+    if (g.ui.heading.dataset.base !== base) {
+      g.ui.heading.dataset.base = base;
+      g.ui.heading.replaceChildren(face(g.source, base), el("span", { textContent: base }));
+    }
     g.ui.heading.title = base;
     g.ui.heading.classList.toggle("cur", g === activeGroup);
     g.ui.heading.classList.toggle("bare", !g.rows.length);
@@ -691,13 +694,17 @@ function renderRoster() {
       r.entry.tabIndex = on || (!selected && r === rows[0]) ? 0 : -1;
       r.entry.setAttribute("aria-pressed", String(on));
       r.entry.setAttribute("aria-label", `${name}, ${subtitle}`);
-      const dot = el("i", { className: "dot" + (r.textures ? " painted" : "") }, [face(g.source, base)]);
-      dot.style.setProperty("--c", colourSwatch(r.colour));
       if (conflict) conflicts.add(slot);
       r.entry.title = `${name}: ${subtitle}`;
       r.entry.classList.toggle("warn", conflict);
-      r.entry.replaceChildren(dot, el("span", {}, [el("b", { textContent: name }), el("small", { className: conflict ? "warn" : "", textContent: subtitle })]),
-        el("i", { className: "mark", textContent: conflict ? "!" : "", ariaHidden: "true" }));
+      const shown = [name, subtitle, r.colour, g.source, conflict].join("|");
+      if (r.shown !== shown) { // only when something changed: this runs on every choice
+        r.shown = shown;
+        const dot = el("i", { className: "dot" + (r.textures ? " painted" : "") }, [face(g.source, base)]);
+        dot.style.setProperty("--c", colourSwatch(r.colour));
+        r.entry.replaceChildren(dot, el("span", {}, [el("b", { textContent: name }), el("small", { className: conflict ? "warn" : "", textContent: subtitle })]),
+          el("i", { className: "mark", textContent: conflict ? "!" : "", ariaHidden: "true" }));
+      }
       if (r.entry.parentElement !== g.ui.entries) g.ui.entries.append(r.entry);
       r.el.hidden = !on;
       r.radio.checked = on;
@@ -718,8 +725,8 @@ function renderRoster() {
         $("shading-box").hidden = $("stats-box").hidden = false;
         $("stats-now").textContent = edits ? `${edits} changed` : copySourceStats ? `Same as ${base}` : `Same as ${slot}`;
         const others = g.rows.length > 1;
-        g.ui.regions.querySelector(".lab").textContent = others ? `Parts that change color, on all ${g.rows.length} ${base} clones` : "Parts that change color";
-        g.ui.sourceNote.textContent = others ? `Changing it changes all ${g.rows.length} ${base} clones.` : "";
+        g.ui.regions.querySelector(".regions-note").textContent = others ? `The same for all ${g.rows.length} ${base} clones` : "";
+        g.ui.sourceNote.textContent = others ? `The same for all ${g.rows.length} ${base} clones` : "";
         document.documentElement.style.setProperty("--clone", colourSwatch(r.colour));
         $("clone-name").textContent = name;
         $("ghost-name").textContent = base;
@@ -1020,7 +1027,8 @@ async function requestPreview() {
   if (seq !== state.previewSeq) return;     // a newer request is on its way
   const before = $("img-before"), after = $("img-after");
   if (failure) {
-    $("preview-caption").textContent = `No preview for ${sourceName(src)}: ${failure}`;
+    $("preview-caption").textContent = `This clone can't be shown: ${failure}`;
+    $("preview-caption").classList.remove("offscreen"); // the reason stands under the stage
     before.hidden = after.hidden = true;
     stage.then((s) => s?.clear("fallback"));
     return;
@@ -1032,6 +1040,7 @@ async function requestPreview() {
   before.hidden = after.hidden = false;
   before.nextElementSibling.hidden = true;
   $("preview-chip").textContent = sourceName(src);
+  $("preview-caption").classList.add("offscreen");
   $("preview-caption").textContent = res.caption;
 }
 

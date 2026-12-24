@@ -119,6 +119,8 @@ source's body lacks (`anim_choices` never offers them), so it needs the opened g
 | `selftest_report` | `ok, lines` | exits the app | the self-test result (stdout or `--log`), exit code 0/1 |
 | `selftest_edit_png` | `path, how` | | the self-test edits an exported texture like a player: `paint` (white stripes) or `junk` (not a PNG) |
 | `selftest_check_gltf` | `path` | `"<nodes> nodes, <animations> animations, <images> images, <bytes> bytes"` | the self-test reads back an exported .gltf as glTF 2.0 |
-| `open_feedback` | | | the **Feedback** button: GitHub's new-issue page (fixed URL) |
-| `open_releases` | | | the **New version** button: the releases page (fixed URL) |
+| `open_feedback` | | | **Report a problem or an idea**: GitHub's new-issue page (fixed URL) |
+| `open_releases` | | | the **Get version …** button: the releases page (fixed URL) |
+| `about` | | `{ version, computer }` | the version in the header and the lines **Version and help** copies |
+| `show_file` | `path` | | **Show the file** after a game is made: marks it in the file manager (an existing file only, never opened) |
 | `open_blender_guide` | | | the user guide's "Open a character in Blender" section (fixed URL) |

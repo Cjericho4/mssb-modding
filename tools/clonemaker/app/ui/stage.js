@@ -153,7 +153,6 @@ export function create(stage) {
     api.onturn?.(yaw);
     draw();
   };
-  canvas.title = "Drag to turn · double-click to reset";
   canvas.addEventListener("pointerdown", (e) => {
     dragX = e.clientX;
     try {

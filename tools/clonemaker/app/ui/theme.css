@@ -70,7 +70,7 @@ body {
 }
 body:not(.dock-open) { grid-template-columns: 64px minmax(0, 1fr) 320px; }
 h1, h2, h3, h4, p { margin: 0; }
-.offscreen { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.offscreen { position: absolute; width: 1px; height: 1px; min-height: 0 !important; padding: 0 !important; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .muted, .hint { color: var(--ink-2); }
 .hint, small { font-size: 12px; line-height: 16px; }
 .lab, label.label { font-weight: 600; }
@@ -221,11 +221,11 @@ body:not(.dock-open) .another span { display: none; }
 /* a team photo: five copies of one player, each in its own color */
 .lineup { position: absolute; inset: 0 0 0 auto; width: 56%; overflow: hidden; }
 .lineup svg { position: absolute; height: 50%; aspect-ratio: 1; overflow: visible; }
-.lineup .one { --shirt: #e0352b; right: 60%; bottom: 14%; }
-.lineup .two { --shirt: #e8bb1c; right: 32%; bottom: 25%; }
+.lineup .one { --shirt: #e0352b; right: 50%; bottom: 14%; }
+.lineup .two { --shirt: #e8bb1c; right: 26%; bottom: 25%; }
 .lineup .three { --shirt: #8c35d8; right: 1%; bottom: 14%; }
-.lineup .four { --shirt: #2fa84f; right: 47%; bottom: -12%; }
-.lineup .five { --shirt: #2f5ee0; right: 16%; bottom: -12%; }
+.lineup .four { --shirt: #2fa84f; right: 38%; bottom: -12%; }
+.lineup .five { --shirt: #2f5ee0; right: 13%; bottom: -12%; }
 .shirt { fill: var(--shirt, var(--clone)); }
 
 /* ---- the stage: a grey wall, a grey floor, a chalk plate ---- */
@@ -293,6 +293,8 @@ body:not(.dock-open) .another span { display: none; }
 .sw.on, .sw.on:hover:not(:disabled) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
 .picked { font-weight: 400; color: var(--ink-2); }
 .regions { display: grid; gap: 0; }
+.regions-note:empty { display: none; }
+#preview-caption:not(.offscreen) { flex: none; padding: 10px 24px; background: var(--bad-bg); color: var(--danger); overflow-wrap: anywhere; }
 .regions-box { display: flex; flex-wrap: wrap; gap: 0 20px; }
 .region .check { align-items: center; gap: 8px; }
 .region .check input { margin: 0; }

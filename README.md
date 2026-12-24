@@ -44,14 +44,14 @@ clones you design. Play it in Project Rio or Dolphin.
 1. **Download** `MSSB-Clone-Maker.exe` (Windows) or `MSSB-Clone-Maker-Mac.zip` (Mac) from the
    [latest release](https://github.com/Cjericho4/mssb-modding/releases/latest). Nothing to install.
 2. **Choose your game**: your own Mario Superstar Baseball (USA) `.iso`.
-3. **Set up your clones**: the character to clone, the slots it takes, a colour for each. A short
+3. **Set up your clones**: who to clone, a color or your own textures, and whose place the clone takes. A short
    tour shows you around the first time.
-4. **Create Patched Game**, then open the new `.iso` in Project Rio or Dolphin and put the clones on
+4. **Create the new game**, then open the new `.iso` in Project Rio or Dolphin and put the clones on
    your team.
 
 The [user guide](tools/clonemaker/README.md) walks through every option, with troubleshooting.
-The app shows a **New version** button when an update is out, and a **Feedback** button to report
-problems or ideas.
+The app shows a **Get version …** button when an update is out. **Version and help** in its **⋯** menu shows
+your version and copies it for a report.
 
 You need your own copy of the game. Share team JSON files and keep your game image on your own machine.
 

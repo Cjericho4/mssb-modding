@@ -894,6 +894,8 @@ export async function run(options, app) {
     $("out-path").value = inDir("Broken.iso");
     $("btn-go").click();
     await waitFor(() => dialogOpen("t04_64x64.png is not a PNG picture"), "the broken-texture error");
+    check($("preview-caption").textContent.includes("t04_64x64.png") && !$("preview-caption").classList.contains("offscreen"),
+      "the reason why a painted clone can't be shown stands under the stage: " + caption());
     check($("dialog-text").textContent.startsWith("Your textures in \"Mario textures\": "), "error names the folder: " + $("dialog-text").textContent);
     await shot("textures_error");
     dialogButton("Close").click();

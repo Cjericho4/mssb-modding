@@ -1,14 +1,14 @@
 # MSSB Clone Maker
 
 Put copies of one character on other characters' slots in **Mario Superstar Baseball**: a blue,
-green, purple and yellow Mario on the four Toad colours, a Luigi wearing your own painted
+green, purple and yellow Mario on the four Toad colors, a Luigi wearing your own painted
 textures, a Mario who moves like Luigi, and so on.
 
 Each clone gets the character's look, voice, size and (if you like) stats. The Clone Maker never
 changes your original game. It saves a new `.iso` next to it.
 
 > **Beta.** Clones of Mario, Peach, King Boo, DK, Bowser, Boo and Dry Bones, and games mixing several of them, have been
-> played in Project Rio; other characters are still being tested. See [Known issues](#known-issues), and use the **Feedback** button in the app to tell us
+> played in Project Rio; other characters are still being tested. See [Known issues](#known-issues), and use **Report a problem or an idea** in the app to tell us
 > what you find.
 
 **Contents**
@@ -23,7 +23,7 @@ changes your original game. It saves a new `.iso` next to it.
 [Your own textures](#your-own-textures) ·
 [Animations from another character](#animations-from-another-character) ·
 [Open a character in Blender](#open-a-character-in-blender) ·
-[Advanced options](#advanced-options) ·
+[Options for the new game](#options-for-the-new-game) ·
 [Known issues](#known-issues) ·
 [Troubleshooting](#troubleshooting) ·
 [Feedback](#feedback)
@@ -47,64 +47,63 @@ Game Plan and Tournament Mode can exchange team sheets using only the app. To bu
      The first time, macOS blocks it because the app isn't signed with a paid Apple account:
      double-click it, click **Done**, then go to **System Settings → Privacy & Security** and click
      **Open Anyway**.
-3. When a newer version is out, a **New version** button appears at the top of the app. Click it to
-   open the download page.
+3. When a newer version is out, a **Get version …** button appears at the top of the app. Click it to
+   open the download page. The version you have stands beside the app's name.
 
 ## 2. Choose your game
 
-Clone Maker opens in Studio. Choose **Game Plan → Plan my team** to start a team sheet. To make clones in Studio, choose **Choose game image (.iso)…** and pick
-your Mario Superstar Baseball `.iso` (an extracted game folder works too: **A folder…**). The dot at
-the top turns green, **GYQE01 ready**, or the app says what's wrong (wrong file, not the USA version,
-already patched, …). You can choose a different game later from the top bar.
+Click **Choose your game** and pick your Mario Superstar Baseball `.iso`. If you have an extracted game
+folder instead, click **Use an extracted folder**. When the game can be used, the studio opens. If not, the
+app says what is wrong: wrong file, not the USA version, already patched, and so on. To use a different game
+later, open the **⋯** menu at the top right.
 
-The first time a game loads, a short **tour** points out each part of the screen. **Take the tour**
-under **Advanced options**, or in the right-click menu, shows it again.
+You can plan a team without a game: **Game Plan → Plan my team**.
+
+The first time a game loads, a short tour points out each part of the screen. **Show me around** in the
+**⋯** menu shows it again.
 
 ## Finding your way around
 
-- **The dock (left):** a badge for each character you clone (**Ma** for Mario), with a coloured dot
-  for each of its clones. Click a dot to edit that clone. A red **×** on a dot means two clones want
-  the same slot. **+** under a character adds another clone of it; the **+** at the bottom clones
-  another character. The arrow at the bottom opens the dock: names, a ✓ or ⚠ per clone, and a
-  **Checks** card that says what still needs fixing.
-- **The stage (middle):** the selected clone as it will look in the game. Drag it to turn it, or
-  use **Front**, **Side**, **Back**, the turn arrows, slow spin and reset under it. **Textures** (top
-  right) shows every texture of the character, before and after, at full size; **Enlarge** on the small
-  before/after box goes there too.
-- **The editor (right):** the first tab is the selected clone (see below). The second tab, named after
-  the character (for example **Mario · 4 clones**), is about the character these clones copy.
-- **Right-click** a clone, a character or the stage for shortcuts (remove a clone, export, turn the
-  model, …). **Start over…** clears every clone and choice after asking; your game is never touched.
-- **Stats** edits the selected clone. **Game plan** saves teams for a private Project Rio matchup.
+- **Your clones (left):** one line for each clone, with the character's face on its color, its name (for example
+  **Blue Mario**) and who it replaces. Click a line to change that clone. **Add a Mario clone** adds one more of
+  the same character, **Clone another character** starts with somebody else. The arrow hides the names. In a small
+  window only the faces show. A **!** means that two clones want the same place.
+- **The stage (middle):** the selected clone as it will look in the game. Drag it to turn it, or use **Front**,
+  **Side**, **Back**, the arrows and **Spin** under it. **Textures** (top right) shows every texture of the
+  character, original and new, at full size.
+- **The panel (right):** **This clone** holds everything about the selected clone, in the order you need it.
+  **Files and options** has the exports and the choices for the new game.
+- **The bar (bottom):** where the new game is saved, and the button that creates it.
+- **Right-click** a clone or the stage for shortcuts (remove a clone, export, turn the character, …).
+- **The ⋯ menu:** tour, theme, another game, stats, **Start over…**, **Version and help**, and the page for
+  problems and ideas. Start over clears every clone and choice after asking; your game is never touched.
 
 ## 3. Set up your clones
 
-The app starts with one clone of Mario. On the clone's tab:
+The app starts with one clone of Mario. In the panel, under **This clone**:
 
-| Setting | What it does |
+| Part | What it does |
 |---|---|
-| **Slot it takes over** | Which existing character becomes the copy. The first choices, marked ★ *recommended*, are the extra colours of Toad (and of Shy Guy, Koopa, Magikoopa, …): the character select screen stays exactly as it was. Choices marked *replaces X on the select screen* turn that character (for example Luigi) into the copy. × marks a slot another clone already uses. |
-| **Colour** | One of the swatches, or the rainbow one for any colour (only its hue is used; the light and dark shading comes from the original). On a Mac the rainbow swatch may need a double-click. |
-| **Colours to change** | The character's own colours, each with a small swatch. The main one is ticked: Mario's red, Luigi's green, Peach's pink dress, Donkey Kong's brown fur, a Koopa's shell and so on. Tick more to change them too (for example Mario's blue overalls). Skin and eyes never change, and the baseball glove keeps its leather colour (only bits of the character on it, like Yoshi's green thumb, change). White, black and grey characters (Boo, King Boo, Black Shy Guy, Gray Dry Bones) are tinted instead: pick Blue and Boo becomes a blue Boo. These ticks apply to **all** clones of that character. |
-| **Keep shading** | How closely the new colour follows the original's light and dark areas. Higher keeps more of the original shading; lower is brighter and flatter. The same for every clone. |
-| **Own textures** | **My textures…** uses pictures you painted instead of a colour. See [Your own textures](#your-own-textures). **×** goes back to the colour. **Remove clone** removes it. |
+| **Character** | Who the clone copies. Click it to see every character's face and pick somebody else. With several clones of the same character, all of them change together and keep their colors. |
+| **Look: New color** | One of the swatches, or the rainbow one for any color (only its hue is used; the light and dark shading comes from the original). On a Mac the rainbow swatch may need a double-click. |
+| **Parts that change color** | The character's own colors, each with a small swatch. The main one is ticked: Mario's red, Luigi's green, Peach's pink dress, Donkey Kong's brown fur, a Koopa's shell and so on. Tick more to change them too (for example Mario's blue overalls). Skin and eyes never change, and the baseball glove keeps its leather color (only bits of the character on it, like Yoshi's green, follow). The same for all clones of one character. |
+| **Light and shadow** | How closely the new color follows the original's light and dark areas. Towards **Like the original** keeps more of the shading; towards **Flat, bright** is brighter and flatter. The same for every clone. |
+| **Look: My own textures** | Uses pictures you painted instead of a color. See [Your own textures](#your-own-textures). **New color** takes them off again. |
+| **Takes the place of** | Which character the clone replaces in the new game. The window shows good choices first: the extra colors of Toad, Shy Guy, Koopa, Magikoopa and others. With these the team screen stays exactly as it was. You can also replace anybody else, for example Luigi. |
+| **Moves and stats** | Another character's moves (see [Animations from another character](#animations-from-another-character)) and [the clone's own stats](#edit-one-clones-stats). Most people leave these alone. |
 
-On the character's tab, **These clones copy** picks a different character to make the clones from;
-they keep their colours, and their slots where they can. That tab also has the exports and, at the
-bottom, the selected clone's **Animations** (rarely needed; see
-[Animations from another character](#animations-from-another-character)).
-
-Add more clones with the **+** under the character in the dock: for example four Marios on the four
-Toad colours.
+Add more clones with **Add a Mario clone** on the left: for example four Marios in the places of the four
+extra Toad colors.
 
 ## 4. Create the game
 
-The new game is saved next to your original as `… - Clones.iso` (change it with **Save as…**).
-Click **Create Patched Game** (bottom right). It takes under a minute, mostly copying the 1.4 GB game. The bar shows
-each stage, and **Cancel** stops it and cleans up.
+The new game is saved next to your original as `… - Clones.iso`. The bar at the bottom shows where;
+**Change…** picks another place. Click **Create the new game**. It usually takes about a minute, mostly copying
+the 1.4 GB game. The bar shows each stage, and **Cancel** stops it and cleans up. Your own game is only read.
+When it is done, **Show the file** opens the folder with the new game.
 
-**Log** (bottom left) shows what it is doing. The same log is saved as `… - Clones.log` next to the
-new game: attach that file if you report a problem.
+The log of every step is saved as `… - Clones.log` next to the new game: attach that file if you report a
+problem. You can also read it under **Files and options → Show the log**.
 
 ## 5. Play it
 
@@ -113,49 +112,44 @@ game list (**Config → Paths → Add…**). Keep your original `.iso` too; the 
 
 **Picking the clones:**
 
-In **Slot it takes over**, ★ marks a recommended extra colour; × marks a slot another clone
-already uses. Hover over the slot list to read the full explanation.
-
-- **Toad slots (the default):** on the team screen, point at **Toad** and press **L** (the game shows
+- **Extra Toad colors (the default):** on the team screen, point at **Toad** and press **L** (the game shows
   **Change Color**). Each press shows the next Toad's name above the stats; the picture on the square
   stays the red Toad. Stop at your clone's name and press **A**. The same goes for other families:
   point at Shy Guy and press **L** if you used Shy Guy slots, and so on.
-  The game allows one Toad per team, whatever its colour. For more clones on one team, give each clone a
+  The game allows one Toad per team, whatever its color. For more clones on one team, give each clone a
   slot from a different family, turn on Rio's **Duplicate Characters** code, or
   [plan both teams in Game Plan](#save-two-teams-for-project-rio).
 - **A main character such as Luigi:** pick Luigi as usual. He plays as your clone.
 
-With [Show clones as …](#advanced-options) on (the default), the Toads you replaced show the
-cloned character's name and a picture in the clone's colour, and the announcer uses that name.
+With [the character's name in menus](#options-for-the-new-game) on (the default), the Toads you replaced show the
+cloned character's name and a picture in the clone's color, and the announcer uses that name.
 
 ## Clones of several characters
 
-One game can hold clones of more than one character, for example two Mario recolours on the Toad
-colours and a green Bowser on a Shy Guy slot.
+One game can hold clones of more than one character, for example two Mario recolors on the Toad
+colors and a green Bowser on a Shy Guy slot.
 
 1. Set up the first character's clones as usual.
-2. Click the **+** at the bottom of the dock (**Clone another character**). A new badge appears with
-   one clone on a free slot, copying the next character nobody uses yet. Pick who it copies with
-   **These clones copy** on the character's tab.
-3. Each character works like the first: its own colours to change, clones, animations, textures and
-   exports. To remove a character and its clones, use **Remove … and its clones** on its tab, or
-   right-click its badge.
+2. Click **Clone another character** on the left and pick who it copies. The new clone starts on a free place.
+3. Each character works like the first: its own parts to recolor, clones, textures and exports. To remove a
+   character and its clones, use **Remove … and its clones** under **Files and options**, or right-click one of
+   its clones.
 
 A slot can only be used once in the whole game, and a character you clone can't also be replaced.
-Slots another character's clones already use are greyed out with *(used by another character)*.
-**Advanced options** apply to every character.
+Characters that another clone already replaces are marked **In use** and can't be picked.
+The [options for the new game](#options-for-the-new-game) apply to every character.
 
 ## Edit one clone's stats
 
-1. Select the clone in the dock.
-2. Open **Stats** to see the current values. Stat editing is locked when Clone Maker starts.
+1. Select the clone on the left.
+2. Open **Moves and stats → See stats…** to see the current values. Stat editing is locked when Clone Maker starts.
 3. Keep the default stats for normal play. In-game testing of custom stats is limited. Undisclosed changes can give one player an unfair advantage.
 4. If both players intend to use custom stats, read the warning, check the acknowledgement and choose **Enable stat editing for this session**.
 5. Enter the values you want to change and select **Apply**.
-6. Build the game with **Create Patched Game**.
+6. Click **Create the new game**.
 
 Each blank field inherits its value from the source character or the replaced slot.
-Use the stats checkbox in **Advanced options** to select that baseline.
+Use the stats checkbox under **Files and options** to select that baseline.
 
 Use **0–140** for throwing arm, **110–223** for fastball speed, and **110–235** for curveball speed.
 Star Player adds 50 to several other stats. Use **0–205** for slap and charge contact, slap and charge power, bunt contact, running speed, cursed ball strength, curve and curve control.
@@ -267,28 +261,28 @@ Check that Rio updates its HUD after the first pitch. A starting lineup alone do
 
 ## Your own textures
 
-Paint a character any way you like instead of picking a colour.
+Paint a character any way you like instead of picking a color.
 
-1. On the character's tab, click **Export Textures** and pick a place to save.
+1. Under **Look**, click **My own textures**, then **Save the textures…**, and pick a place to save.
    The app makes a folder (for example *Mario textures*) with one PNG picture per texture and a
    `README.txt`. Each export gets a new folder. A second Mario export goes into *Mario textures (2)*, so you can keep painting the first kit.
 2. Paint over the pictures in any paint program. **Keep each picture's size and file name.**
    To leave a texture as it was, don't change its picture (or delete it).
-3. On the clone's tab, click **My textures…** and pick that folder. The stage shows your textures,
-   and the colour swatches are turned off for that clone: a clone with its own textures gets no colour
-   change, so everything you didn't paint keeps the original colours.
+3. Click **Choose the folder…** and pick that folder. The stage shows your textures.
+   A clone with its own textures gets no color
+   change, so everything you didn't paint keeps the original colors.
 
 If a picture has the wrong size or name, the app says which one before it makes the game.
 
 ## Animations from another character
 
-The **Animations for …** dropdown at the bottom of the character's tab makes the clone move like someone else, for example
+**Moves like**, under **Moves and stats**, makes the clone move like someone else, for example
 Mario with Luigi's animations.
 
 - The selected animations supply the starting frames for slides and the release frame for overhand throws.
 - The list only offers characters whose skeleton fits the clone.
 - Characters at the top fit exactly.
-- Characters under **Some bones differ** fit with a few bones that don't line up; hover over the
+- Characters under **May look odd: some bones differ** fit with a few bones that don't line up; hover over the
   dropdown to see which. They work, but some moves can look **glitchy** (limbs bending oddly for a
   moment). Mario with Luigi's animations plays fine but isn't perfect.
 - **Not well tested yet:** borrowed animations may change the clone's hitboxes (how it swings,
@@ -300,8 +294,8 @@ Mario with Luigi's animations.
 Look at any character's model, skeleton and animations in [Blender](https://www.blender.org/)
 (3.6 or newer), for example to study a move up close.
 
-1. Choose your game, then click **Export 3D Model** on the character's tab.
-2. Pick the **Character**; it starts with the one you're cloning. Leave **All animations** ticked
+1. Choose your game, then click **Save the 3D model…** under **Files and options**.
+2. Pick the **Character**; it starts with the one you're cloning. Leave **With all animations** ticked
    for every batting, running, fielding and pitching move (about 115), or untick it for just the
    normal swing (a much smaller file).
 3. Click **Save as…** and choose where to save the `.gltf` file. It takes a second or two.
@@ -316,38 +310,39 @@ Then, in Blender:
 3. The normal swing (`t2_s02_id77_BatterSwingBat`) is only **6 frames**: set the timeline end to 6,
    or step through it with the arrow keys.
 
-Each part shows its main texture; see-through parts of a texture show as a grey checkerboard.
+Each part shows its main texture; see-through parts of a texture show as a gray checkerboard.
 The file contains the game's models and textures: **keep it to yourself**, don't share or upload
 it.
 
-## Advanced options
+## Options for the new game
 
-Click **Advanced options ▸**. You normally don't need these. They apply to every clone in the game;
-with several characters, each clone follows the character it copies.
+Click **Options** in the bar at the bottom, or **Files and options** at the top of the panel. You normally don't
+need these. They apply to every clone in the game; with several characters, each clone follows the character it copies.
 
-- **Show clones as … (recommended):** the roster screen, select grid, lineup and in-match card show
-  the cloned character's name and a picture in the clone's colour, and the announcer says that name.
-  Untick it if a menu shows something odd; clones then keep the replaced character's name and
-  picture in menus. The player card follows that choice. The field effects
-  still follow the character you cloned.
-  - **Keep the donor's name-box colour (e.g. Purple Toad's purple):** off by default. On the roster
-    screen a colour variant's name sits on a coloured box; normally a clone's box takes the colour
-    closest to the clone's (red, blue, yellow, green or purple). Tick it to keep the replaced
-    character's box colour.
-- **Give clones …'s stats:** on by default. Untick to keep the replaced character's stats.
+- **Menus, scoreboard and announcer show clones as … (recommended):** the roster screen, select grid, lineup and
+  in-match card show the cloned character's name and a picture in the clone's color, and the announcer says that
+  name. Untick it if a menu shows something odd; clones then keep the replaced character's name and picture in
+  menus. The player card follows that choice. The field effects still follow the character you cloned.
+  - **Keep the color of the replaced character's name box:** off by default. On the roster screen a color
+    variant's name sits on a colored box; normally a clone's box takes the color closest to the clone's (red,
+    blue, yellow, green or purple). Tick it to keep the replaced character's box color, for example Purple Toad's
+    purple.
+- **Clones play with …'s stats:** on by default. Untick to keep the replaced character's stats. Changing stats has
+  to be allowed first.
 - **Keep the working folder:** for troubleshooting only.
-- **Theme:** **Night** (dark, the default), **Honey** (dark, honey gold), **Ballpark** (dark, grass and clay), **Light** or **Strawberry milk** (light, cream and pink).
-- **Take the tour:** shows the first-time tour again.
+
+The **theme** is in the **⋯** menu: **Night** (dark, the default), **Honey** (dark, honey gold), **Ballpark** (dark,
+grass and clay), **Light** or **Strawberry milk** (light, cream and pink).
 
 ## Known issues
 
-- **Animations marked "Some bones differ" can look glitchy** in a few moves.
-- **Some recolours have rough spots**, especially on Donkey Kong and Peach (small areas that keep
-  the old colour or change when they shouldn't). For Peach, tick both **Pink (dress)** and
+- **Moves marked "some bones differ" can look glitchy** in a few moves.
+- **Some recolors have rough spots**, especially on Donkey Kong and Peach (small areas that keep
+  the old color or change when they shouldn't). For Peach, tick both **Pink (dress)** and
   **Dark pink (dress)**: part of her dress is the darker pink, so with only the first ticked a
   pink patch stays ([#16](https://github.com/Cjericho4/mssb-modding/issues/16)).
 - **On the select screen, the big 3D character behind the team shows the cloned character in
-  its own colours**, not the clone's colour (those menu models can't be recoloured yet).
+  its own colors**, not the clone's color (those menu models can't be recolored yet).
 - When Petey replaces Luigi, Exhibition uses Luigi’s 3D model on the captain selection screen. The name, portrait and voice belong to Petey. Petey appears on the field.
 - Project Rio’s stat files name a clone after the slot it uses. A Mario clone on the Blue Toad slot is listed as **Toad(B)**.
 - In-game testing covers a subset of characters. Custom stats are experimental. Keep the default stats for normal play.
@@ -371,26 +366,26 @@ with several characters, each clone follows the character it copies.
   only do that if you're sure.
 - **Project Rio: the game crashes or the clones look wrong**: turn off Rio's Gecko codes for this game
   (right-click the game → **Properties** → **Gecko Codes**, untick them all).
-- **Not enough disk space**: free up about 3.5 GB on the drive you save to, or **Save as…** onto
+- **Not enough disk space**: free up about 3.5 GB on the drive you save to, or click **Change…** and save to
   another drive.
 - **The game won't start, or hangs on a loading screen**: first check that your *original* game still
   starts. If it doesn't, the problem is your Rio or Dolphin setup, not the clones. Then open the new
   `.iso` (not an extracted folder) and make sure no cheat or Gecko codes are on for it.
 - **A clone looks like the plain character, has black or garbled textures, or a menu shows an odd
-  name or picture**: untick **Show clones as …** under Advanced options, make the game again, and see
+  name or picture**: untick **Menus, scoreboard and announcer show clones as …** under Files and options, make the game again, and see
   whether that changes it. Then report it (below) with the `.log` file.
-- **Colours look wrong but the game runs**: tick the other colour boxes, or pick a different colour.
+- **Colors look wrong but the game runs**: tick the other parts, or pick a different color.
 
 To undo everything, delete the `- Clones.iso`. Your original game was never changed.
 
 ## Feedback
 
-Click **Feedback** at the top of the app, or
+Click **Report a problem or an idea** in the **⋯** menu, or
 **[open a report on GitHub](https://github.com/Cjericho4/mssb-modding/issues/new/choose)**.
 Choose **Bug report** or **Idea**. For a bug, please include:
 
-- the app version (in the release name, for example *v0.9.0*) and Windows or Mac,
-- what you cloned: the character, the slots, colours, animations and whether you used your own
+- the lines from **⋯ → Version and help** (**Copy these lines** copies them),
+- what you cloned: the character, the slots, colors, animations and whether you used your own
   textures,
 - what happened and on which screen, and the `… - Clones.log` file.
 
