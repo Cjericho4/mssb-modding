@@ -113,6 +113,10 @@ Shared: short sentences, sentence case, "you", no "we" or "my" for the app, verb
 Every control has a name; symbols have words for screen readers and on hover. Targets are at least 32 px, the filled buttons 44 px. In the list, arrow keys, Home and End change the clone. In the face window the arrow keys
 move in the grid, Enter in the search takes the first face, Escape leaves everything as it was. The progress, the state of the game and errors are announced.
 
+## Measured, 24 December
+In the real window on Linux, where a processor draws the picture: a new color is on the character after 113 ms (0.9.0: 106), another character after 140 to 290 ms, one step of resizing takes 34 ms in a small and 51 ms in a wide
+window (0.9.0: 34 and 57). Buttons, tabs and the face window react within the next frame or two.
+
 ## For whoever changes this
 - Element ids, class names used by scripts and module names are stable; new things get new ones.
 - Hidden `<select>` elements keep a clone's place, character and color. The face window and the swatches write into them.
