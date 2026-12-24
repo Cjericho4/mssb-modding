@@ -260,6 +260,22 @@ fn desk_pairs(id: usize, near: usize) -> &'static [usize] {
         _ => &[],
     }
 }
+/// A distant Toad has his trousers beside the cap spots. While he keeps his own cap color, only the trousers are painted there. League Desk does
+/// not get that picture, so that both players have the same list of files as before; there the distant trousers stay white. This is the
+/// picture as it is without touch-ups: with one it goes along.
+fn held_back(g: &Game, id: usize, d: &Design, overlay: bool) -> Result<Option<Picture>> {
+    if !d.keep_one_part || d.no_uniform() || !matches!(id, 13 | 29..=32) {
+        return Ok(None);
+    }
+    let mut plain = d.clone();
+    plain.own.remove(&id);
+    let pictures = if overlay {
+        g.overlays(id, &plain)?
+    } else {
+        g.paint(id, &plain)?.pictures
+    };
+    Ok(pictures.into_iter().find(|p| p.far && p.texture == 7))
+}
 /// What League Desk gets of one character.
 #[derive(Default)]
 struct ForDesk {
@@ -309,7 +325,11 @@ pub fn league(g: &Game, d: &Design, out: &Path, overlay: bool) -> Result<Report>
         }
         // far pictures that are not such a copy
         let mut own: Vec<&Picture> = vec![];
+        let held = held_back(g, id, d, overlay)?;
         for p in pictures.iter().filter(|p| p.far) {
+            if held.as_ref().is_some_and(|h| h == p) {
+                continue;
+            }
             let copied = copies
                 .iter()
                 .any(|(n, f)| *f == p.texture && plain.iter().any(|t| t.texture == *n));
