@@ -2,6 +2,7 @@
 use super::design::Starter;
 use super::flat::{CAP, LEG, SIZE, SLEEVE, SWATCH};
 use std::f32::consts::PI;
+use std::sync::{Arc, Mutex};
 
 /// A place on the uniform.
 #[derive(Clone, Copy)]
@@ -436,6 +437,58 @@ pub fn all() -> Vec<Starter> {
         })
         .collect()
 }
+/// For every pixel the color numbers of four looks inside it, two bits each. It does not depend on the colors, so a color that is being
+/// dragged needs only a lookup. The last design is kept.
+fn numbers(m: &Make) -> Arc<Vec<u8>> {
+    type Kept = Option<(&'static str, Arc<Vec<u8>>)>;
+    static LAST: Mutex<Kept> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((id, n)) = &*last
+        && *id == m.id
+    {
+        return n.clone();
+    }
+    let spot = |x: f32, y: f32| -> Spot {
+        if y < 960. {
+            let t = (x / 1024. - 0.5 + 1.).rem_euclid(2.) - 1.;
+            return Shirt(1.1 - y / 960. * 1.25, t);
+        }
+        let limb = |a: [usize; 4]| {
+            (
+                (y - a[1] as f32) / 512. * 1.2 - 0.1,
+                (x - a[0] as f32) / 512. - 1.,
+            )
+        };
+        if y < 1472. {
+            return if x < 1024. {
+                let (a, f) = limb(SLEEVE);
+                Sleeve(a, f)
+            } else {
+                let (a, f) = limb(LEG);
+                Leg(a, f)
+            };
+        }
+        Cap(x / 256. - 1., 1. - (y - CAP[1] as f32) / 512.)
+    };
+    let mut n = vec![0u8; SIZE * HIGH];
+    for y in 0..HIGH {
+        for x in 0..if y < 1472 { SIZE } else { 512 } {
+            for (i, (dx, dy)) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)]
+                .into_iter()
+                .enumerate()
+            {
+                let c = (m.draw)(spot(x as f32 + dx, y as f32 + dy));
+                n[y * SIZE + x] |= (c as u8 & 3) << (2 * i);
+            }
+        }
+    }
+    let n = Arc::new(n);
+    *last = Some((m.id, n.clone()));
+    n
+}
+/// The painted part of the template ends here.
+const HIGH: usize = 1984;
+
 /// Draw a ready design on the flat template. None: no such design.
 pub fn draw(id: &str, chosen: &[[u8; 3]]) -> Option<Vec<u8>> {
     let m = MAKES.iter().find(|m| m.id == id)?;
@@ -445,50 +498,18 @@ pub fn draw(id: &str, chosen: &[[u8; 3]]) -> Option<Vec<u8>> {
             .copied()
             .unwrap_or(m.colors[i.min(m.colors.len() - 1)].1)
     };
+    let mixed: [[u8; 4]; 256] = std::array::from_fn(|n| {
+        let four: [[u8; 3]; 4] = std::array::from_fn(|i| color(n >> (2 * i) & 3));
+        let one = |c: usize| (four.iter().map(|p| p[c] as u32).sum::<u32>() / 4) as u8;
+        [one(0), one(1), one(2), 255]
+    });
     let mut px = super::art::canvas();
-    let spot = |x: f32, y: f32| -> Option<Spot> {
-        if y < 960. {
-            let t = (x / 1024. - 0.5 + 1.).rem_euclid(2.) - 1.;
-            return Some(Shirt(1.1 - y / 960. * 1.25, t));
-        }
-        let limb = |a: [usize; 4]| {
-            (
-                (y - a[1] as f32) / 512. * 1.2 - 0.1,
-                (x - a[0] as f32) / 512. - 1.,
-            )
-        };
-        if y < 1472. {
-            return Some(if x < 1024. {
-                let (a, f) = limb(SLEEVE);
-                Sleeve(a, f)
-            } else {
-                let (a, f) = limb(LEG);
-                Leg(a, f)
-            });
-        }
-        (x < 512. && y < 1984.).then(|| Cap(x / 256. - 1., 1. - (y - CAP[1] as f32) / 512.))
-    };
-    for y in 0..1984 {
-        for x in 0..SIZE {
-            if y >= 1472 && x >= 512 {
-                break;
-            }
-            // four looks inside each pixel for smooth edges
-            let mut sum = [0u32; 3];
-            for (dx, dy) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
-                let Some(s) = spot(x as f32 + dx, y as f32 + dy) else {
-                    continue;
-                };
-                let c = color((m.draw)(s));
-                (0..3).for_each(|i| sum[i] += c[i] as u32);
-            }
-            let o = (y * SIZE + x) * 4;
-            px[o..o + 4].copy_from_slice(&[
-                (sum[0] / 4) as u8,
-                (sum[1] / 4) as u8,
-                (sum[2] / 4) as u8,
-                255,
-            ]);
+    let n = numbers(m);
+    for y in 0..HIGH {
+        let wide = if y < 1472 { SIZE } else { 512 };
+        let row = &mut px[y * SIZE * 4..][..wide * 4];
+        for (p, n) in row.as_chunks_mut::<4>().0.iter_mut().zip(&n[y * SIZE..]) {
+            *p = mixed[*n as usize];
         }
     }
     for (i, &c) in m.squares.iter().enumerate() {

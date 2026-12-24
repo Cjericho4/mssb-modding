@@ -2,10 +2,10 @@
 import {$,act,ask,el} from "./talk.mjs";
 import {pick} from "./pick.mjs";
 
-let folder=localStorage.getItem("export-folder") || "",rio=localStorage.getItem("rio-folder") || "";
 const line=(text,...kids)=>el("label",{className:"field"},el("span",{textContent:text}),...kids);
 
-export async function send(state,named,saveDesign) {
+export async function send(state,named,saveDesign,kept,keep) {
+  let folder=kept.folder || "",rio=kept.rio || "";
   const d=$("dialog"),found=rio || await ask("rio");
   let way="rio",overlay=true;
   const name=el("input",{type:"text",maxLength:60,value:state.name || "My uniform"});
@@ -20,7 +20,7 @@ export async function send(state,named,saveDesign) {
     const where=el("div",{className:"path"},el("span",{className:"grow",textContent:target || (way==="rio" ? "Project Rio was not found on this computer." : "No folder chosen yet.")}),
       el("button",{type:"button",textContent:target ? "Change" : "Choose folder",onclick:act(async()=>{
         const p=await pick("folder",way==="rio" ? "Where are Rio's texture packs?" : "Save it in which folder?",target);
-        if (p) {if (way==="rio") localStorage.setItem("rio-folder",rio=p); else localStorage.setItem("export-folder",folder=p);}
+        if (p) {if (way==="rio") keep({rio:rio=p}); else keep({folder:folder=p});}
         form();
       })}));
     const parts=[el("div",{className:"ways"},

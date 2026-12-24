@@ -1,7 +1,6 @@
 // Choose a file or a folder on this computer. The browser's own window does not tell where a file lies, and we need that to watch it.
 import {$,act,ask,el,trouble} from "./talk.mjs";
 
-const last={};
 
 /** want: "game", "picture" or "folder". Gives the path, or null. */
 export function pick(want,title,start="") {
@@ -18,7 +17,7 @@ export function pick(want,title,start="") {
         if (!now && path) return go("");
         wrong.textContent=e.message;wrong.hidden=false;return;
       }
-      wrong.hidden=true;where.value=now.path;last[want]=now.path;chosen=null;use.disabled=want!=="folder";
+      wrong.hidden=true;where.value=now.path;if (pick.last[want]!==now.path) {pick.last[want]=now.path;pick.keep();}chosen=null;use.disabled=want!=="folder";
       places.replaceChildren(...now.places.map(p=>el("button",{type:"button",textContent:p.name,onclick:()=>go(p.path)})));
       const rows=[];
       if (now.parent) rows.push(el("button",{type:"button",className:"folder",textContent:"Up one folder",onclick:()=>go(now.parent)}));
@@ -39,9 +38,11 @@ export function pick(want,title,start="") {
       el("div",{className:"in"},where,wrong,el("div",{className:"files"},places,list)),el("footer",{},use));
     d.onclose=()=>finish(null);
     if (!d.open) d.showModal();
-    go(start || last[want] || "").catch(trouble);
+    go(start || pick.last[want] || "").catch(trouble);
   });
 }
+
+pick.last={};pick.keep=()=>{};
 
 /** A question with buttons. Gives the text of the one that was pressed, or null. */
 export function question(title,text,...answers) {

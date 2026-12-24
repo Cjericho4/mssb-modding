@@ -55,14 +55,54 @@ pub struct Table {
     /// When the flat picture of the design last changed.
     pub flat: u64,
     undo: Vec<Arc<Design>>,
+    redo: Vec<Arc<Design>>,
     /// A color is being dragged: its start is already in `undo`.
     dragging: bool,
     pub watched: Vec<Watched>,
     painted: Vec<(usize, u64, Arc<Painted>)>,
     /// The design as last written to or read from a file by the user.
     pub saved: Arc<Design>,
+    /// The person's own work while the tour uses a practice design.
+    shelf: Option<Shelf>,
     /// Said once to the page, such as the reason a design could not be restored.
     pub news: Option<String>,
+}
+
+/// Lets only as many characters be painted at once as this computer can take. More would only cost memory and make each one late.
+#[derive(Default)]
+struct Gate {
+    inside: Mutex<usize>,
+    out: Condvar,
+}
+struct Busy<'a>(&'a Gate);
+impl Gate {
+    fn enter(&self) -> Busy<'_> {
+        let most = std::thread::available_parallelism()
+            .map_or(2, |n| n.get())
+            .clamp(3, 5)
+            - 1;
+        let n = lock(&self.inside);
+        let n = self.out.wait_while(n, |n| *n >= most);
+        *n.unwrap_or_else(|e| e.into_inner()) += 1;
+        Busy(self)
+    }
+    fn free(&self) -> bool {
+        *lock(&self.inside) == 0
+    }
+}
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        *lock(&self.0.inside) -= 1;
+        self.0.out.notify_one();
+    }
+}
+
+struct Shelf {
+    design: Arc<Design>,
+    saved: Arc<Design>,
+    undo: Vec<Arc<Design>>,
+    redo: Vec<Arc<Design>>,
+    watched: Vec<Watched>,
 }
 
 /// How a change counts for Undo.
@@ -77,6 +117,7 @@ pub enum Step {
 pub struct Desk {
     table: Mutex<Table>,
     bell: Condvar,
+    painting: Gate,
     /// The app's own folder. None: nothing is remembered (tests).
     pub home: Option<PathBuf>,
 }
@@ -94,6 +135,7 @@ impl Desk {
                 ..Table::default()
             }),
             bell: Condvar::new(),
+            painting: Gate::default(),
             home,
         });
         desk.restore();
@@ -107,7 +149,7 @@ impl Desk {
                 desk.look_at_files();
                 let (rev, design) = {
                     let t = lock(&desk.table);
-                    (t.rev, t.design.clone())
+                    (t.rev, t.mine())
                 };
                 // Remember the design a moment after the last change, not at every step of a color slider.
                 if kept == 0 {
@@ -167,7 +209,27 @@ impl Desk {
             .map(|g| g.1.clone())
             .ok_or_else(|| err("Choose your game first."))
     }
-    pub fn set_game(&self, path: PathBuf, game: Arc<dyn Source>) {
+    /// Prepare the characters in the order of the wall while nobody asks for one. The first uniform then appears much sooner.
+    fn warm_up(self: &Arc<Self>, game: &Arc<dyn Source>) {
+        let (desk, game) = (Arc::downgrade(self), Arc::downgrade(game));
+        std::thread::spawn(move || {
+            let list: Vec<usize> = game
+                .upgrade()
+                .map_or(vec![], |g| g.characters().iter().map(|c| c.id).collect());
+            for id in list {
+                // Another game, or the program ends.
+                let (Some(desk), Some(game)) = (desk.upgrade(), game.upgrade()) else {
+                    return;
+                };
+                while !desk.painting.free() {
+                    std::thread::sleep(Duration::from_millis(15));
+                }
+                let _ = game.warm(id);
+            }
+        });
+    }
+    pub fn set_game(self: &Arc<Self>, path: PathBuf, game: Arc<dyn Source>) {
+        self.warm_up(&game);
         let mut t = self.table();
         t.rev += 1;
         let rev = t.rev;
@@ -175,6 +237,12 @@ impl Desk {
         t.flat = rev;
         t.painted.clear();
         t.game = Some((path, game));
+        self.bell.notify_all();
+    }
+
+    /// Answer everybody who waits for news, before the program ends.
+    pub fn wake(&self) {
+        self.table().rev += 1;
         self.bell.notify_all();
     }
 
@@ -206,9 +274,42 @@ impl Desk {
         self.bell.notify_all();
         Ok(())
     }
+    /// Start with an empty practice design for the tour. The person's own work waits on the shelf and stays the one that is kept.
+    pub fn practice(&self) -> Result<()> {
+        let game = self.game()?;
+        let mut t = self.table();
+        if t.shelf.is_none() {
+            t.shelf = Some(Shelf {
+                design: t.design.clone(),
+                saved: t.saved.clone(),
+                undo: std::mem::take(&mut t.undo),
+                redo: std::mem::take(&mut t.redo),
+                watched: std::mem::take(&mut t.watched),
+            });
+            t.put(Design::default(), Step::None, &*game);
+            t.rev += 1;
+        }
+        self.bell.notify_all();
+        Ok(())
+    }
+    /// The tour is over: everything is as it was before.
+    pub fn end_practice(&self) -> Result<()> {
+        let game = self.game()?;
+        let mut t = self.table();
+        if let Some(own) = t.shelf.take() {
+            t.put((*own.design).clone(), Step::None, &*game);
+            (t.design, t.saved) = (own.design, own.saved);
+            (t.undo, t.redo, t.watched) = (own.undo, own.redo, own.watched);
+            t.rev += 1;
+        }
+        self.bell.notify_all();
+        Ok(())
+    }
+
     /// The open design as a file. From now on it counts as saved.
     pub fn save(&self) -> Result<String> {
         let mut t = self.table();
+        t.not_practice()?;
         let text = t.design.to_json()?;
         t.saved = t.design.clone();
         t.rev += 1;
@@ -219,12 +320,37 @@ impl Desk {
         let game = self.game()?;
         let mut t = self.table();
         if let Some(d) = t.undo.pop() {
+            let now = t.design.clone();
+            t.redo.push(now);
             t.put((*d).clone(), Step::None, &*game);
         }
         self.bell.notify_all();
         Ok(())
     }
 
+    pub fn redo(&self) -> Result<()> {
+        let game = self.game()?;
+        let mut t = self.table();
+        if let Some(d) = t.redo.pop() {
+            let now = t.design.clone();
+            t.undo.push(now);
+            t.put((*d).clone(), Step::None, &*game);
+        }
+        self.bell.notify_all();
+        Ok(())
+    }
+
+    /// The near pictures of a character, for the wall. Not kept: the wall keeps what it shows.
+    pub fn paint_near(&self, id: usize) -> Result<(u64, Arc<Painted>)> {
+        let game = self.game()?;
+        let (stamp, design) = {
+            let t = self.table();
+            let stamp = *t.stamps.get(id).ok_or_else(|| err("Unknown character."))?;
+            (stamp, t.design.clone())
+        };
+        let _busy = self.painting.enter();
+        Ok((stamp, Arc::new(game.paint_near(id, &design)?)))
+    }
     /// A character painted with the open design, from memory when nothing changed.
     pub fn paint(&self, id: usize) -> Result<(u64, Arc<Painted>)> {
         let game = self.game()?;
@@ -236,6 +362,7 @@ impl Desk {
             }
             (stamp, t.design.clone())
         };
+        let _busy = self.painting.enter();
         let done = Arc::new(game.paint(id, &design)?);
         let mut t = self.table();
         t.painted.retain(|p| p.0 != id);
@@ -452,6 +579,9 @@ impl Table {
                 self.stamps[id] = rev;
             }
         }
+        if step != Step::None {
+            self.redo.clear();
+        }
         if step != Step::None && !started {
             self.undo.push(old);
             if self.undo.len() > 40 {
@@ -460,8 +590,29 @@ impl Table {
         }
         self.design = Arc::new(new);
     }
+    /// The person's own design, also during the tour.
+    pub fn mine(&self) -> Arc<Design> {
+        self.shelf
+            .as_ref()
+            .map_or(&self.design, |s| &s.design)
+            .clone()
+    }
+    pub fn practicing(&self) -> bool {
+        self.shelf.is_some()
+    }
+    pub fn not_practice(&self) -> Result<()> {
+        if self.practicing() {
+            return Err(err(
+                "This is the practice uniform of the tour. End the tour to save or export your own.",
+            ));
+        }
+        Ok(())
+    }
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
+    }
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
     }
 }
 
@@ -560,8 +711,56 @@ mod tests {
         }
         d.undo().unwrap();
         assert_eq!(d.table().design.cloth, None, "a dragged color is one step");
+        d.redo().unwrap();
+        assert_eq!(d.table().design.cloth, Some([3; 3]));
+        d.undo().unwrap();
+        d.change(Step::Whole, |x| {
+            x.cloth = Some([5; 3]);
+            Ok(())
+        })
+        .unwrap();
+        assert!(!d.table().can_redo(), "a new step ends the way forward");
+        d.undo().unwrap();
         assert!(!d.table().can_undo());
         d.undo().unwrap();
+    }
+
+    #[test]
+    fn the_tour_gives_everything_back() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("Mine.png");
+        fs::write(&file, png(10)).unwrap();
+        let d = desk();
+        d.watch(Slot::Art, file.clone()).unwrap();
+        d.change(Step::Whole, |x| {
+            x.name = "Mine".into();
+            Ok(())
+        })
+        .unwrap();
+        d.save().unwrap();
+        let before = d.table().design.clone();
+        d.practice().unwrap();
+        d.practice().unwrap();
+        assert_eq!(*d.table().design, Design::default());
+        d.take(Slot::Art, Path::new("Sample.png"), png(200))
+            .unwrap();
+        // The person's own file is saved meanwhile. The practice design does not take it, and it is not lost either.
+        fs::write(&file, png(20)).unwrap();
+        std::thread::sleep(Duration::from_millis(1200));
+        assert_eq!(*d.table().design.art.as_ref().unwrap().bytes, png(200));
+        assert!(d.save().is_err(), "the practice design is never saved");
+        assert_eq!(d.table().mine(), before);
+        let stamps = d.table().stamps.clone();
+        d.end_practice().unwrap();
+        {
+            let t = d.table();
+            assert_eq!((&t.design, &t.saved), (&before, &before));
+            assert!(t.can_undo() && t.watched.len() == 1 && t.stamps != stamps);
+        }
+        until("the save during the tour", || {
+            *d.table().design.art.as_ref().unwrap().bytes == png(20)
+        });
+        d.end_practice().unwrap();
     }
 
     /// The three ways a program saves: over the old file, a new file put in its place, and a half-written file first.

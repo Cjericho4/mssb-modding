@@ -14,7 +14,8 @@
   <label class="named" id="named" hidden><span class="off">Name of this uniform</span><input id="name" maxlength="60" placeholder="Name this uniform" autocomplete="off" spellcheck="false"></label>
   <span class="grow"></span>
   <span id="tools" hidden>
-    <button id="undo" disabled>Undo</button>
+    <button id="undo" disabled title="Ctrl+Z">Undo</button>
+    <button id="redo" disabled title="Ctrl+Y">Redo</button>
     <button id="open">Open design</button>
     <button id="save">Save design</button>
     <button id="export" class="main">Export</button>
@@ -22,6 +23,8 @@
   <details class="menu" id="menu">
     <summary aria-label="More"><i></i><i></i><i></i></summary>
     <div>
+      <button id="tour">Show me how</button>
+      <hr>
       <button id="new">New design</button>
       <button id="template-psd">Get the template for Photoshop</button>
       <button id="template-png">Get the template as PNG</button>
@@ -90,6 +93,7 @@
       <label class="find"><span class="off">Find a character</span><input id="find" type="search" placeholder="Find a character" autocomplete="off"></label>
       <span class="pair" role="group" aria-label="Show"><button id="show-new" aria-pressed="true">Your uniform</button><button id="show-old" aria-pressed="false">Original</button></span>
     </div>
+    <div id="line" class="line" aria-hidden="true"></div>
     <p id="advice" class="advice" hidden></p>
     <div id="wall" class="wall"></div>
   </div>
@@ -103,6 +107,7 @@
       <span class="pair" role="group" aria-label="Distance"><button id="near" aria-pressed="true">Close up</button><button id="far" aria-pressed="false">Far away</button></span>
     </div>
     <div class="stage" id="stage">
+      <canvas id="stand-old" class="stand left" aria-hidden="true"></canvas><canvas id="stand-new" class="stand right" aria-hidden="true"></canvas>
       <canvas id="turn" tabindex="0" aria-label="The character in 3D. Drag, or use the arrow keys, to turn it."></canvas>
       <span class="tag left">Original</span><span class="tag right">Your uniform</span>
       <p id="no3d" hidden>This browser cannot show 3D. The pictures on the wall still work.</p>
@@ -112,6 +117,7 @@
   </div>
 </main>
 
+<div id="busy" class="busyline" aria-hidden="true"></div>
 <div id="over" class="over" hidden><b>Drop it</b></div>
 <div id="toast" class="toast" role="status" hidden></div>
 <dialog id="dialog"></dialog>

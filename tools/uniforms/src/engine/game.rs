@@ -175,6 +175,11 @@ impl Game {
         let a = self.actor(key.0)?;
         Ok(slot.get_or_init(|| Arc::new(prepare(&a, key))).clone())
     }
+    /// Do the slow part for one character ahead of time.
+    pub fn warm(&self, id: usize) -> Result<()> {
+        let (_, bold, keep) = Self::key(id, &Design::default())?;
+        self.prepared((id, bold, keep)).map(drop)
+    }
     pub fn characters(&self) -> Vec<CharacterInfo> {
         super::people::all()
     }
@@ -232,6 +237,13 @@ impl Game {
     }
     /// The character in this design. Without art, logo, starter and cloth only the touch-ups count.
     pub fn paint(&self, id: usize, d: &Design) -> Result<Painted> {
+        self.painted(id, d, false)
+    }
+    /// The same, only for the near model: enough for `thumbnail`, and quicker.
+    pub fn paint_near(&self, id: usize, d: &Design) -> Result<Painted> {
+        self.painted(id, d, true)
+    }
+    fn painted(&self, id: usize, d: &Design, near: bool) -> Result<Painted> {
         check(id)?;
         let mut p = if d.no_uniform() {
             Painted {
@@ -240,10 +252,13 @@ impl Game {
             }
         } else {
             let (_, bold, keep) = Self::key(id, d)?;
-            self.paint_flat(id, &*self.flat(d)?, bold, keep, d.mirrored_logo)?
+            self.paint_flat(id, &*self.flat(d)?, bold, keep, d.mirrored_logo, near)?
         };
         if let Some(o) = d.own.get(&id) {
             touch::apply(&*self.actor(id)?, &o.touch_ups, &mut p.pictures)?;
+        }
+        if near {
+            p.pictures.retain(|p| !p.far);
         }
         Ok(p)
     }
@@ -270,13 +285,14 @@ impl Game {
         bold: bool,
         keep: bool,
         mirrored: bool,
+        near: bool,
     ) -> Result<Painted> {
         let p = self.prepared((id, bold, keep))?;
         let a = self.actor(id)?;
         let logo = p.logo(flat, mirrored);
         let mut done: Vec<Option<Vec<u8>>> = vec![None; p.sheets.len()];
         let mut pictures = Vec::new();
-        for u in &p.uses {
+        for u in p.uses.iter().filter(|u| !(near && u.far)) {
             let s = &p.sheets[u.sheet];
             if done[u.sheet].is_none() {
                 let t = a
@@ -464,7 +480,7 @@ fn prepare(a: &Actor, (id, bold, keep): Key) -> Prepared {
     } else {
         vec![]
     };
-    let sheets = if special {
+    let mut sheets = if special {
         look::sheets(a, id, bold, shirt)
     } else {
         shirt
@@ -516,6 +532,15 @@ fn prepare(a: &Actor, (id, bold, keep): Key) -> Prepared {
                 name: t.name.clone(),
                 sheet,
             });
+        }
+    }
+    // these lists stay in memory for all 54 characters
+    for s in &mut sheets {
+        s.bleed.shrink_to_fit();
+        for l in &mut s.layers {
+            l.spots.shrink_to_fit();
+            l.marks.shrink_to_fit();
+            l.runs.shrink_to_fit();
         }
     }
     Prepared { sheets, uses, mark }

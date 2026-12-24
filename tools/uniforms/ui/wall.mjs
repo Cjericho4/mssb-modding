@@ -1,16 +1,23 @@
-// The wall: every character, front and back. It asks only for characters that changed, the visible ones first.
+// The wall: every character, front and back. It asks only for characters that changed, the visible ones first, and keeps the old
+// picture on the screen until the new one is there.
 import {$,Closed,el,paint,parcel,trouble} from "./talk.mjs";
 
-const AT_ONCE=4;
+/** Few at once on a small computer, so that it stays quick for everything else. */
+const CORES=navigator.hardwareConcurrency || 4,AT_ONCE=CORES<=4 ? 2 : CORES<=8 ? 3 : 4;
 
 export class Wall {
   constructor(pick,drawn) {
-    this.drawn=drawn;
-    this.box=$("wall");this.cards=[];this.pick=pick;this.stamps=[];this.old=false;this.running=0;this.enabled=false;
+    this.drawn=drawn;this.box=$("wall");this.cards=[];this.pick=pick;this.stamps=[];this.old=false;this.running=0;this.enabled=false;this.turn=0;
+    /** "all", or "seen" while a color is dragged, or "one by one" while a large model is open, or "none". */
+    this.speed="all";
     this.see=new IntersectionObserver(list=>{
       for (const e of list) e.target.card.visible=e.isIntersecting;
       this.fill();
-    },{root:this.box,rootMargin:"160px"});
+    },{root:this.box,rootMargin:"120px"});
+    // A larger scale, for example on another screen, needs sharper pictures.
+    let scale=devicePixelRatio;
+    addEventListener("resize",()=>{if (devicePixelRatio>scale*1.1) {scale=devicePixelRatio;for (const c of this.cards) c.shown=-1;this.fill();}});
+    this.box.addEventListener("keydown",e=>this.key(e));
   }
 
   people(list) {
@@ -18,9 +25,11 @@ export class Wall {
     this.cards=list.map(info=>{
       const pics=[el("canvas"),el("canvas")],wrong=el("span",{className:"bad",hidden:true}),mark=el("i",{className:"mark",hidden:true,title:"Touched up by hand"});
       const box=el("button",{className:"player wait",type:"button"},el("span",{className:"pics"},...pics),el("b",{textContent:info.name}),wrong,mark);
-      const card={info,box,pics,wrong,mark,visible:false,shown:-1,busy:false,failed:-1};
+      const card={info,box,pics,wrong,mark,visible:false,shown:-1,busy:false,failed:-1,when:0};
       box.card=card;box.setAttribute("aria-label",info.name+", front and back");
       box.addEventListener("click",()=>this.pick(info.id));
+      box.addEventListener("pointerenter",()=>{this.rest=setTimeout(()=>this.near?.(info.id),70);});
+      box.addEventListener("pointerleave",()=>clearTimeout(this.rest));
       return card;
     });
     this.nobody=el("p",{className:"none",textContent:"Nobody has that name.",hidden:true});
@@ -31,17 +40,20 @@ export class Wall {
   /** What the program says about each character's last change. */
   update(state) {
     this.stamps=state.stamps;
-    for (const c of this.cards) {
-      c.mark.hidden=!state.own[c.info.id]?.touched;
-      c.box.classList.toggle("late",c.shown>=0 && !this.good(c));
-    }
+    for (const c of this.cards) c.mark.hidden=!state.own[c.info.id]?.touched;
     this.tell();this.fill();
   }
   /** Original or uniform. */
   original(on) {
     if (this.old===on) return;
     this.old=on;
-    for (const c of this.cards) {c.shown=-1;c.failed=-1;c.box.classList.add("wait");}
+    // Both looks are kept, so the way back is immediate.
+    for (const c of this.cards) {
+      c.kept={...c.kept,[on ? "new" : "old"]:{shown:c.shown,pics:c.pics.map(copy)}};
+      const back=c.kept[on ? "old" : "new"];
+      if (back) back.pics.forEach((p,i)=>{c.pics[i].width=p.width;c.pics[i].height=p.height;if (p.width) c.pics[i].getContext("2d",{willReadFrequently:true}).drawImage(p,0,0);});
+      c.shown=back?.shown ?? -1;c.failed=-1;
+    }
     this.tell();this.fill();
   }
   want(c) {return this.old ? 0 : this.stamps[c.info.id];}
@@ -51,22 +63,33 @@ export class Wall {
     for (const c of this.cards) any=!(c.box.hidden=!(c.info.name+" "+c.info.family).toLowerCase().includes(t)) || any;
     this.nobody.hidden=any;this.tell();this.fill();
   }
+  /** Progress, only when it takes long enough to be noticed. */
   tell() {
-    const ready=this.cards.filter(c=>this.good(c)).length;
-    $("ready").textContent=ready<this.cards.length ? `${ready} of ${this.cards.length} ready` : "";
+    // After Quit there is nothing left to tell.
+    if (!this.box.isConnected) return;
+    const all=this.cards.length,ready=this.cards.filter(c=>this.good(c)).length,busy=ready<all && this.enabled;
+    if (busy) this.since??=performance.now(); else {this.since=null;clearTimeout(this.later);}
+    const slow=busy && performance.now()-this.since>450;
+    $("ready").textContent=slow ? `${ready} of ${all} ready` : "";
+    $("line").style.transform=`scaleX(${slow ? ready/all : 1})`;$("line").classList.toggle("on",slow);
+    if (busy && !slow) {clearTimeout(this.later);this.later=setTimeout(()=>this.tell(),460);}
   }
 
+  set pace(speed) {this.speed=speed;this.fill();}
   fill() {
     if (!this.enabled) return;
-    while (this.running<AT_ONCE) {
-      const open=this.cards.filter(c=>!c.busy && !this.good(c) && c.failed!==this.want(c) && !c.box.hidden);
-      const next=open.find(c=>c.visible) ?? open[0];
+    const most={all:AT_ONCE,seen:AT_ONCE,"one by one":1,none:0}[this.speed];
+    while (this.running<most) {
+      const open=this.cards.filter(c=>!c.busy && !this.good(c) && c.failed!==this.want(c) && !c.box.hidden),seen=open.filter(c=>c.visible);
+      // While a color moves everybody is out of date again and again. Whoever has waited longest is next, so nobody is left behind.
+      const list=seen.length ? seen : this.speed==="seen" ? [] : open;
+      const next=list.reduce((a,b)=>!a || b.when<a.when ? b : a,null);
       if (!next) return;
       this.draw(next);
     }
   }
   async draw(c) {
-    c.busy=true;this.running++;
+    c.busy=true;this.running++;c.when=++this.turn;
     const old=this.old,want=this.want(c);
     try {
       const size=Math.min(400,Math.round(c.pics[0].clientHeight*devicePixelRatio) || 136);
@@ -76,19 +99,32 @@ export class Wall {
         // Everybody stands on the floor, small ones too.
         const px=new Uint8Array(data,from,one);let feet=one-1;
         while (feet>0 && !px[feet]) feet-=4;
-        const lift=head.height-1-Math.floor(feet/4/head.width);
-        for (const p of c.pics) p.style.transform=`translateY(${(100*Math.min(lift,head.height*.4)/head.height).toFixed(1)}%)`;
+        const lift=head.height-1-Math.floor(feet/4/head.width),move=`translateY(${(100*Math.min(lift,head.height*.4)/head.height).toFixed(1)}%)`;
+        if (c.pics[0].style.transform!==move) for (const p of c.pics) p.style.transform=move;
         paint(c.pics[0],head.width,head.height,data,from);paint(c.pics[1],head.width,head.height,data,from+one);
-        // Newer than what we know is fine: the news about it is on its way.
         if (!old) c.notes=head.notes;
+        // Newer than what we know is fine: the news about it is on its way.
         c.shown=old ? 0 : head.stamp;c.wrong.hidden=true;
-        c.box.classList.remove("wait");c.box.classList.toggle("late",!this.good(c));this.drawn(c.info.id);
+        c.box.classList.remove("wait");this.drawn(c.info.id);
       }
     } catch (e) {
       if (e instanceof Closed) {this.enabled=false;trouble(e);}
-      c.failed=want;c.wrong.textContent=e.message;c.wrong.hidden=false;c.box.classList.remove("wait","late");
+      c.failed=want;c.wrong.textContent=e.message;c.wrong.hidden=false;c.box.classList.remove("wait");
     } finally {
       c.busy=false;this.running--;this.tell();this.fill();
     }
   }
+
+  /** Arrow keys walk over the wall. */
+  key(e) {
+    const step={ArrowLeft:-1,ArrowRight:1,ArrowUp:"up",ArrowDown:"down",Home:"first",End:"last"}[e.key];
+    if (!step || e.ctrlKey || e.metaKey || e.altKey) return;
+    const list=this.cards.filter(c=>!c.box.hidden).map(c=>c.box),i=list.indexOf(document.activeElement);
+    if (i<0) return;
+    e.preventDefault();e.stopPropagation();
+    const row=list.findIndex(b=>b.offsetTop>list[0].offsetTop),wide=row<0 ? list.length : row;
+    const to=step==="up" ? i-wide : step==="down" ? i+wide : step==="first" ? 0 : step==="last" ? list.length-1 : i+step;
+    if (list[to]) {list[to].focus({preventScroll:true});list[to].scrollIntoView({block:"nearest"});}
+  }
 }
+const copy=c=>{const n=el("canvas",{width:c.width,height:c.height});if (c.width) n.getContext("2d",{willReadFrequently:true}).drawImage(c,0,0);return n;};

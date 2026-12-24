@@ -4,6 +4,7 @@ use super::design::{Design, ImageUse};
 use super::flat::{BODY, CAP, LEG, LOGO, SIZE, SLEEVE, SWATCH};
 use super::template::fill;
 use super::{Result, bad, starters, template};
+use std::sync::{Arc, Mutex};
 
 type C = [u8; 3];
 fn solid(c: C) -> [u8; 4] {
@@ -209,6 +210,22 @@ fn finish(mut art: Vec<u8>, base: Option<Vec<u8>>, main: Option<C>) -> Vec<u8> {
     out
 }
 
+/// The artist's image and logo as last read. While a color is dragged neither of them changes.
+fn picture(bytes: &Arc<Vec<u8>>) -> Result<Arc<Image>> {
+    type Kept = Vec<(Arc<Vec<u8>>, Arc<Image>)>;
+    static LAST: Mutex<Kept> = Mutex::new(vec![]);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(p) = last.iter().find(|k| Arc::ptr_eq(&k.0, bytes)) {
+        return Ok(p.1.clone());
+    }
+    let i = Arc::new(Image::read(bytes)?);
+    // Not a huge one: that would cost more memory than it saves time.
+    if i.w * i.h <= 12 << 20 {
+        last.truncate(1);
+        last.insert(0, (bytes.clone(), i.clone()));
+    }
+    Ok(i)
+}
 pub fn flat(d: &Design) -> Result<Vec<u8>> {
     let base = match &d.starter {
         Some(c) => Some(starters::draw(&c.id, &c.colors).ok_or_else(|| {
@@ -219,7 +236,7 @@ pub fn flat(d: &Design) -> Result<Vec<u8>> {
     let mut out = match &d.art {
         None => base.unwrap_or_else(|| plain(&squares(d.cloth.unwrap_or([200, 204, 212]), &[]))),
         Some(a) => {
-            let i = Image::read(&a.bytes)?;
+            let i = picture(&a.bytes)?;
             let colors = i.palette();
             match a.r#use {
                 ImageUse::Template => {
@@ -302,7 +319,7 @@ pub fn flat(d: &Design) -> Result<Vec<u8>> {
         }
     };
     if let Some(l) = &d.logo {
-        mark(&mut out, &Image::read(&l.bytes)?);
+        mark(&mut out, &*picture(&l.bytes)?);
     }
     Ok(out)
 }

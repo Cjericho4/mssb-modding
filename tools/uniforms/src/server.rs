@@ -41,6 +41,7 @@ assets! {
     "/turn.mjs" => "text/javascript", "../ui/turn.mjs";
     "/pick.mjs" => "text/javascript", "../ui/pick.mjs";
     "/send.mjs" => "text/javascript", "../ui/send.mjs";
+    "/tour.mjs" => "text/javascript", "../ui/tour.mjs";
     "/style.css" => "text/css", "../ui/style.css";
     "/three.module.js" => "text/javascript", "../../clonemaker/app/ui/vendor/three.module.js";
     "/three.core.js" => "text/javascript", "../../clonemaker/app/ui/vendor/three.core.js";
@@ -64,6 +65,7 @@ pub struct Server {
     made: Mutex<Vec<PathBuf>>,
     /// One export at a time.
     writing: Mutex<()>,
+    remembering: Mutex<()>,
     /// Try the window with an invented game.
     pub invented: bool,
 }
@@ -102,7 +104,8 @@ fn pictures<'a>(list: impl Iterator<Item = &'a Picture>) -> Answer {
 
 fn state(t: &Table) -> Value {
     let d = &t.design;
-    let art = |a: &crate::engine::Art| json!({"name": a.name, "use": a.r#use});
+    // `mark` tells the page when the picture itself is another one.
+    let art = |a: &crate::engine::Art| json!({"name": a.name, "use": a.r#use, "mark": Arc::as_ptr(&a.bytes) as usize as u64 & 0xffff_ffff_ffff});
     let own: HashMap<usize, Value> = d
         .own
         .iter()
@@ -112,7 +115,7 @@ fn state(t: &Table) -> Value {
         "rev": t.rev,
         "game": t.game.as_ref().map(|g| g.0.file_name().map_or_else(|| g.0.display().to_string(), |n| n.to_string_lossy().into_owned())),
         "name": d.name, "art": d.art.as_ref().map(art), "logo": d.logo.as_ref().map(art), "starter": d.starter, "cloth": d.cloth,
-        "keepOnePart": d.keep_one_part, "mirroredLogo": d.mirrored_logo, "own": own, "stamps": t.stamps, "flat": t.flat, "canUndo": t.can_undo(),
+        "keepOnePart": d.keep_one_part, "mirroredLogo": d.mirrored_logo, "own": own, "stamps": t.stamps, "flat": t.flat, "canUndo": t.can_undo(), "canRedo": t.can_redo(), "practice": t.practicing(),
         "unsaved": t.design != t.saved, "mayHoldGameArt": d.may_hold_game_art(), "news": t.news,
         "watched": t.watched.iter().map(|w| json!({
             "slot": w.slot, "path": w.path, "file": w.path.file_name().map(|n| n.to_string_lossy().into_owned()),
@@ -144,6 +147,7 @@ impl Server {
             seen: AtomicBool::new(true),
             made: Mutex::default(),
             writing: Mutex::default(),
+            remembering: Mutex::default(),
             invented: false,
         })
     }
@@ -170,7 +174,7 @@ impl Server {
         self.keep();
     }
     fn keep(&self) {
-        let d = self.desk.table().design.clone();
+        let d = self.desk.table().mine();
         self.desk.keep(&d);
     }
 
@@ -195,6 +199,13 @@ impl Server {
         }
         self.desk.set_game(path.into(), game);
         Ok(())
+    }
+
+    fn remembered(&self) -> serde_json::Map<String, Value> {
+        let file = self.desk.home.as_ref().map(|h| h.join("window.json"));
+        file.and_then(|f| fs::read(f).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
     }
 
     /// The game from last time.
@@ -250,6 +261,7 @@ impl Server {
                 let last = self.last_game();
                 let mut s = state(&desk.table());
                 s["last"] = json!(last);
+                s["remembered"] = json!(self.remembered());
                 s
             }
             "/api/wait" => {
@@ -407,6 +419,32 @@ impl Server {
                 desk.undo()?;
                 Value::Null
             }
+            "/api/redo" => {
+                desk.redo()?;
+                Value::Null
+            }
+            "/api/practice" => {
+                if body::<bool>(&bytes)? {
+                    desk.practice()?;
+                } else {
+                    desk.end_practice()?;
+                }
+                Value::Null
+            }
+            // Small things the page wants to find again next time. The browser forgets them, because the address changes at every start.
+            "/api/remember" => {
+                let new: serde_json::Map<String, Value> = body(&bytes)?;
+                let _one = desk::lock(&self.remembering);
+                let mut all = self.remembered();
+                all.extend(new);
+                if let Some(home) = &desk.home {
+                    desk::write_whole(
+                        &home.join("window.json"),
+                        json!(all).to_string().as_bytes(),
+                    )?;
+                }
+                Value::Null
+            }
             // Front and back of one character, painted or original.
             "/api/card" => {
                 #[derive(Deserialize)]
@@ -422,7 +460,8 @@ impl Server {
                 let (stamp, painted) = if i.original {
                     (0, None)
                 } else {
-                    desk.paint(i.id).map(|p| (p.0, Some(p.1)))?
+                    let (stamp, p) = desk.paint_near(i.id)?;
+                    (stamp, Some(p))
                 };
                 let list = painted.as_ref().map_or(&[][..], |p| &p.pictures);
                 let mut data = game.thumbnail(i.id, list, false, size)?;
@@ -513,6 +552,7 @@ impl Server {
             // Save one character's pictures, open the folder and watch it.
             "/api/touch-up" => {
                 let id = body::<Id>(&bytes)?.id;
+                desk.table().not_practice()?;
                 let game = desk.game()?;
                 let design = desk.table().design.clone();
                 let files = game.touch_up_files(id, &design)?;
@@ -621,6 +661,7 @@ impl Server {
                 }
                 let i: Input = body(&bytes)?;
                 let name = folders::clean_name(&i.name)?;
+                desk.table().not_practice()?;
                 let game = desk.game()?;
                 let d = desk.table().design.clone();
                 let own = d.own.values().any(|o| !o.touch_ups.is_empty());
@@ -681,8 +722,10 @@ impl Server {
             }
             "/api/quit" => {
                 self.keep();
+                self.desk.wake();
                 std::thread::spawn(|| {
-                    std::thread::sleep(Duration::from_millis(300));
+                    // Time for the answers that are on their way.
+                    std::thread::sleep(Duration::from_millis(700));
                     std::process::exit(0);
                 });
                 return done();
@@ -946,9 +989,18 @@ mod tests {
         s.call("/api/art", "My shirt.png", png).unwrap();
         let state = json_of(call("/api/state", json!({})).unwrap());
         assert_eq!(
-            state["art"],
-            json!({"name": "My shirt.png", "use": "fabric"})
+            (&state["art"]["name"], &state["art"]["use"]),
+            (&json!("My shirt.png"), &json!("fabric"))
         );
+        // During the tour nothing can be saved or exported.
+        call("/api/practice", json!(true)).unwrap();
+        for url in ["/api/save", "/api/touch-up"] {
+            let no = call(url, json!({"id": 1})).err().unwrap();
+            assert!(no.message.contains("practice"));
+        }
+        let no = export("rio", &rio, "Reds").err().unwrap();
+        assert!(no.message.contains("practice"));
+        call("/api/practice", json!(false)).unwrap();
         let packs = rio.join("TexturePacks");
         fs::create_dir(&packs).unwrap();
         fs::create_dir(packs.join("Other")).unwrap();

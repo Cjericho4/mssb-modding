@@ -31,7 +31,7 @@ const app=spawn(resolve(UNIFORM_MAKER),["--stay","--no-open","--home",home,...(r
 const url=await new Promise(ok=>app.stdout.on("data",d=>{const m=/http\S+/.exec(d);if (m) ok(m[0]);}));
 const browser=await chromium.launch({args:BROWSER_ARGS.split(" ")}),page=await browser.newPage({viewport:{width:1440,height:900},acceptDownloads:true});
 const wrong=[],times={};
-page.on("pageerror",e=>wrong.push(e.message));page.on("console",m=>m.type()==="error" && wrong.push(m.text()));
+page.on("pageerror",e=>wrong.push(e.stack));page.on("console",m=>m.type()==="error" && wrong.push(m.text()));
 page.on("request",r=>{if (!/^(http:\/\/127\.0\.0\.1:|data:|blob:)/.test(r.url())) wrong.push("left this computer: "+r.url());});
 const shot=n=>SHOTS && page.screenshot({path:join(SHOTS,n+".png")});
 const state=()=>page.evaluate(()=>window.uniformMaker.state),until=(f,a)=>page.waitForFunction(f,a,{timeout:+(process.env.WAIT ?? 180000)});
@@ -45,8 +45,12 @@ const choose=async path=>{await page.waitForSelector("dialog[open] .list button"
 const clock=async(name,f)=>{const t=Date.now();await f();times[name]=((Date.now()-t)/1000).toFixed(2)+" s";};
 
 try {
+  await page.goto(url);await page.locator("#pick-game").waitFor();await shot("1 start");
+  // The tour is offered once. Without a game it explains only the first step and goes on by itself.
+  await page.getByText("New here?").waitFor();await page.getByRole("button",{name:"Take the tour"}).click();
+  const tip=t=>page.locator(".tip h2",{hasText:t}).waitFor(),next=()=>page.locator(".tip").getByRole("button",{name:/Next|Finish|Done/}).click();
+  await tip("First, your game");await shot("0 tour");
   // 1. The game
-  await page.goto(url);await page.getByText("Choose your game").waitFor();await shot("1 start");
   assert(!page.url().includes("#"),"the key stays out of the address");
   await clock("open the game",async()=>{
     if (real) {await page.click("#pick-game");await choose(game);await page.locator("dialog footer button").click();}
@@ -57,7 +61,17 @@ try {
     }
     await page.locator("body[data-screen=drop]").waitFor({timeout:+(process.env.WAIT ?? 180000)});
   });
+  // Every step, some done by the person and some shown.
+  await tip("Drop your image here");const inside=()=>page.evaluate(()=>{const r=document.querySelector(".tip").getBoundingClientRect();return r.left>=0 && r.top>=0 && r.right<=innerWidth+1 && r.bottom<=innerHeight+1;});
+  await next();await tip("Say how it is used");await shot("0 tour used");await page.click("[data-use=front]");await tip("Everybody wears it");assert(await inside());
+  await page.locator(".player").first().click();await tip("Turn the model");await next();await tip("Paint one by hand");assert(await inside());
+  await page.locator("#about .hand button").first().click();await tip("Keep working in Photoshop");await next();await tip("Save your design");
+  await page.click("#save");await tip("Take it into the game");await page.setViewportSize({width:1024,height:576});await page.waitForTimeout(400);assert(await inside(),"small window");await shot("0 tour small");
+  await page.setViewportSize({width:1440,height:900});await page.click("#export");await tip("That is all");await until(()=>!window.uniformMaker.state.practice);assert.equal((await state()).art,null);await next();
+  await until(()=>!window.uniformMaker.tour.on);await page.locator("body[data-screen=drop]").waitFor();
   assert.equal((await page.locator("#first-shirts .shirt").count())>=3,true);await page.waitForTimeout(600);await shot("2 drop");
+  // What cannot work yet says what comes first.
+  await page.click("#export",{force:true});await page.getByText("First drop an image or pick a ready design.").waitFor();
 
   // 2. An image: everybody wears it
   await clock("everybody, first time",async()=>{await drop("#cloth","Night stripes.png",stripes([250,205,60],[25,40,96]));await page.locator("body[data-screen=room]").waitFor();await drawn();});
@@ -77,13 +91,24 @@ try {
   });
   const red=await look(0);assert(red.mean[0]>first.mean[0],`${first.mean} then ${red.mean}`);await shot("5 after a save");
 
+  // The tour in the middle of the work, ended with Escape: everything is back, also the watched file.
+  {
+    const mine=await state();await page.click("#menu summary");await page.click("#tour");await tip("Drop your image here");await next();await tip("Say how it is used");
+    await page.keyboard.press("Escape");await until(()=>!window.uniformMaker.tour.on && !window.uniformMaker.state.practice);
+    const back=await state();for (const k of ["art","logo","starter","name","own","unsaved","canUndo"]) assert.deepEqual(back[k],mine[k],k);
+    assert.equal(back.watched[0].path,mine.watched[0].path);await drawn();
+  }
+  // Undo and redo
+  await page.click("[data-use=front]");await until(()=>window.uniformMaker.state.art.use==="front");await page.keyboard.press("Control+z");await until(()=>window.uniformMaker.state.art.use==="fabric");
+  await page.keyboard.press("Control+Shift+z");await until(()=>window.uniformMaker.state.art.use==="front");await page.keyboard.press("Control+z");await until(()=>window.uniformMaker.state.art.use==="fabric");await drawn();
+
   // 3. One character, near and far
-  await clock("one character to turn",async()=>{await page.locator(".player").first().click();await until(()=>window.uniformMaker.turner?.paint?.size>0);});
+  await clock("one character to turn",async()=>{await page.locator(".player").first().click();await until(()=>window.uniformMaker.turner?.now?.sides[1].painted.size>0);});
   const seen=()=>page.evaluate(()=>{const t=window.uniformMaker.turner,c=document.createElement("canvas");t.render(performance.now());c.width=t.canvas.width;c.height=t.canvas.height;const x=c.getContext("2d");x.drawImage(t.canvas,0,0);
     const half=k=>{const d=x.getImageData(k*c.width/2,0,c.width/2,c.height).data;let n=0;for (let i=3;i<d.length;i+=4) n+=d[i]>0;return n;};return [half(0),half(1)];});
   const near=await seen();assert(near[0]>5000 && near[1]>5000,`the models are visible: ${near}`);await shot("6 one front");
   await page.click("[data-turn='180']");await page.waitForTimeout(900);await shot("7 one back");
-  await page.click("#far");await page.waitForTimeout(1200);assert((await seen())[1]>3000);await shot("8 far away");await page.click("#near");
+  await page.click("#far");await until(()=>window.uniformMaker.turner.now.far && !window.uniformMaker.turner.working);assert((await seen())[1]>3000);await shot("8 far away");await page.click("#near");
 
   // 5. Paint one by hand
   await page.getByRole("button",{name:"Save the pictures to paint"}).click();await page.getByText("Watching the folder").waitFor();
@@ -111,7 +136,7 @@ try {
   const text=readFileSync(design,"utf8");assert(text.length>500 && !/tex1_/.test(text));
   await until(()=>!window.uniformMaker.state.unsaved);await page.click("#menu summary");await page.click("#new");await page.locator("body[data-screen=drop]").waitFor();
   await drop("body","Harbor Night.uniform",readFileSync(design));await page.locator("body[data-screen=room]").waitFor();
-  const again=await state();for (const k of ["name","art","logo","starter","own","keepOnePart"]) assert.deepEqual(again[k],kept[k],k);
+  const again=await state();const plain=v=>v && {...v,mark:0};for (const k of ["name","art","logo","starter","own","keepOnePart"]) assert.deepEqual(["art","logo"].includes(k) ? plain(again[k]) : again[k],["art","logo"].includes(k) ? plain(kept[k]) : kept[k],k);
   await drawn();
 
   // 7. Export: a made-up Rio, a folder, and League Desk

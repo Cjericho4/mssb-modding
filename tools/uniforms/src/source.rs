@@ -10,6 +10,14 @@ pub trait Source: Send + Sync {
     fn model(&self, id: usize, far: bool) -> Result<Mesh>;
     fn stock(&self, id: usize) -> Result<Vec<Picture>>;
     fn paint(&self, id: usize, d: &Design) -> Result<Painted>;
+    /// Do the slow part for one character ahead of time.
+    fn warm(&self, _id: usize) -> Result<()> {
+        Ok(())
+    }
+    /// Only what the near model needs, for the wall.
+    fn paint_near(&self, id: usize, d: &Design) -> Result<Painted> {
+        self.paint(id, d)
+    }
     fn thumbnail(&self, id: usize, p: &[Picture], back: bool, size: u32) -> Result<Vec<u8>>;
     fn touch_up_files(&self, id: usize, d: &Design) -> Result<Vec<(String, Vec<u8>)>>;
     fn read_touch_up(
@@ -55,6 +63,12 @@ impl Source for Game {
     }
     fn paint(&self, id: usize, d: &Design) -> Result<Painted> {
         Game::paint(self, id, d)
+    }
+    fn warm(&self, id: usize) -> Result<()> {
+        Game::warm(self, id)
+    }
+    fn paint_near(&self, id: usize, d: &Design) -> Result<Painted> {
+        Game::paint_near(self, id, d)
     }
     fn thumbnail(&self, id: usize, p: &[Picture], back: bool, size: u32) -> Result<Vec<u8>> {
         Game::thumbnail(self, id, p, back, size)

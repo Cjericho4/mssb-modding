@@ -41,6 +41,7 @@ fn parity() {
                     set_name.ends_with("bold"),
                     own && super::spec::ROWS[id].own.is_some(),
                     false,
+                    false,
                 )
                 .unwrap();
             let first = t.elapsed().as_secs_f64();
@@ -50,6 +51,7 @@ fn parity() {
                 &flat,
                 set_name.ends_with("bold"),
                 own && super::spec::ROWS[id].own.is_some(),
+                false,
                 false,
             )
             .unwrap();

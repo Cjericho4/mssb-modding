@@ -14,16 +14,34 @@ export function el(tag,set={},...kids) {
 
 export class Closed extends Error {}
 
+/** A thin line at the top while something the person asked for takes longer than a moment. */
+const QUIET=new Set(["wait","card","find","preview","pictures","model","advice","remember","characters"]);let loud=0,soon;
+function working(on) {
+  loud+=on ? 1 : -1;clearTimeout(soon);
+  if (loud) soon=setTimeout(()=>$("busy").classList.add("on"),120); else $("busy").classList.remove("on");
+}
+
 /** A request. `data` is JSON, or a file's bytes with its name. */
-export async function ask(what,data={},name="",signal) {
+export async function ask(what,...rest) {
+  if (QUIET.has(what)) return request(what,...rest);
+  working(true);
+  try {return await request(what,...rest);} finally {working(false);}
+}
+/** After Quit nothing is asked any more, and whatever was on its way is forgotten. */
+let over=false;
+export const stop=()=>over=true,never=()=>new Promise(()=>{});
+async function request(what,data={},name="",signal) {
+  if (over) return never();
   const body=data instanceof ArrayBuffer || data instanceof Blob ? data : JSON.stringify(data);
   const go=()=>fetch("/api/"+what,{method:"POST",headers:{"x-key":key,"x-name":encodeURIComponent(name)},body,signal});
   let r;
   try {r=await go();} catch (e) {
+    if (over) return never();
     if (signal?.aborted) throw e;
     // A connection that had been idle may just have ended. Once more, then the program is gone.
-    try {r=await go();} catch {throw new Closed("Uniform Maker has closed. Open it again to go on. Your design is kept.");}
+    try {r=await go();} catch {if (over) return never();throw new Closed("Uniform Maker has closed. Open it again to go on. Your design is kept.");}
   }
+  if (over && what!=="quit") return never();
   if (r.status===403) throw new Closed("This page is from an earlier start. Open Uniform Maker again.");
   if (!r.ok) throw Error((await r.json().catch(()=>({}))).error || "Something went wrong.");
   return r.headers.get("content-type")==="application/json" && what!=="save" ? r.json() : r.arrayBuffer();

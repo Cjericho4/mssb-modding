@@ -1,13 +1,19 @@
-import {$,Closed,act,ask,el,paint,parcel,save,say,trouble} from "./talk.mjs";
+import {$,Closed,act,ask,el,paint,parcel,save,say,stop,trouble} from "./talk.mjs";
 import {Wall} from "./wall.mjs";
 import {pick,question} from "./pick.mjs";
 import {send} from "./send.mjs";
+import {Tour} from "./tour.mjs";
 
 let state={rev:0,stamps:[],own:{},watched:[]},people=[],starters=[],one=null,far=false,turner=null,played=null;
+let Turner_;
 const wall=new Wall(id=>open(id),id=>{if (id===one) about();}),screen=s=>document.body.dataset.screen=s;
 const hex=c=>"#"+c.map(v=>v.toString(16).padStart(2,"0")).join(""),rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 const change=act(d=>ask("change",d)),watchOf=slot=>state.watched.find(w=>JSON.stringify(w.slot)===JSON.stringify(slot));
 const started=()=>!!(state.art || state.logo || state.starter || state.cloth || Object.values(state.own).some(o=>o.touched));
+
+/** What the page wants to find again next time. Kept by the program, because the browser forgets it with the address. */
+let kept={};
+const keep=d=>{Object.assign(kept,d);ask("remember",d).catch(trouble);};
 
 /* ---- the program's news ---- */
 async function follow() {
@@ -19,6 +25,7 @@ async function follow() {
     }
   }
 }
+const ready=(id,on,why)=>{const b=$(id);b.setAttribute("aria-disabled",String(!on));b.title=on ? "" : why;};
 async function news(s) {
   const old=state;state=s;
   if (s.game && s.game!==played) {
@@ -28,14 +35,17 @@ async function news(s) {
   }
   screen(!s.game ? "game" : started() ? "room" : "drop");
   $("tools").hidden=$("named").hidden=!s.game;
-  $("undo").disabled=!s.canUndo;$("save").disabled=$("export").disabled=$("go-on").disabled=!started();
+  $("undo").disabled=!s.canUndo;$("redo").disabled=!s.canRedo;
+  for (const id of ["save","export","go-on"]) ready(id,started(),"First drop an image or pick a ready design.");
+  for (const id of ["new","template-psd","template-png"]) ready(id,!!s.game,"First choose your game.");
+  $("save").classList.toggle("dirty",s.unsaved && started());
   if (document.activeElement!==$("name")) $("name").value=s.name;
   document.title=(s.name ? s.name+" - " : "")+"Uniform Maker";
   wall.enabled=!!s.game && started();
   if (wall.enabled) wall.update(s);
   if (!started() && one!==null) shut();
   side(old);
-  if (old.flat!==s.flat && started()) advise();
+  if (old.flat!==s.flat && started()) {clearTimeout(advise.later);advise.later=setTimeout(advise,300);}
   if (one!==null) {about();if (old.stamps[one]!==s.stamps[one]) show();}
   for (const w of s.watched) {
     const b=old.watched.find(o=>o.path===w.path);
@@ -58,7 +68,7 @@ const NAMES={template:"Full template",fabric:"All over",front:"On the front",log
 
 function side(old) {
   if (!state.game) return;
-  holder("art",old);holder("logo",old);
+  holder("art");holder("logo");
   $("keep").checked=state.keepOnePart;$("mirror").checked=state.mirroredLogo;
   const whole=state.art?.use==="template";
   $("shirts").hidden=$("colors").hidden=whole;$("under").hidden=!state.art;
@@ -68,34 +78,38 @@ function side(old) {
   else for (const i of $("colors").querySelectorAll("input")) if (document.activeElement!==i) i.value=hex(i.read());
 }
 
-/** The image or the logo: what it is, how it is used, and whether its file is watched. */
-function holder(slot,old) {
-  const now=state[slot],box=$(slot),w=watchOf(slot),same=k=>JSON.stringify(k)===box.dataset.seen;
-  const seen=[now,w,state.flat];
-  if (same(seen)) return;
-  box.dataset.seen=JSON.stringify(seen);
-  if (!now) {
-    const b=el("button",{type:"button",className:"empty",textContent:slot==="art" ? "Drop your image here, or click" : "Drop a logo here, or click"});
-    b.addEventListener("click",()=>choose(slot));box.replaceChildren(b);return;
+/** The image or the logo: what it is, how it is used, and whether its file is watched. Only what is different is touched. */
+function holder(slot) {
+  const now=state[slot],box=$(slot),w=watchOf(slot),seen=JSON.stringify([now?.name,w?.file,w?.problem,!!w]);
+  if (box.seen!==seen) {
+    box.seen=seen;
+    if (!now) {
+      box.view=null;
+      box.replaceChildren(el("button",{type:"button",className:"empty",textContent:slot==="art" ? "Drop your image here, or click" : "Drop a logo here, or click",onclick:()=>choose(slot)}));return;
+    }
+    // The picture stays on the screen while the rest is made again.
+    box.view??=Object.assign(el("canvas"),{mark:0});
+    const kids=[el("div",{className:"held"},box.view,el("b",{textContent:now.name || "Image"}),
+      el("span",{},el("button",{type:"button",className:"link",textContent:"Change",onclick:()=>choose(slot)}),el("button",{type:"button",className:"link",textContent:"Remove",onclick:()=>change({remove:slot})})))];
+    if (slot==="art") {
+      const uses=el("div",{className:"uses"},...Object.entries(NAMES).map(([u,n])=>{
+        const b=el("button",{type:"button"},drawing(u),n);b.dataset.use=u;
+        b.addEventListener("click",()=>{press(uses,b);change({use:u});});return b;
+      }));
+      kids.push(el("span",{className:"lab",textContent:"Use it as"}),uses);
+    }
+    kids.push(watching(slot,now,w));box.replaceChildren(...kids);
   }
-  const canvas=el("canvas"),held=el("div",{className:"held"},canvas,el("b",{textContent:now.name || "Image"}),
-    el("span",{},el("button",{type:"button",className:"link",textContent:"Change",onclick:()=>choose(slot)}),el("button",{type:"button",className:"link",textContent:"Remove",onclick:()=>change({remove:slot})})));
-  parcel("preview",{slot,size:192}).then(({head,data,from})=>{
-    paint(canvas,head.width,head.height,data,from);
-    // Only a square image can be the flat template.
-    const t=box.querySelector("[data-use=template]");
-    if (t) t.hidden=head.width!==head.height;
-  }).catch(trouble);
-  const kids=[held];
-  if (slot==="art") {
-    const uses=el("div",{className:"uses"},...Object.entries(NAMES).map(([u,n])=>{
-      const b=el("button",{type:"button",onclick:()=>change({use:u}),hidden:u==="template" && now.use!==u},drawing(u),n);
-      b.dataset.use=u;b.setAttribute("aria-pressed",String(now.use===u));return b;
-    }));
-    kids.push(el("span",{className:"lab",textContent:"Use it as"}),uses);
-  }
-  kids.push(watching(slot,now,w));box.replaceChildren(...kids);
+  if (!now) return;
+  for (const b of box.querySelectorAll("[data-use]")) b.setAttribute("aria-pressed",String(b.dataset.use===now.use));
+  const view=box.view,fits=()=>{const t=box.querySelector("[data-use=template]");if (t) t.hidden=view.width!==view.height && now.use!=="template";};
+  if (view.mark!==now.mark) {
+    view.mark=now.mark;
+    parcel("preview",{slot,size:192}).then(({head,data,from})=>{if (view.mark===now.mark) {paint(view,head.width,head.height,data,from);fits();}}).catch(trouble);
+  } else fits();
 }
+/** A pressed button shows it at once, the program's answer follows. */
+const press=(group,b)=>{for (const x of group.querySelectorAll("[aria-pressed]")) x.setAttribute("aria-pressed",String(x===b));};
 function watching(slot,now,w) {
   const box=el("div",{className:"watch"});
   if (w) {
@@ -145,8 +159,8 @@ async function shirts() {
   small.replaceChildren(el("button",{type:"button",className:"shirt",onclick:()=>change({starter:null})},el("span",{className:"plain",textContent:"×"}),"None"));
   for (const s of starters) {
     const pair=[first,small].map(box=>{
-      const c=el("canvas"),b=el("button",{type:"button",className:"shirt",onclick:()=>change({starter:{id:s.id,colors:s.colors.map(x=>x[1])}})},c,s.name);
-      b.dataset.id=s.id;box.append(b);return c;
+      const c=el("canvas"),b=el("button",{type:"button",className:"shirt",onclick:()=>{press(small,small.querySelector(`[data-id="${s.id}"]`));change({starter:{id:s.id,colors:s.colors.map(x=>x[1])}});}},c,s.name);
+      b.dataset.id=s.id;b.setAttribute("aria-pressed","false");box.append(b);return c;
     });
     work.push([s,pair]);
   }
@@ -161,12 +175,15 @@ function colors() {
   const field=(name,read,write)=>{
     const i=el("input",{type:"color",value:hex(read())});let waiting=null,busy=false;
     i.read=read;
+    // Only the newest color counts. While it moves, the program paints what is on the screen; the rest follows afterwards.
     const push=async()=>{
       if (busy) return;
-      busy=true;while (waiting) {const w=waiting;waiting=null;await change(w);}busy=false;
+      busy=true;
+      while (waiting) {const w=waiting;waiting=null;await change(w);}
+      busy=false;
     };
-    i.addEventListener("input",()=>{waiting={...write(rgb(i.value)),passing:true};push();});
-    i.addEventListener("change",()=>{waiting=write(rgb(i.value));push();});
+    i.addEventListener("input",()=>{pace(true);waiting={...write(rgb(i.value)),passing:true};push();});
+    i.addEventListener("change",()=>{pace(false);waiting=write(rgb(i.value));push();});
     return el("label",{className:name.includes("your image") ? "auto" : ""},i,name);
   };
   if (s) {
@@ -179,20 +196,49 @@ function colors() {
 }
 
 /* ---- one character ---- */
+let moving=false;
+/** The large model comes first while it is open. */
+const pace=on=>{moving=on ?? moving;wall.pace=one!==null ? (moving || turner?.working ? "none" : "one by one") : moving ? "seen" : "all";};
+function make() {
+  if (turner || !Turner_) return;
+  try {
+    turner=new Turner_($("turn"),id=>{if (id===one) {$("stage").classList.remove("wait");}pace();});
+    turner.onspin=on=>$("spin").setAttribute("aria-pressed",String(on));
+  } catch {$("no3d").hidden=false;$("turn").hidden=true;}
+}
+/** The small pictures stand in until the model is there: opening somebody answers at once. */
+function stand(id) {
+  const card=wall.cards.find(c=>c.info.id===id),back=turner && Math.abs(((turner.yaw%360)+540)%360-180)>90 ? 1 : 0;
+  const put=(canvas,from)=>{
+    canvas.width=0;
+    if (!from?.width) return;
+    const w=from.width,h=from.height,d=from.getContext("2d",{willReadFrequently:true}).getImageData(0,0,w,h).data;let l=w,r=0,t=h,b=0;
+    for (let y=0,i=3;y<h;y++) for (let x=0;x<w;x++,i+=4) if (d[i]) {if (x<l) l=x;if (x>r) r=x;if (y<t) t=y;if (y>b) b=y;}
+    if (r<l) return;
+    canvas.width=r-l+1;canvas.height=b-t+1;canvas.getContext("2d").drawImage(from,l,t,r-l+1,b-t+1,0,0,r-l+1,b-t+1);
+  };
+  put($("stand-new"),card?.shown>=0 && !wall.old ? card.pics[back] : card?.kept?.new?.pics[back]);
+  put($("stand-old"),wall.old ? card?.pics[back] : card?.kept?.old?.pics[back]);
+}
 function open(id) {
-  one=id;$("one").hidden=false;
-  if (!turner) {
-    try {turner=new Turner_($("turn"));turner.onspin=on=>$("spin").setAttribute("aria-pressed",String(on));}
-    catch {$("no3d").hidden=false;$("turn").hidden=true;}
-  }
+  if (one===null && turner) {turner.yaw=turner.tilt=0;turner.zoom=1;turner.goal=null;}
+  const same=turner?.now?.id===id && turner.now.far===far;
+  one=id;make();stand(id);$("one").hidden=false;$("stage").classList.toggle("wait",!same && !!turner);
+  sessionStorage.setItem("one",id);
   about();show();$("back").focus({preventScroll:true});
 }
 function shut() {
-  const id=one;one=null;$("one").hidden=true;turner?.spin(false);
-  wall.cards.find(c=>c.info.id===id)?.box.focus();
+  if (one===null) return;
+  const id=one;one=null;$("one").hidden=true;turner?.spin(false);sessionStorage.removeItem("one");pace();
+  const box=wall.cards.find(c=>c.info.id===id)?.box;box?.focus({preventScroll:true});box?.scrollIntoView({block:"nearest"});
 }
-const show=act(()=>turner?.show(one,far));
-const step=n=>{const i=people.findIndex(p=>p.id===one);open(people[(i+n+people.length)%people.length].id);};
+const show=act(async()=>{
+  if (!turner || one===null) return;
+  const id=one,job=turner.show(id,far);pace();await job;pace();
+  // The neighbours are the likely next ones.
+  if (one===id && !moving) for (const n of [1,-1]) turner.model(beside(n),far).catch(()=>{});
+});
+const beside=n=>{const i=people.findIndex(p=>p.id===one);return people[(i+n+people.length)%people.length].id;},step=n=>open(beside(n));
 function about() {
   const p=people.find(p=>p.id===one),own=state.own[one],slot={character:one},w=watchOf(slot),box=$("about");
   $("who").textContent=p.name;
@@ -201,7 +247,8 @@ function about() {
   box.dataset.seen=seen;
   const parts=[];
   if (p.looks.length) parts.push(el("div",{},el("h2",{textContent:"Look"}),el("span",{className:"pair"},...p.looks.map((l,i)=>{
-    const b=el("button",{type:"button",textContent:l.label,onclick:act(()=>ask("character",{id:one,look:i ? l.id : null}))});
+    const b=el("button",{type:"button",textContent:l.label,});
+    b.addEventListener("click",act(()=>{press(b.parentElement,b);return ask("character",{id:one,look:i ? l.id : null});}));
     b.setAttribute("aria-pressed",String((own?.look ?? p.looks[0].id)===l.id));return b;
   }))));
   if (notes.length || p.ownPart) parts.push(el("div",{},el("h2",{textContent:"Good to know"}),el("ul",{},...notes.map(n=>el("li",{textContent:n})),
@@ -210,7 +257,7 @@ function about() {
     const r=await ask("touch-up",{id:one});await ask("show",{path:r.folder});
     say(`Paint in ${r.files.length===1 ? r.files[0] : "these files"} and save. ${p.name} updates here.`);
   });
-  const paintBox=el("div",{},el("h2",{textContent:`Paint ${p.name} by hand`}));
+  const paintBox=el("div",{className:"hand"},el("h2",{textContent:`Paint ${p.name} by hand`}));
   if (w) {
     const note=el("div",{className:w.problem ? "watch on problem" : "watch on"},w.problem ? el("span",{className:"problem",textContent:w.problem}) : el("span",{textContent:"Watching the folder. Paint in the files and save: it shows here."}));
     paintBox.append(note,el("div",{className:"acts"},el("button",{type:"button",textContent:"Show the folder",onclick:act(()=>ask("show",{path:w.path}))}),
@@ -285,8 +332,9 @@ const take=act(async(files,slot)=>{
     for (const f of pictures) {const [data,name]=await bytes(f);await ask("painted",data,slot.character+"/"+name);}
     return;
   }
-  const [data,name]=await bytes(pictures[0]);await ask(slot,data,name);
-  if (pictures.length>1) say(`Using ${name}. A uniform is made from one image at a time.`);
+  const slow=setTimeout(()=>say(`Reading ${pictures[0].name}…`),350);
+  try {const [data,name]=await bytes(pictures[0]);await ask(slot,data,name);} finally {clearTimeout(slow);}
+  if (pictures.length>1) say(`Using ${pictures[0].name}. A uniform is made from one image at a time.`);
 });
 const targets=new WeakMap(),target=(e,slot)=>targets.set(e,slot);
 const under=e=>{for (let n=e.target;n;n=n.parentElement) if (targets.has(n)) return n;return null;};
@@ -327,7 +375,9 @@ const template=act(async(psd,design)=>{
   save(file,(design ? state.name || "My uniform" : "Uniform template")+(psd ? ".psd" : ".png"));
   say(design ? "Saved in your downloads. Paint on it in Photoshop, then drop it here." : "Saved in your downloads. Paint inside the marked areas, then drop it here.");
 });
-const menu=(id,f)=>$(id).addEventListener("click",act(async()=>{$("menu").open=false;await f();}));
+/** A button that cannot work yet says what comes first. */
+const press_=(id,f)=>$(id).addEventListener("click",act(async()=>{$("menu").open=false;if ($(id).getAttribute("aria-disabled")==="true") return say($(id).title);await f();}));
+const menu=press_;
 $("pick-game").addEventListener("click",chooseGame);
 for (const id of ["cloth","choose-image"]) $(id).addEventListener("click",()=>choose("art"));target($("cloth"),"art");
 // The whole section takes a drop, not only the small box in it.
@@ -341,16 +391,16 @@ menu("new",async()=>{
 });
 menu("clear",async()=>{await ask("clear");say("The prepared files are deleted. They are made again when you open the game.");});
 menu("quit",async()=>{
-  await ask("quit");
+  // From this moment on no other answer counts, also none that is already on its way.
+  const bye=ask("quit");stop();wall.enabled=false;wall.tell();await bye;
   document.body.replaceChildren(el("main",{className:"intro"},el("h1",{textContent:"Uniform Maker is closed"}),el("p",{textContent:"Your design is kept. You can close this page."})));
 });
-$("undo").addEventListener("click",act(()=>ask("undo")));
+$("undo").addEventListener("click",act(()=>ask("undo")));$("redo").addEventListener("click",act(()=>ask("redo")));
 $("open").addEventListener("click",()=>files(([f])=>openDesign(f),".uniform"));
 const saveDesign=act(async()=>{
   if (state.mayHoldGameArt && await question("This design may hold parts of the game","On one or more characters your paint could not be told apart from the game's own picture. Keep this design file to yourself. To be able to share it, go back to automatic on that character, or paint again on a layer of its own.","Cancel","Save anyway")!=="Save anyway") return;
   save(await ask("save"),(state.name || "My uniform")+".uniform");say(state.mayHoldGameArt ? "Saved in your downloads. Keep this file to yourself." : "Saved in your downloads. It holds your image, logo, colors and paint. Send it to anybody who should have the uniform.");});
-$("save").addEventListener("click",saveDesign);
-$("export").addEventListener("click",act(()=>send(state,name=>ask("change",{name}),saveDesign)));
+press_("save",saveDesign);press_("export",()=>send(state,name=>ask("change",{name}),saveDesign,kept,keep));
 $("name").addEventListener("change",()=>change({name:$("name").value.trim()}));
 $("name").addEventListener("keydown",e=>{if (e.key==="Enter") e.target.blur();});
 $("mirror").addEventListener("change",()=>change({mirroredLogo:$("mirror").checked}));
@@ -358,22 +408,34 @@ $("keep").addEventListener("change",()=>change({keepOnePart:$("keep").checked}))
 $("find").addEventListener("input",()=>wall.find($("find").value));
 const both=(a,b,first)=>{$(a).setAttribute("aria-pressed",String(first));$(b).setAttribute("aria-pressed",String(!first));};
 for (const [id,old] of [["show-new",false],["show-old",true]]) $(id).addEventListener("click",()=>{both("show-new","show-old",!old);wall.original(old);});
-for (const [id,f] of [["near",false],["far",true]]) $(id).addEventListener("click",()=>{far=f;both("near","far",!f);show();});
+for (const [id,f] of [["near",false],["far",true]]) $(id).addEventListener("click",()=>{far=f;both("near","far",!f);keep({far});$("stage").classList.add("wait");show();});
 $("back").addEventListener("click",shut);$("before").addEventListener("click",()=>step(-1));$("after").addEventListener("click",()=>step(1));
 for (const b of document.querySelectorAll("[data-turn]")) b.addEventListener("click",()=>turner?.to(+b.dataset.turn));
 $("spin").addEventListener("click",()=>turner?.spin(!turner.spinning));
 addEventListener("keydown",e=>{
   if ($("dialog").open) return;
-  if (e.key==="Escape" && one!==null) shut();
-  if ((e.ctrlKey || e.metaKey) && e.key==="z" && !e.target.matches("input[type=text],input[type=search],#name")) {e.preventDefault();if (state.canUndo) $("undo").click();}
+  const typing=e.target.matches("input[type=text],input[type=search],#name"),cmd=e.ctrlKey || e.metaKey,k=e.key.toLowerCase();
+  if (cmd && k==="s") {e.preventDefault();return $("save").click();}
+  if (typing) return;
+  if (cmd && k==="z") {e.preventDefault();return $(e.shiftKey ? "redo" : "undo").click();}
+  if (cmd && k==="y") {e.preventDefault();return $("redo").click();}
+  if (cmd || e.altKey) return;
+  if (e.key==="Escape") {if ($("menu").open) $("menu").open=false; else shut();}
+  if (one!==null && (e.key==="ArrowLeft" || e.key==="ArrowRight") && !e.target.matches("input")) {e.preventDefault();step(e.key==="ArrowLeft" ? -1 : 1);}
 });
 addEventListener("click",e=>{if (!$("menu").contains(e.target)) $("menu").open=false;});
+wall.near=id=>{if (one===null) {make();turner?.model(id,far).catch(()=>{});}};
+
+const tour=new Tour({state:()=>state,one:()=>one,open,shut,turner:()=>turner,people:()=>people});
+menu("tour",()=>tour.start());
 
 /* ---- start ---- */
-let Turner_;
 (async()=>{
   try {
-    const first=await ask("state");
+    let first=await ask("state");
+    kept=first.remembered;far=!!kept.far;both("near","far",!far);pick.last=kept.places ??= {};pick.keep=()=>keep({places:kept.places});
+    // The page was closed or loaded again during the tour: the own design comes back.
+    if (first.practice) {await ask("practice",false);first=await ask("state");}
     if (!first.game && first.last) {screen("game");$("game-note").textContent="Opening your game…";$("pick-game").disabled=true;
       try {await ask("open-game",{path:first.last});} catch (e) {if (e instanceof Closed) throw e;say(e.message,true);}
       $("game-note").textContent="";$("pick-game").disabled=false;
@@ -382,7 +444,10 @@ let Turner_;
     ({Turner:Turner_}=await import("./turn.mjs"));
     await news(await ask("state"));
     // For the tests.
-    window.uniformMaker={wall,get state() {return state;},get turner() {return turner;}};
+    window.uniformMaker={wall,tour,get state() {return state;},get turner() {return turner;}};
     follow();
+    const was=sessionStorage.getItem("one");
+    if (was!==null && started()) open(+was);
+    if (!kept.tour && await tour.offer()) await tour.start();
   } catch (e) {screen("game");trouble(e);}
 })();
