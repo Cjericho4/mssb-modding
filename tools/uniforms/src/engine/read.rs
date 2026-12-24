@@ -157,7 +157,9 @@ fn xx(b: &[u8]) -> u64 {
 }
 /// The name the emulator will ask for (Dolphin's rule, checked against Rio 2.3.0).
 fn texture_name(g: &Gpc, t: &mssb_clone_core::texture::Texture) -> Result<String> {
-    let data = &g.data[t.data..t.data + t.size];
+    name_of(g, t, &g.data[t.data..t.data + t.size])
+}
+fn name_of(g: &Gpc, t: &mssb_clone_core::texture::Texture, data: &[u8]) -> Result<String> {
     let palette = match t.fmt {
         8 | 9 => {
             let (mut lo, mut hi) = (255usize, 0usize);
@@ -183,6 +185,46 @@ fn texture_name(g: &Gpc, t: &mssb_clone_core::texture::Texture) -> Result<String
         xx(data),
         t.fmt
     ))
+}
+/// The names that the known player tag codes give to a model's pictures, for all 18 places of the two lineups: the 65-line league code
+/// (bits in the first color block) and the two older ones (byte 7).
+pub fn tagged_names(body: Vec<u8>) -> Result<Vec<String>> {
+    const ROWS: [u32; 18] = [
+        0x40, 0x41, 0x61, 0x10000, 0x10001, 0x10041, 0x10061, 0x200021, 0x210001, 0x210021,
+        0x210060, 0x400021, 0x400061, 0x410021, 0x410060, 0x600001, 0x600061, 0x610021,
+    ];
+    let g = Gpc::new(body)?;
+    let mut out = vec![];
+    for t in &g.textures {
+        let stock = &g.data[t.data..t.data + t.size];
+        if stock.len() < 8 {
+            continue;
+        }
+        let mut data = stock.to_vec();
+        for (row, bits) in ROWS.iter().enumerate() {
+            for first in [0x10, 0xA0] {
+                data[..8].copy_from_slice(&stock[..8]);
+                data[7] = first + row as u8;
+                out.push(name_of(&g, t, &data)?);
+            }
+            data[..8].copy_from_slice(&stock[..8]);
+            if t.fmt == 14 {
+                let w = u32::from_be_bytes([data[0], data[1], data[2], data[3]]);
+                let keep = if w >> 16 > w & 0xFFFF {
+                    0x0800_0000
+                } else {
+                    0x800
+                };
+                data[..4].copy_from_slice(&((w & !0x0861_0861) | keep | bits).to_be_bytes());
+            } else if t.fmt == 8 {
+                (0..8).for_each(|i| data[i] = data[i] & 0xFE | ((row + 0x10) >> (7 - i)) as u8 & 1);
+            } else {
+                continue;
+            }
+            out.push(name_of(&g, t, &data)?);
+        }
+    }
+    Ok(out)
 }
 fn picture(g: &Gpc, t: &mssb_clone_core::texture::Texture) -> Result<Tex> {
     let bytes = t.bytes(&g.data)?;

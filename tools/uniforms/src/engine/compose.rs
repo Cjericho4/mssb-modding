@@ -251,8 +251,7 @@ pub fn flat(d: &Design) -> Result<Vec<u8>> {
                     let main = d
                         .cloth
                         .or(mark_like.filter(|b| b[3] > 127).map(|b| [b[0], b[1], b[2]]))
-                        .or((!free).then(|| i.edge()))
-                        .or(colors.last().copied());
+                        .or(colors.first().copied());
                     let main = main.unwrap_or([200, 204, 212]);
                     let mut p = base.unwrap_or_else(|| {
                         plain(&squares(

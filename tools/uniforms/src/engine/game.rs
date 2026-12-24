@@ -1,11 +1,12 @@
 //! The user's disc and everything the app asks about it.
+use super::art::Image;
 use super::body::Body;
 use super::flat::Flat;
 use super::plan::Sheet;
 use super::read::{Tex, read};
 use super::shirt::{self, Actor, stock};
 use super::spec::{ROWS, Row};
-use super::{Design, Result, TouchUp, bad, body, look, shot};
+use super::{Design, Result, TouchUp, bad, body, export, look, shot, touch};
 use mssb_clone_core::{api::friendly_preflight, binary::Dol, disc};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -105,11 +106,12 @@ pub struct Game {
     actors: [OnceLock<Arc<Actor>>; 54],
     ready: Mutex<HashMap<Key, Arc<OnceLock<Arc<Prepared>>>>>,
     flat: Mutex<Option<(u64, Arc<Flat>)>>,
+    names: OnceLock<touch::Names>,
+    tagged: OnceLock<HashMap<String, usize>>,
 }
 
 const MIRRORED: &str = "The game mirrors this chest, so the logo shows one half and its mirror image. Letters do not work here.";
 const LEFT_OFF: &str = "The game mirrors this chest. The logo is one-sided, so it is left off.";
-const LATER: &str = "Not built yet";
 fn check(id: usize) -> Result<&'static Row> {
     ROWS.get(id)
         .ok_or_else(|| bad("There are 54 characters, 0 to 53."))
@@ -134,6 +136,8 @@ impl Game {
             actors: [const { OnceLock::new() }; 54],
             ready: Mutex::default(),
             flat: Mutex::default(),
+            names: OnceLock::new(),
+            tagged: OnceLock::new(),
         })
     }
     /// Delete what the engine prepared in this cache folder, and nothing else.
@@ -226,18 +230,22 @@ impl Game {
             .chain(a.far.pics.iter().map(|t| one(true, t)))
             .collect())
     }
+    /// The character in this design. Without art, logo, starter and cloth only the touch-ups count.
     pub fn paint(&self, id: usize, d: &Design) -> Result<Painted> {
-        let row = check(id)?;
-        let flat = self.flat(d)?;
-        let bold =
-            look::has_bold(id) && d.own.get(&id).and_then(|o| o.look.as_deref()) == Some("bold");
-        self.paint_flat(
-            id,
-            &flat,
-            bold,
-            d.keep_one_part && row.own.is_some(),
-            d.mirrored_logo,
-        )
+        check(id)?;
+        let mut p = if d.no_uniform() {
+            Painted {
+                pictures: vec![],
+                notes: vec![],
+            }
+        } else {
+            let (_, bold, keep) = Self::key(id, d)?;
+            self.paint_flat(id, &*self.flat(d)?, bold, keep, d.mirrored_logo)?
+        };
+        if let Some(o) = d.own.get(&id) {
+            touch::apply(&*self.actor(id)?, &o.touch_ups, &mut p.pictures)?;
+        }
+        Ok(p)
     }
     fn flat(&self, d: &Design) -> Result<Arc<Flat>> {
         let key = super::design::fingerprint(d);
@@ -265,8 +273,7 @@ impl Game {
     ) -> Result<Painted> {
         let p = self.prepared((id, bold, keep))?;
         let a = self.actor(id)?;
-        let logo = flat.has_logo
-            && (p.mark == Mark::Always || p.mark == Mark::Even && (mirrored || flat.even_logo));
+        let logo = p.logo(flat, mirrored);
         let mut done: Vec<Option<Vec<u8>>> = vec![None; p.sheets.len()];
         let mut pictures = Vec::new();
         for u in &p.uses {
@@ -316,12 +323,13 @@ impl Game {
         };
         Ok(shot::shot(&a.near, find, back, size as usize).2)
     }
-    /// (file name, bytes) to save for the artist.
+    /// (file name, bytes) to save for the artist: one PSD, and the same as PNG. They hold game pictures.
     pub fn touch_up_files(&self, id: usize, d: &Design) -> Result<Vec<(String, Vec<u8>)>> {
-        let _ = (id, d);
-        Err(bad(LATER))
+        check(id)?;
+        touch::files(self, id, d)
     }
-    /// Read one painted file back. `d` is the design it was painted on: only what the artist changed is kept.
+    /// Read a painted PSD or PNG back. `d` is the design it was painted on: only what the artist changed is kept. The result replaces the
+    /// character's earlier touch-ups.
     pub fn read_touch_up(
         &self,
         id: usize,
@@ -329,16 +337,118 @@ impl Game {
         name: &str,
         bytes: &[u8],
     ) -> Result<Vec<TouchUp>> {
-        let _ = (id, d, name, bytes);
-        Err(bad(LATER))
+        let _ = name;
+        check(id)?;
+        touch::read(self, id, d, bytes)
     }
+    /// A finished picture that the artist already has, named as Rio names it (tex1_..._14.png). The answer has one entry for each character
+    /// that uses it; `paint` puts it on every near and far picture with that name. Empty: no character has this name, or it is a smaller copy
+    /// (_mip1). A name from a tagged league pack is an error that says so.
+    pub fn read_named(
+        &self,
+        d: &Design,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<Vec<(usize, TouchUp)>> {
+        let _ = d;
+        let names = match self.names.get() {
+            Some(n) => n,
+            None => {
+                let n = touch::names(self)?;
+                self.names.get_or_init(|| n)
+            }
+        };
+        touch::read_named(self, names, name, bytes)
+    }
+    /// The character of a name that one of the known player tag codes makes. Slow the first time, so only asked for unknown names.
+    pub(super) fn tagged(&self, name: &str) -> Result<Option<usize>> {
+        if self.tagged.get().is_none() {
+            let all = export::everyone(|id| {
+                let mut v = vec![];
+                for far in 0..2 {
+                    v.extend(super::read::tagged_names(
+                        self.disc.load_subfile(&self.dol, id * 19 + far)?,
+                    )?);
+                }
+                Ok(v)
+            })?;
+            let map = all
+                .into_iter()
+                .enumerate()
+                .flat_map(|(id, v)| v.into_iter().map(move |n| (n, id)))
+                .collect();
+            let _ = self.tagged.set(map);
+        }
+        Ok(self.tagged.get().and_then(|m| m.get(name).copied()))
+    }
+    /// Write a texture pack for Project Rio 2.3.0 into a new folder. Every character has one look.
     pub fn rio_pack(&self, d: &Design, out: &Path) -> Result<Report> {
-        let _ = (d, out);
-        Err(bad(LATER))
+        export::rio_pack(self, d, out)
     }
+    /// Write pictures for League Desk into a new folder, one folder for each character.
     pub fn league_pictures(&self, d: &Design, out: &Path, overlay: bool) -> Result<Report> {
-        let _ = (d, out, overlay);
-        Err(bad(LATER))
+        export::league(self, d, out, overlay)
+    }
+    fn key(id: usize, d: &Design) -> Result<Key> {
+        let bold =
+            look::has_bold(id) && d.own.get(&id).and_then(|o| o.look.as_deref()) == Some("bold");
+        Ok((id, bold, d.keep_one_part && check(id)?.own.is_some()))
+    }
+    /// The near pictures' paint alone, without anything from the game.
+    pub(super) fn overlays(&self, id: usize, d: &Design) -> Result<Vec<Picture>> {
+        let a = self.actor(id)?;
+        let mut out: Vec<Picture> = vec![];
+        if !d.no_uniform() {
+            let (flat, p) = (self.flat(d)?, self.prepared(Self::key(id, d)?)?);
+            let logo = p.logo(&flat, d.mirrored_logo);
+            for u in p.uses.iter().filter(|u| !u.far) {
+                let s = &p.sheets[u.sheet];
+                let rgba = export::overlay(s, &flat, logo);
+                out.push(Picture {
+                    texture: u.texture,
+                    far: false,
+                    name: u.name.clone(),
+                    width: s.w as u32,
+                    height: s.h as u32,
+                    rgba,
+                });
+            }
+        }
+        for t in d
+            .own
+            .get(&id)
+            .map(|o| o.touch_ups.as_slice())
+            .unwrap_or_default()
+        {
+            let Some(tex) = a.model(t.far).pic(t.texture) else {
+                continue;
+            };
+            let art = Image::read(&t.png)?;
+            for o in a.near.pics.iter().filter(|o| o.name == tex.name) {
+                if let Some(p) = out.iter_mut().find(|p| p.texture == o.index) {
+                    let art = art.to(p.width as usize, p.height as usize);
+                    touch::cover_with(&mut p.rgba, &art.px, true);
+                } else {
+                    out.push(Picture {
+                        texture: o.index,
+                        far: false,
+                        name: o.name.clone(),
+                        width: art.w as u32,
+                        height: art.h as u32,
+                        rgba: art.px.clone(),
+                    });
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+impl Prepared {
+    fn logo(&self, flat: &Flat, mirrored: bool) -> bool {
+        flat.has_logo
+            && (self.mark == Mark::Always
+                || self.mark == Mark::Even && (mirrored || flat.even_logo))
     }
 }
 

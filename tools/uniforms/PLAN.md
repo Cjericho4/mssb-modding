@@ -9,7 +9,7 @@ comparison. Everything else is second.
 1. Open the app (one file, opens in the browser, works offline). Pick your own clean USA game (.iso or a Dolphin-extracted folder). Remembered for next time.
 2. Drop in an image. Also: choose colors and a ready-made pattern without drawing anything, and drop in a separate logo.
    - The flat template (2048 x 2048, `pattern.py` areas) is used as it is. "Get the template" saves it as a labeled PNG, plus a PSD with locked guides if that is cheap.
-   - Any other image: ask one simple question with pictures, "Use it as": fabric all over, the front, or the logo. Good default, change it later. Never refuse a normal PNG or JPEG.
+   - Any other image: ask one simple question with pictures, "Use it as": fabric all over, the front, or the logo. Good default, change it later. Never refuse a normal PNG or JPEG. First answer: our template = Template, transparent background = Logo, everything else = Fabric.
 3. A wall of all 54 characters, front and back, fills in as they are ready. Click one for a large model to turn, near and far, original beside uniform.
 4. **Live reload:** pick the image from disk with "Watch this file"; each save in Photoshop updates all characters. (The app runs locally, so the server can watch the path.)
 5. Touch up one character: save its fitted pictures as layered files with the guide, paint, drop them back in. The painted version wins for that character; the rest stay automatic.
@@ -49,7 +49,11 @@ advice(&design) -> Vec<String>   // notes on the whole design: show them above t
 Design::from_json / to_json      flat(&design) -> (2048, 2048, rgba)    template(Option<&design>, psd) -> bytes
 Game::open(path, cache)          Game::clear_cache(cache)               // the app gives its cache folder; Game is Send + Sync
 characters()  model(id, far) -> Vec<Part>  stock(id)  paint(id, &design) -> Painted { pictures, notes }  thumbnail(id, &pictures, back, size)
-touch_up_files(id, &design) -> Vec<(name, bytes)>                       read_touch_up(id, &design, name, bytes) -> Vec<TouchUp>
+touch_up_files(id, &design) -> Vec<(name, bytes)>                       read_touch_up(id, &design, name, bytes) -> Vec<TouchUp>   // the new full list for the character
+read_named(&design, name, bytes) -> Vec<(id, TouchUp)>                  // a finished picture with a Rio name; one entry for each character that uses it, near and far.
+                                                                        // Only pixels that differ from the game's own picture are kept (onOriginal). unsure: could not be told apart
+design.may_hold_game_art()                                              // some touch-up is unsure: say so before saving or passing on
+// no art, logo, starter and cloth: only touch-ups count, everybody else stays as in the game
 rio_pack(&design, out) -> Report                                        league_pictures(&design, out, overlay) -> Report
 ```
 **Photoshop.** The template PSD keeps every label and mark in the gaps *between* the areas, and the lines inside an area (collar, belt, center) are Photoshop ruler guides,

@@ -52,27 +52,32 @@ pub struct Sheet {
     pub bleed: Vec<[u32; 2]>,
 }
 impl Sheet {
-    /// Paint on top of the stock picture, already enlarged to this size.
-    pub fn paint(&self, stock: &mut [u8], f: &Flat, logo: bool) {
+    /// Every spot of every layer in order: position, color, light, strength.
+    pub fn each(&self, f: &Flat, logo: bool, mut put: impl FnMut(usize, [f32; 3], f32, f32)) {
         for l in &self.layers {
             let mut spots = l.spots.iter();
             let mut marks = l.marks.iter();
             for [start, n] in &l.runs {
-                let row = &mut stock[*start as usize * 4..][..*n as usize * 4];
-                for (px, s) in row.as_chunks_mut::<4>().0.iter_mut().zip(&mut spots) {
+                for (i, s) in (*start as usize..(*start + *n) as usize).zip(&mut spots) {
                     let mark = if s.marked { marks.next() } else { None };
                     let mut c = f.color(s.ink);
                     if logo && let Some([x, y]) = mark {
                         let (m, a) = f.mark(*x, *y);
                         c = std::array::from_fn(|i| c[i] * (1. - a) + m[i]);
                     }
-                    let (k, a) = (s.shade as f32 / SHADE, s.show as f32 / 255.);
-                    for i in 0..3 {
-                        px[i] = (px[i] as f32 * (1. - a) + (c[i] * k).min(255.) * a + 0.5) as u8;
-                    }
+                    put(i, c, s.shade as f32 / SHADE, s.show as f32 / 255.);
                 }
             }
         }
+    }
+    /// Paint on top of the stock picture, already enlarged to this size.
+    pub fn paint(&self, stock: &mut [u8], f: &Flat, logo: bool) {
+        self.each(f, logo, |i, c, k, a| {
+            let px = &mut stock[i * 4..i * 4 + 3];
+            for q in 0..3 {
+                px[q] = (px[q] as f32 * (1. - a) + (c[q] * k).min(255.) * a + 0.5) as u8;
+            }
+        });
         for [to, from] in &self.bleed {
             let (t, f) = (*to as usize * 4, *from as usize * 4);
             for i in 0..3 {

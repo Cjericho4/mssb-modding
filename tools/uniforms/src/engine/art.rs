@@ -115,16 +115,6 @@ impl Image {
         let same = edge.iter().filter(|p| close(**p, m, 14)).count();
         (same * 100 >= edge.len() * 96).then_some(m)
     }
-    /// Middle color of the left and right edge.
-    pub fn edge(&self) -> [u8; 3] {
-        let n = 2 * self.h as u64;
-        std::array::from_fn(|c| {
-            ((0..self.h)
-                .map(|y| self.at(0, y)[c] as u64 + self.at(self.w - 1, y)[c] as u64)
-                .sum::<u64>()
-                / n) as u8
-        })
-    }
     /// A mark without its background, cut to size. None when nothing is left.
     pub fn cut_out(&self) -> Option<Self> {
         let mut i = self.clone();
@@ -181,7 +171,7 @@ impl Image {
         }
         (x1 > x0).then(|| i.crop(x0, y0, x1 - x0, y1 - y0))
     }
-    /// Up to four clearly different colors, the most common first.
+    /// Up to four clearly different colors of the picture itself, never a mixture. The main one comes first.
     pub fn palette(&self) -> Vec<[u8; 3]> {
         let step = (self.w * self.h / 60_000).max(1);
         let mut bins = std::collections::HashMap::<[u8; 3], (u64, [u64; 3])>::new();
@@ -201,7 +191,12 @@ impl Image {
             .values()
             .map(|(n, s)| (*n, s.map(|v| (v / n) as u8)))
             .collect();
-        list.sort_by(|a, b| b.cmp(a));
+        // common first, and of two equally common colors the stronger one
+        let weight = |(n, c): &(u64, [u8; 3])| {
+            let chroma = c.iter().max().unwrap_or(&0) - c.iter().min().unwrap_or(&0);
+            *n as f64 * (0.7 + 0.3 * chroma as f64 / 255.)
+        };
+        list.sort_by(|a, b| weight(b).total_cmp(&weight(a)).then(b.cmp(a)));
         let all: u64 = list.iter().map(|l| l.0).sum();
         let mut out: Vec<[u8; 3]> = vec![];
         for (n, c) in list {
@@ -240,28 +235,14 @@ impl Image {
         };
         seam <= inner * 2 + 24
     }
+    /// Our template, a mark on a transparent background, or cloth. The front of the shirt is only ever chosen by hand.
     pub fn guess(&self) -> ImageUse {
         if template::find(self).is_some() {
-            return ImageUse::Template;
-        }
-        let clear = self
-            .px
-            .iter()
-            .skip(3)
-            .step_by(4)
-            .filter(|&&a| a < 128)
-            .count();
-        match self.border() {
-            Some(b)
-                if (b[3] < 128 || self.palette().len() > 1)
-                    && clear * 100 < self.w * self.h * 99
-                    && !(b[3] >= 128 && self.w.max(self.h) <= 128) =>
-            {
-                ImageUse::Logo
-            }
-            _ if self.w.min(self.h) <= 512 && self.repeats() => ImageUse::Fabric,
-            _ if self.w.min(self.h) < 128 => ImageUse::Fabric,
-            _ => ImageUse::Front,
+            ImageUse::Template
+        } else if self.border().is_some_and(|b| b[3] < 128) {
+            ImageUse::Logo
+        } else {
+            ImageUse::Fabric
         }
     }
 }

@@ -209,6 +209,194 @@ impl<'a> In<'a> {
         Ok(u32::from_be_bytes([v[0], v[1], v[2], v[3]]) as usize)
     }
 }
+/// Unpack one row.
+fn unpack(from: &[u8], w: usize, row: &mut Vec<u8>) {
+    row.clear();
+    let mut i = 0;
+    while i < from.len() && row.len() < w {
+        let k = from[i] as i8 as i32;
+        i += 1;
+        if k >= 0 {
+            let end = (i + k as usize + 1).min(from.len());
+            row.extend(&from[i..end]);
+            i = end;
+        } else if k != -128 && i < from.len() {
+            row.resize(row.len() + (1 - k) as usize, from[i]);
+            i += 1;
+        }
+    }
+    row.resize(w, 0);
+}
+/// The visible layers between two named ones, put together on a transparent canvas. None when that needs more of Photoshop than plain
+/// layers: other blend modes, masks, effects, adjustments. The caller then uses the finished picture.
+pub fn paint_above(bytes: &[u8], below: &str, above: &str) -> Option<Vec<u8>> {
+    if !bytes.starts_with(b"8BPS") {
+        return None;
+    }
+    layers_between(bytes, below, above).ok().flatten()
+}
+fn layers_between(bytes: &[u8], below: &str, above: &str) -> Result<Option<Vec<u8>>> {
+    let mut r = In(bytes, 14);
+    let (h, w) = (r.u32()?, r.u32()?);
+    if w.saturating_mul(h) > MOST {
+        return Ok(None);
+    }
+    r.take(4)?;
+    for _ in 0..2 {
+        let n = r.u32()?;
+        r.take(n)?;
+    }
+    if r.u32()? == 0 || r.u32()? == 0 {
+        return Ok(None);
+    }
+    let count = (r.u16()? as u16 as i16).unsigned_abs();
+    struct Rec {
+        area: [i64; 4],
+        channels: Vec<(i16, usize)>,
+        name: String,
+        show: bool,
+        plain: bool,
+        opacity: u8,
+    }
+    let mut list = vec![];
+    for _ in 0..count {
+        let mut area = [0i64; 4];
+        for v in &mut area {
+            *v = r.u32()? as u32 as i32 as i64;
+        }
+        let n = r.u16()?;
+        let channels: Vec<(i16, usize)> = (0..n)
+            .map(|_| Ok((r.u16()? as u16 as i16, r.u32()?)))
+            .collect::<Result<_>>()?;
+        let mut plain = r.take(4)? == b"8BIM";
+        plain &= r.take(4)? == b"norm";
+        let v = r.take(4)?;
+        let (opacity, clipped, flags) = (v[0], v[1] != 0, v[2]);
+        plain &= !clipped && channels.iter().all(|c| (-1..=2).contains(&c.0));
+        let size = r.u32()?;
+        let mut e = In(r.take(size)?, 0);
+        for _ in 0..2 {
+            let n = e.u32()?;
+            e.take(n)?;
+        }
+        let n = e.take(1)?[0] as usize;
+        let mut name = String::from_utf8_lossy(e.take(n)?).into_owned();
+        e.take((n + 1).next_multiple_of(4) - n - 1)?;
+        let mut group = false;
+        while e.1 + 12 <= size {
+            e.take(4)?;
+            let key: [u8; 4] = e.take(4)?.try_into().unwrap_or_default();
+            let n = e.u32()?;
+            let v = e.take(n.next_multiple_of(2).min(size - e.1))?;
+            match &key {
+                b"luni" if v.len() > 4 => {
+                    name = String::from_utf16_lossy(
+                        &v[4..]
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|c| u16::from_be_bytes(*c))
+                            .take_while(|c| *c != 0)
+                            .collect::<Vec<_>>(),
+                    )
+                }
+                b"lsct" | b"lsdk" => group = v.get(3).is_some_and(|k| *k != 0),
+                // effects and adjustments
+                b"lfx2" | b"lrFX" | b"lfxs" | b"levl" | b"curv" | b"hue2" | b"blnc" | b"brit"
+                | b"expA" | b"vibA" | b"phfl" | b"mixr" | b"selc" | b"nvrt" | b"post" | b"thrs"
+                | b"grdm" | b"clrL" | b"blwh" => plain = false,
+                _ => {}
+            }
+        }
+        // a hidden or half-transparent group acts on the layers inside it: too much for this small reader
+        if group && (flags & 2 != 0 || opacity != 255) && area == [0; 4] && name != "</Layer group>"
+        {
+            return Ok(None);
+        }
+        list.push(Rec {
+            area,
+            channels,
+            name,
+            show: flags & 2 == 0 && !group,
+            plain,
+            opacity,
+        });
+    }
+    let (Some(from), Some(to)) = (
+        list.iter().position(|l| l.name == below),
+        list.iter().position(|l| l.name == above),
+    ) else {
+        return Ok(None);
+    };
+    // nothing may lie elsewhere, or the finished picture would show more than these layers
+    if from != 0 || to + 1 != list.len() {
+        return Ok(None);
+    }
+    let mut out = vec![0f32; w * h * 4];
+    let mut row = vec![];
+    for (i, l) in list.iter().enumerate() {
+        let inside = i > from && i < to && l.show && l.opacity > 0;
+        let [y0, x0, y1, x1] = l.area;
+        let (lw, lh) = ((x1 - x0).max(0) as usize, (y1 - y0).max(0) as usize);
+        if inside && !l.plain || lw.saturating_mul(lh) > MOST {
+            return Ok(None);
+        }
+        let mut px = if inside {
+            vec![255u8; lw * lh * 4]
+        } else {
+            vec![]
+        };
+        for &(id, size) in &l.channels {
+            let mut c = In(r.take(size)?, 0);
+            if !inside || lw * lh == 0 {
+                continue;
+            }
+            let packed = c.u16()?;
+            if packed > 1 {
+                return Ok(None);
+            }
+            let sizes: Vec<usize> = if packed == 1 {
+                (0..lh).map(|_| c.u16()).collect::<Result<_>>()?
+            } else {
+                vec![lw; lh]
+            };
+            let slot = if id < 0 { 3 } else { id as usize };
+            for (y, n) in sizes.into_iter().enumerate() {
+                let from = c.take(n)?;
+                if packed == 1 {
+                    unpack(from, lw, &mut row);
+                } else {
+                    row = from.to_vec();
+                }
+                row.iter()
+                    .enumerate()
+                    .for_each(|(x, v)| px[(y * lw + x) * 4 + slot] = *v);
+            }
+        }
+        for (j, p) in px.as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (x0 + (j % lw) as i64, y0 + (j / lw) as i64);
+            if p[3] == 0 || x < 0 || y < 0 || x >= w as i64 || y >= h as i64 {
+                continue;
+            }
+            let a = p[3] as f32 / 255. * l.opacity as f32 / 255.;
+            let o = &mut out[(y as usize * w + x as usize) * 4..][..4];
+            (0..3).for_each(|c| o[c] = o[c] * (1. - a) + p[c] as f32 * a);
+            o[3] = o[3] * (1. - a) + a;
+        }
+    }
+    Ok(Some(
+        out.as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| {
+                [p[0], p[1], p[2]]
+                    .map(|v| (v / p[3].max(1e-3) + 0.5) as u8)
+                    .into_iter()
+                    .chain([(p[3] * 255. + 0.5) as u8])
+            })
+            .collect(),
+    ))
+}
 /// Most pixels an uploaded picture may have.
 pub const MOST: usize = 100_000_000;
 /// The finished picture of a Photoshop file: width, height, RGBA.
@@ -286,25 +474,11 @@ pub fn read(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
     for c in 0..if see_through { 4 } else { 3 } {
         for y in 0..h {
             let from = r.take(sizes[c * h + y])?;
-            row.clear();
             if packed {
-                let mut i = 0;
-                while i < from.len() && row.len() < w {
-                    let k = from[i] as i8 as i32;
-                    i += 1;
-                    if k >= 0 {
-                        let end = (i + k as usize + 1).min(from.len());
-                        row.extend(&from[i..end]);
-                        i = end;
-                    } else if k != -128 && i < from.len() {
-                        row.resize(row.len() + (1 - k) as usize, from[i]);
-                        i += 1;
-                    }
-                }
+                unpack(from, w, &mut row);
             } else {
-                row.extend(from);
+                row = from.to_vec();
             }
-            row.resize(w, 0);
             for (x, v) in row.iter().enumerate() {
                 out[(y * w + x) * 4 + c] = *v;
             }

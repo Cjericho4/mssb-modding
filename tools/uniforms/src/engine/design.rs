@@ -70,13 +70,28 @@ pub struct Chosen {
     pub colors: Vec<[u8; 3]>,
 }
 
+/// How a finished picture was enlarged from the game's own one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Enlarge {
+    Blocks,
+    Smooth,
+    Sharp,
+    Sharper,
+}
 /// Paint for one picture of one character: only the artist's own marks, transparent elsewhere.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TouchUp {
     pub texture: usize,
     #[serde(default)]
     pub far: bool,
+    /// Some: from a finished picture (`Game::read_named`). It goes on the original picture, enlarged like this, and not on the uniform.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_original: Option<Enlarge>,
+    /// The original could not be told apart from the paint, so parts of the game's picture may be in here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsure: bool,
     /// PNG with transparency. Base64 text in JSON.
     #[serde(with = "b64")]
     pub png: Arc<Vec<u8>>,
@@ -149,6 +164,16 @@ impl Design {
             return Err(bad("This design names a character that does not exist."));
         }
         Ok(d)
+    }
+    /// Some finished picture could not be separated from the game's own one. Say so before the design is saved or passed on.
+    pub fn may_hold_game_art(&self) -> bool {
+        self.own
+            .values()
+            .any(|o| o.touch_ups.iter().any(|t| t.unsure))
+    }
+    /// Nobody gets a uniform: only touch-ups count.
+    pub fn no_uniform(&self) -> bool {
+        self.art.is_none() && self.logo.is_none() && self.starter.is_none() && self.cloth.is_none()
     }
     pub fn to_json(&self) -> Result<String> {
         serde_json::to_string(self).map_err(|e| bad(e.to_string()))

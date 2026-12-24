@@ -120,9 +120,13 @@ fn the_same_picture_guesses_its_use() {
     }
     let of = |b: Vec<u8>| Art::read("x", b).unwrap().r#use;
     assert_eq!(of(png(64, 64, &tile)), ImageUse::Fabric);
-    assert_eq!(of(png(600, 600, &mark)), ImageUse::Logo);
-    assert_eq!(of(jpeg(600, 600, &mark)), ImageUse::Logo);
-    assert_eq!(of(jpeg(600, 600, &photo)), ImageUse::Front);
+    assert_eq!(of(jpeg(600, 600, &mark)), ImageUse::Fabric);
+    assert_eq!(of(jpeg(600, 600, &photo)), ImageUse::Fabric);
+    let clear: Vec<u8> = mark
+        .chunks(4)
+        .flat_map(|p| [p[0], p[1], p[2], if p[1] == 255 { 0 } else { 255 }])
+        .collect();
+    assert_eq!(of(png(600, 600, &clear)), ImageUse::Logo);
     // every use of every picture gives a complete uniform
     for (w, px) in [(64, &tile), (600, &mark), (600, &photo)] {
         for u in [

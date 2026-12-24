@@ -5,6 +5,7 @@ mod body;
 mod compose;
 mod cover;
 mod design;
+mod export;
 mod flat;
 mod game;
 mod img;
@@ -20,9 +21,10 @@ mod shot;
 mod spec;
 mod starters;
 mod template;
+mod touch;
 
 pub use design::{
-    Art, Chosen, Design, ImageUse, Own, Starter, TouchUp, advice, flat, starters, template,
+    Art, Chosen, Design, Enlarge, ImageUse, Own, Starter, TouchUp, advice, flat, starters, template,
 };
 pub use game::{CharacterInfo, Game, LookChoice, Mesh, Painted, Part, Picture, Report};
 pub use mssb_clone_core::{Error, Result};
