@@ -10,7 +10,7 @@
 </head>
 <body data-screen="loading">
 <header class="top">
-  <b class="app">Uniform Maker</b>
+  <b class="app">Uniform Maker</b><small id="version" class="version"></small>
   <label class="named" id="named" hidden><span class="off">Name of this uniform</span><input id="name" maxlength="60" placeholder="Name this uniform" autocomplete="off" spellcheck="false"></label>
   <span class="grow"></span>
   <span id="tools" hidden>
@@ -24,6 +24,7 @@
     <summary aria-label="More"><i></i><i></i><i></i></summary>
     <div>
       <button id="tour">Show me how</button>
+      <button id="help">Version and help</button>
       <hr>
       <button id="new">New design</button>
       <button id="template-psd">Get the template for Photoshop</button>

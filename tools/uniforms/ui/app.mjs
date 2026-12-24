@@ -467,11 +467,26 @@ wall.near=id=>{if (one===null) {make();turner?.model(id,far).catch(()=>{});}};
 
 const tour=new Tour({state:()=>state,one:()=>one,open,shut,turner:()=>turner,people:()=>people});
 menu("tour",()=>tour.start());
+let program={};
+menu("help",()=>{
+  const d=$("dialog"),facts=`Uniform Maker ${program.version}\n${program.computer}\n${navigator.userAgent}`;
+  const copy=el("button",{textContent:"Copy these lines"});
+  copy.addEventListener("click",act(async()=>{await navigator.clipboard.writeText(facts);copy.textContent="Copied";}));
+  const done=el("button",{className:"main",textContent:"Done"});done.addEventListener("click",()=>d.close());
+  d.replaceChildren(el("header",{},el("h2",{textContent:"Version and help"})),el("div",{className:"in"},
+    el("p",{className:"about",id:"facts",textContent:facts}),
+    el("p",{textContent:"Something went wrong? Tell us what you did and what you saw, and add these lines. A screenshot helps. Please never send your game or files from it."}),
+    el("p",{},el("a",{href:"https://github.com/Cjericho4/mssb-modding/issues/new/choose",target:"_blank",rel:"noreferrer",textContent:"Report a problem"})," or ",
+      el("a",{href:"https://mssb.coltonjbradshaw.com/uniform-maker/",target:"_blank",rel:"noreferrer",textContent:"look for a newer version"}),". Both open the internet. Uniform Maker itself never does.")),
+    el("footer",{},copy,done));
+  d.showModal();
+});
 
 /* ---- start ---- */
 (async()=>{
   try {
     let first=await ask("state");
+    program=first.about;$("version").textContent=program.version;
     kept=first.remembered;far=!!kept.far;both("near","far",!far);pick.last=kept.places ??= {};pick.keep=()=>keep({places:kept.places});
     // The page was closed or loaded again during the tour: the own design comes back.
     if (first.practice) {await ask("practice",false);first=await ask("state");}

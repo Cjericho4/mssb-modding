@@ -36,6 +36,8 @@ button.link { border: 0; background: none; padding: 0; color: var(--ice); text-d
 .top { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: var(--slate); color: var(--on-slate); }
 .top :focus-visible { outline-color: #a7ddff; }
 .app { font: 700 20px/1 var(--display); white-space: nowrap; }
+.version { margin-left: -6px; font-size: 12px; white-space: nowrap; color: var(--dim); }
+.about { margin: 14px 0; padding: 12px 14px; border-radius: 6px; background: var(--ice-soft); white-space: pre-line; user-select: text; }
 .named input { width: min(280px, 26vw); background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 5px 9px; color: inherit; font-weight: 500; }
 .named input::placeholder { color: var(--dim); }
 .named input:hover, .named input:focus { border-color: #4a5870; background: #11161e; }

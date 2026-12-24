@@ -262,6 +262,7 @@ impl Server {
                 let mut s = state(&desk.table());
                 s["last"] = json!(last);
                 s["remembered"] = json!(self.remembered());
+                s["about"] = json!({"version": crate::VERSION, "computer": format!("{} {}", match std::env::consts::OS { "macos" => "Mac", "windows" => "Windows", _ => "Linux" }, std::env::consts::ARCH)});
                 s
             }
             "/api/wait" => {
@@ -991,6 +992,11 @@ mod tests {
             String::from_utf8_lossy(&ask(&address, r.as_bytes())).into_owned()
         };
         assert!(post(&address, &key, "/api/state", 0).starts_with("HTTP/1.1 200"));
+        assert!(post(&address, &key, "/api/state", 0).contains(crate::VERSION));
+        assert!(include_str!("../docs/START_HERE.txt").starts_with(&format!(
+            "UNIFORM MAKER {}\n",
+            crate::VERSION.to_uppercase()
+        )));
         for denied in [
             post("evil.example", &key, "/api/state", 0),
             post(&address, "", "/api/state", 0),

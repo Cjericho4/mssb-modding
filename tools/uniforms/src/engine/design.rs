@@ -177,7 +177,9 @@ impl Design {
         self.art.is_none() && self.logo.is_none() && self.starter.is_none() && self.cloth.is_none()
     }
     pub fn to_json(&self) -> Result<String> {
-        serde_json::to_string(self).map_err(|e| bad(e.to_string()))
+        let mut v = serde_json::to_value(self).map_err(|e| bad(e.to_string()))?;
+        v["savedWith"] = crate::VERSION.into(); // only for people who help; not read again
+        Ok(v.to_string())
     }
 }
 

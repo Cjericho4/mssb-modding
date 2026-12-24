@@ -1,4 +1,4 @@
-UNIFORM MAKER, TEST VERSION
+UNIFORM MAKER 0.3.0 (TEST 3)
 
 See your uniform on all 54 characters of Mario Superstar Baseball.
 Drop in one image, or start from a ready design.
@@ -81,7 +81,8 @@ Open it again to go on where you stopped.
 
 SOMETHING BROKE?
 https://github.com/Cjericho4/mssb-modding/issues/new/choose
-Say what you did, what you saw, and whether you use Windows or a Mac.
+Say what you did and what you saw. In the menu with three dots, "Version and
+help" shows the lines that we need. The version is also beside the name.
 A screenshot helps. Please never attach your game or files from it.
 
 Fan-made. Not affiliated with Nintendo.

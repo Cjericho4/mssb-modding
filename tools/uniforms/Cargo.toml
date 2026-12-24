@@ -1,6 +1,6 @@
 [package]
 name = "mssb-uniform-maker"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2024"
 description = "Offline uniform maker for Mario Superstar Baseball: one image on every character"
 publish = false
