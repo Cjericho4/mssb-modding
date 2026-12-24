@@ -35,7 +35,7 @@ page.on("pageerror",e=>wrong.push(e.stack));page.on("console",m=>m.type()==="err
 page.on("request",r=>{if (!/^(http:\/\/127\.0\.0\.1:|data:|blob:)/.test(r.url())) wrong.push("left this computer: "+r.url());});
 /** A picture, after everything that opens has opened. Whatever can be pressed must be large enough. */
 const shot=async n=>{
-  await page.waitForTimeout(260);if (SHOTS) await page.screenshot({path:join(SHOTS,n+".png")});
+  await page.mouse.move(1,1);await page.waitForTimeout(260);if (SHOTS) await page.screenshot({path:join(SHOTS,n+".png")});
   const small=await page.evaluate(()=>[...document.querySelectorAll("button,summary,input,select,[role=tab]")].filter(e=>e.checkVisibility() && !e.closest(".code details")).map(e=>[(e.closest("label") ?? e).getBoundingClientRect(),e]).filter(([r])=>r.height<31.5 || r.width<31.5).map(([r,e])=>`${e.id || e.textContent || e.type} ${r.width}x${r.height}`));
   assert.deepEqual(small,[],"too small to press");
 };
@@ -67,7 +67,7 @@ try {
     await page.locator("body[data-screen=drop]").waitFor({timeout:+(process.env.WAIT ?? 180000)});
   });
   // Every step, some done by the person and some shown.
-  await tip("Drop your image here");const inside=()=>page.evaluate(()=>{const r=document.querySelector(".tip").getBoundingClientRect();return r.left>=0 && r.top>=0 && r.right<=innerWidth+1 && r.bottom<=innerHeight+1;});
+  await tip("Drop your image here");const inside=()=>page.waitForFunction(()=>{const r=document.querySelector(".tip").getBoundingClientRect();return r.left>=0 && r.top>=0 && r.right<=innerWidth+1 && r.bottom<=innerHeight+1;},null,{timeout:2000}).then(()=>true,()=>false);
   await next();await tip("Choose how it is used");await shot("0 tour used");await page.click("[data-use=front]");await tip("Everybody wears it");assert(await inside());
   await page.locator(".player").first().click();await tip("Turn the model");await next();await tip("Paint one by hand");assert(await inside());
   await page.locator("#about .hand button").first().click();await tip("Keep working in Photoshop");await next();await tip("Save your design");

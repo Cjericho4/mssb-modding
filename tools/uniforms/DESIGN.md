@@ -101,8 +101,9 @@ drop                                   everybody                          one ch
 ```
 **The one bold thing** is the white jersey with red stitches as the place to drop the picture. Everything else is quiet, because the uniforms bring the color.
 
-**Sizes.** 1280 x 720: jersey, button and all ready designs fit without scrolling; four characters in a row. 1440 x 900: five. 1920 x 1080: seven. Windows at 125 and 150 % makes a 1920 screen
-1536 or 1280 wide and a 1366 one 1093 or 911: below 1180 the panel is 288, below 1000 the name field and some words go, below 900 the jersey stands above the ready designs.
+**Sizes.** 1280 x 720: jersey, button and all ready designs fit without scrolling; four characters in a row. 1440 x 900: five. 1920 x 1080: seven, and the first screens grow. Windows at 125 and 150 % makes a 1920 screen
+1536 or 1280 wide and a 1366 one 1093 or 911: below 1180 the panel is 288, below 1000 the name field and some words go, below 900 the jersey stands above the
+ready designs. All of this is one page: nothing disappears for good, and the version stays beside the name.
 
 ## What was wrong in 0.3.0, worst first
 1. **No next step after the wall.** "Export" says nothing to somebody who wants to play, and there is no hint that a character can be clicked.
@@ -115,3 +116,17 @@ drop                                   everybody                          one ch
 8. The characters are small in their cells, on a heavy grey. A blue dot means "painted by hand", a yellow one "not saved"; nothing says so.
 9. Five equal dark buttons and a dark bar pull more than the uniforms. Messages cover the characters in the middle.
 10. "I", "me" and "we" for the program, "Good to know" before the thing to do, 11 px labels, links 20 px high.
+
+## Measured, 24 December
+Real game, 1440 x 900, Chromium with the RTX 2070, other work running. Firefox ran on a display without a graphics card, so its turning model is the slowest case.
+
+| | Chromium | Firefox |
+|---|---|---|
+| Click to a pressed button or tab | 1 to 16 ms | 1 to 22 ms |
+| "On the front": all 54 | 0.6 s | not measured |
+| Open a character: small picture, model | 15 ms, 0.11 s | 13 ms, 0.10 s |
+| Turning model | 60 frames | 53 frames |
+| Scrolling the wall | 60 frames | 59 frames |
+| Dragging a color | 60 frames | 60 frames |
+
+The only things that move the page are sections and tabs that the person opens, and the message bars above the characters.

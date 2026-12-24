@@ -23,8 +23,8 @@ export class Wall {
   people(list) {
     this.see.disconnect();
     this.cards=list.map(info=>{
-      const pics=[el("canvas"),el("canvas")],wrong=el("span",{className:"bad",hidden:true}),mark=el("span",{className:"mark",hidden:true},icon("brush"),"Painted by hand");
-      const box=el("button",{className:"player wait",type:"button"},el("span",{className:"pics"},...pics),el("b",{textContent:info.name}),wrong,mark);
+      const pics=[el("canvas"),el("canvas")],wrong=el("span",{className:"bad",hidden:true}),mark=el("span",{className:"mark",hidden:true},icon("brush"),"By hand");
+      const box=el("button",{className:"player wait",type:"button"},el("span",{className:"pics"},...pics),el("span",{className:"who"},el("b",{textContent:info.name}),mark),wrong);
       const card={info,box,pics,wrong,mark,visible:false,shown:-1,busy:false,failed:-1,when:0};
       box.card=card;box.setAttribute("aria-label",info.name+", front and back");
       box.addEventListener("click",()=>this.pick(info.id));
@@ -40,7 +40,10 @@ export class Wall {
   /** What the program says about each character's last change. */
   update(state) {
     this.stamps=state.stamps;
-    for (const c of this.cards) c.mark.hidden=!state.own[c.info.id]?.touched;
+    for (const c of this.cards) {
+      const by=!state.own[c.info.id]?.touched;
+      if (c.mark.hidden!==by) {c.mark.hidden=by;c.box.setAttribute("aria-label",`${c.info.name}, front and back${by ? "" : ", painted by hand"}`);}
+    }
     this.tell();this.fill();
   }
   /** Original or uniform. */

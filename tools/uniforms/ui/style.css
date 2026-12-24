@@ -123,6 +123,7 @@ input[type="text"], input[type="search"], select { min-height: 32px; padding: 5p
 .cloth { position: relative; display: block; justify-self: center; width: min(100%, 100vh - 296px, 760px); padding: 0; container-type: inline-size; border: 0; border-radius: 12px; background: none; }
 .cloth:hover:not(:disabled), .cloth:active:not(:disabled) { background: none; }
 .cloth svg { display: block; width: 100%; }
+.cloth:hover, .cloth.near { --cloth-band: color-mix(in srgb, var(--accent-text) 16%, var(--soft)); }
 .cloth:hover { --cloth: var(--soft); }
 .cloth.near { --cloth: var(--soft); --stitch: var(--accent-text); }
 .cloth.near svg { animation: lift .15s var(--open) forwards; }
@@ -250,7 +251,8 @@ p.mid.quiet { max-width: 52ch; justify-self: center; }
 .player.wait .pics { animation: breathe 1.4s ease-in-out infinite alternate; background: center 66% / 44% no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M13 5 4 11l4 9 4-2v17h16V18l4 2 4-9-9-6q-7 6-14 0z' fill='%23808080' fill-opacity='.45'/%3E%3C/svg%3E"); }
 @keyframes breathe { from { opacity: .45; } to { opacity: 1; } }
 .player b { font-weight: 600; font-size: 16px; line-height: 22px; }
-.player .mark { position: absolute; right: 8px; top: 8px; display: flex; align-items: center; gap: 4px; padding: 2px 8px 2px 4px; border-radius: 4px; background: var(--surface); color: var(--ink); font-size: 12px; line-height: 16px; }
+.player .who { display: flex; align-items: center; justify-content: center; gap: 6px; max-width: 100%; white-space: nowrap; }
+.player .mark { display: flex; align-items: center; gap: 2px; padding: 2px 6px 2px 2px; border-radius: 4px; background: var(--surface); color: var(--ink); font-size: 12px; line-height: 16px; }
 .player .mark .i { width: 16px; height: 16px; color: var(--accent-text); }
 .player .bad { padding: 4px 8px; border-radius: 4px; background: var(--bad); color: var(--bad-ink); font-size: 12px; line-height: 16px; max-width: 28ch; }
 .none { grid-column: 1 / -1; display: grid; justify-items: center; gap: 12px; padding: 64px 24px; text-align: center; color: var(--on-wall); font-size: 16px; line-height: 22px; }

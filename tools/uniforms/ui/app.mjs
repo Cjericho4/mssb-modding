@@ -73,7 +73,7 @@ const shared=act(async()=>{
     const who=nameOf(q.id),others=q.others.map(nameOf),answer=everyone=>act(async()=>{strip(null);await ask("share",{id:q.id,everyone});say(everyone ? `${others.length+1} characters have your paint now. Later saves reach all of them.` : `Only ${who} has your paint. You get the small code when you put it in the game.`);});
     const parts=[...new Set(q.parts.flatMap(p=>p.split(", ")))],what=parts.length>2 ? `pictures you painted (${parts.slice(0,2).join(", ")} and more)` : `the picture you painted (${parts.join(" and ")})`;
     return [el("div",{},el("b",{textContent:"Who gets your paint?"}),el("p",{textContent:`In the game ${who} shares ${what} with ${list(others)}.`})),
-      el("div",{className:"acts"},option(`Only ${who}`,"Needs a small code in Rio. You get it later.",answer(false)),option("Everyone who shares it",others.length===1 ? "Both look the same. No code." : `All ${others.length+1} look the same. No code.`,answer(true)))];
+      el("div",{className:"acts"},option(`Only ${who}`,"Needs a small code in Rio. You get it later.",answer(false)),option("Everyone who shares it",others.length===1 ? "Both get it. No code needed." : `All ${others.length+1} get it. No code needed.`,answer(true)))];
   }));
 });
 const option=(name,text,onclick)=>el("button",{type:"button",className:"choice",onclick},name,el("small",{textContent:text}));

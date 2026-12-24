@@ -10,7 +10,10 @@ START ON WINDOWS
 3. It opens as a page in your web browser. It works offline.
 
 START ON A MAC
-1. Unzip, and move "Uniform Maker" into Applications.
+1. Look into Downloads. Safari unpacks the download by itself: if there is
+   already a folder with "Uniform Maker" in it, open it. If you see only a
+   .zip file, double-click it first. Then move "Uniform Maker" into
+   Applications.
 2. Open it. The Mac will say that it cannot check the app, because it is
    not signed by Apple. Choose "Done".
 3. Open System Settings, then Privacy & Security. Scroll down to the
@@ -66,8 +69,9 @@ SAVE IT, AND PUT IT IN THE GAME
 to anybody who should have the uniform. The program warns you if your paint
 on a character could not be told apart from the game's own picture.
 "Put it in the game" adds the finished pack to Project Rio and shows the last
-clicks there, or saves pictures for League Desk. A pack for Project Rio gives each character one look, for both
-teams. For two different uniforms in one game, use League Desk.
+clicks there, or saves pictures for League Desk.
+A pack for Project Rio gives each character one look, for both teams. For two
+different uniforms in one game, use League Desk.
 League Desk can wear it on all 54 characters. The five Toads, two Koopas and
 two Paratroopas need the next League Desk, which is not out yet. Their files
 are in the folder "Needs the newer League Desk". Leave that folder alone until
