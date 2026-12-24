@@ -66,7 +66,7 @@ a few seconds after a changed image. Measure and write the real numbers down.
 
 **Measured on 23 December** (Ryzen 3900X, four threads, real disc): first wall of 54 in 7.7 s, after a changed image 0.65 s; painting one prepared character 10 to 45 ms;
 Rio pack 10 s and 15 MB; League Desk pictures 1 to 2 s; touch-up files 1.3 s. Preparing is so quick that nothing is written to the cache folder. About 1.1 GB of memory at the peak.
-**Compared with the Python tool** (`parity.rs`, one run, 54 characters, three sample patterns, near and far, bold looks, team-colored variants): average difference below 1 of 255 for
+**Compared with the Python tool** (`parity.rs`, last run on engine commit 1fd68ec, 54 characters, three sample patterns, near and far, bold looks, team-colored variants): average difference below 1 of 255 for
 every character; at most 0.7% of the spots differ by more than 8 (Donkey Kong, along the edge of his tie), everybody else below 0.07%.
 **Known limits.** Most characters mirror the chest, so letters cannot be read there. League Desk's overlay has no folds and shadows, because those come from the game. Paint that changes
 the picture below it (filters, other blend modes, masks, see-through paint in a PNG) can hold traces of it; such a touch-up is marked unsure. Nothing was tried in the game or in Photoshop itself.
