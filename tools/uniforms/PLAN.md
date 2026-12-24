@@ -40,43 +40,20 @@ Rust, one program for Windows, Mac and Linux, in `tools/uniforms`, with `../clon
 `Cargo.toml` belongs to App; Engine asks for a dependency by adding its line. One worktree, `/home/plex/repos/mssb-modding-uniforms`, branch `claude/uniform-maker`. Commit only your own files, small commits, no push.
 
 ### Interface (Engine offers, App uses). Engine writes it first as compiling stubs, within the first minutes, and says so. Changes are agreed in this file.
+Final form. The types are in `src/engine/design.rs` and `src/engine/game.rs`, with a comment on every field; those files are the contract. In short:
 ```rust
-pub struct Game;                                   // open(path) -> Result<Game>: checks for the clean USA disc
-pub struct Design { .. }                           // serde; version number; image, logo, colors, pattern, per-character look and touch-ups
-pub enum ImageUse { Template, Fabric, Front, Logo }
-pub struct Picture { pub texture: usize, pub far: bool, pub name: String, pub width: u32, pub height: u32, pub rgba: Vec<u8> }
-impl Game {
-  pub fn characters(&self) -> Vec<CharacterInfo>;            // id, name, family, notes in plain words, choices of look
-  pub fn model(&self, id: usize, far: bool) -> Result<Mesh>; // positions, normals, uvs, material -> texture, wrap; for three.js
-  pub fn stock(&self, id: usize) -> Result<Vec<Picture>>;
-  pub fn paint(&self, id: usize, d: &Design) -> Result<Painted>;  // pictures and notes
-  pub fn thumbnail(&self, id: usize, p: &[Picture], back: bool, size: u32) -> Result<Vec<u8>>; // RGBA, no GPU needed
-  pub fn touch_up_files(&self, id: usize, d: &Design) -> Result<Vec<(String, Vec<u8>)>>;
-  pub fn read_touch_up(&self, id: usize, name: &str, bytes: &[u8]) -> Result<TouchUp>;
-  pub fn rio_pack(&self, d: &Design, out: &Path) -> Result<Report>;
-  pub fn league_pictures(&self, d: &Design, out: &Path, overlay: bool) -> Result<Report>;
-}
+Art { name, bytes, use }     Art::read(name, bytes) -> Result<Art>      art.picture() -> Result<(w, h, rgba)>    // PNG, JPEG, WebP or PSD
+starters() -> Vec<Starter { id, name, colors: Vec<(what, rgb)> }>       Chosen { id, colors }
+Design { version, name, art, logo, starter: Option<Chosen>, cloth: Option<rgb>, keepOnePart, own: { id: Own { look, touchUps } } }
+Design::from_json / to_json      flat(&design) -> (2048, 2048, rgba)    template(Option<&design>, psd) -> bytes
+Game::open(path, cache)          Game::clear_cache(cache)               // the app gives its cache folder; Game is Send + Sync
+characters()  model(id, far) -> Vec<Part>  stock(id)  paint(id, &design) -> Painted { pictures, notes }  thumbnail(id, &pictures, back, size)
+touch_up_files(id, &design) -> Vec<(name, bytes)>                       read_touch_up(id, &design, name, bytes) -> Vec<TouchUp>
+rio_pack(&design, out) -> Report                                        league_pictures(&design, out, overlay) -> Report
 ```
-**Asked for by App (23 December, evening).** Engine may change names and details; write the final form here.
-```rust
-pub struct Design {            // Default = nothing chosen. serde. A file from another version is refused with a clear sentence.
-  pub version: u32, pub name: String,
-  pub art: Option<Art>,        // the artist's image
-  pub logo: Option<Art>,
-  pub starter: Option<Chosen>, // Chosen { id: String, colors: Vec<[u8; 3]> }. Either art or starter makes the uniform. Art as Fabric or Front lies on the starter, or on `cloth`
-  pub cloth: [u8; 3],          // plain color under everything
-  pub keep_one_part: bool,     // color variants keep one original part. Default true
-  pub own: BTreeMap<usize, Own>, // per character: look: Option<String>, touch_ups: Vec<TouchUp>
-}
-pub struct Art { pub name: String, pub bytes: Vec<u8> /* the file as it came: PNG, JPEG or PSD; base64 in serde */, pub r#use: ImageUse }
-impl Art { pub fn read(name: &str, bytes: Vec<u8>) -> Result<Art>; // checks it, guesses `use` (2048 x 2048 with our areas = Template). PSD: its flattened image
-           pub fn picture(&self) -> Result<(u32, u32, Vec<u8>)>; }  // RGBA, for the preview
-pub struct Starter { pub id: &'static str, pub name: &'static str, pub colors: Vec<(&'static str, [u8; 3])> } // "Body", "Stripes", "Trim": plain words
-pub fn starters() -> Vec<Starter>;                                  // 8 to 12
-pub fn flat(d: &Design) -> Result<(u32, u32, Vec<u8>)>;             // the whole design as a flat 2048 x 2048 template: gallery pictures and "Go on in Photoshop"
-pub fn template(psd: bool) -> Result<Vec<u8>>;                      // the empty labeled template
-// Game: Send + Sync. Game::open takes the .iso or the extracted folder. Mesh: Vec<Part { positions, normals, uvs: Vec<f32>, texture: usize, wrap: (Wrap, Wrap), see_through: bool }>
-```
+**Photoshop.** The template PSD keeps every label and mark in the gaps *between* the areas, and the lines inside an area (collar, belt, center) are Photoshop ruler guides,
+which are never part of a picture. So the flattened image can be read as it is: there is no guide layer over the art that somebody could forget to hide.
+
 `thumbnail` returns RGBA with a transparent background, `size` high and `size * 3 / 4` wide, the character upright and centered, the same scale for front and back.
 
 All calls are safe from several threads. `paint` for one prepared character should feel instant (goal: under 0.3 s). The full wall should fill in under 30 s the first time and
