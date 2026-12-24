@@ -993,10 +993,11 @@ mod tests {
         };
         assert!(post(&address, &key, "/api/state", 0).starts_with("HTTP/1.1 200"));
         assert!(post(&address, &key, "/api/state", 0).contains(crate::VERSION));
-        assert!(include_str!("../docs/START_HERE.txt").starts_with(&format!(
-            "UNIFORM MAKER {}\n",
-            crate::VERSION.to_uppercase()
-        )));
+        // Git may give Windows other line ends
+        assert_eq!(
+            include_str!("../docs/START_HERE.txt").lines().next(),
+            Some(format!("UNIFORM MAKER {}", crate::VERSION.to_uppercase()).as_str())
+        );
         for denied in [
             post("evil.example", &key, "/api/state", 0),
             post(&address, "", "/api/state", 0),
