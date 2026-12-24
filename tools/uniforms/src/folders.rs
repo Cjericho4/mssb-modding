@@ -73,9 +73,13 @@ fn places() -> Vec<Value> {
 /// Folders, and the files that fit what is being chosen: "game", "picture" or "folder".
 pub fn browse(path: &str, want: &str) -> Result<Value> {
     let start = match path.trim().trim_matches('"') {
-        "" => usual(if want == "game" { "Downloads" } else { "Desktop" })
-            .or_else(std::env::home_dir)
-            .unwrap_or_else(|| "/".into()),
+        "" => usual(if want == "game" {
+            "Downloads"
+        } else {
+            "Desktop"
+        })
+        .or_else(std::env::home_dir)
+        .unwrap_or_else(|| "/".into()),
         p => p.into(),
     };
     let real = paths::real(&start).map_err(|_| err("That folder is not there."))?;
@@ -168,17 +172,25 @@ fn rio_places() -> Vec<PathBuf> {
 }
 #[cfg(not(windows))]
 fn rio_places() -> Vec<PathBuf> {
-    let Some(home) = std::env::home_dir() else { return vec![] };
+    let Some(home) = std::env::home_dir() else {
+        return vec![];
+    };
     if cfg!(target_os = "macos") {
         return vec![home.join("Library/Application Support/Project Rio")];
     }
-    vec![home.join(".project-rio"), home.join(".local/share/project-rio")]
+    vec![
+        home.join(".project-rio"),
+        home.join(".local/share/project-rio"),
+    ]
 }
 
 /// The pack folder for what the person picked: Rio's user folder, its TexturePacks folder, or a portable Rio's program folder.
 pub fn pack_folder(picked: &Path) -> Result<PathBuf> {
     let picked = paths::real(picked).map_err(|_| err("That folder is not there."))?;
-    if picked.file_name().is_some_and(|n| n.eq_ignore_ascii_case("TexturePacks")) {
+    if picked
+        .file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case("TexturePacks"))
+    {
         return Ok(picked);
     }
     let is_user = |p: &Path| p.join("Config").is_dir() || p.join("TexturePacks").is_dir();
@@ -198,7 +210,12 @@ pub fn pack_folder(picked: &Path) -> Result<PathBuf> {
 pub fn clean_name(name: &str) -> Result<String> {
     let name = name.trim().trim_end_matches('.');
     let odd = |c: char| c.is_control() || r#"<>:"/\|?*"#.contains(c);
-    let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
     let device = ["CON", "PRN", "AUX", "NUL"].contains(&&*stem)
         || (stem.len() == 4
             && (stem.starts_with("COM") || stem.starts_with("LPT"))
@@ -230,7 +247,9 @@ pub fn put<T>(
             target.file_name().unwrap_or_default().to_string_lossy()
         )));
     }
-    let desk = tempfile::Builder::new().prefix(".uniform-maker-").tempdir_in(parent)?;
+    let desk = tempfile::Builder::new()
+        .prefix(".uniform-maker-")
+        .tempdir_in(parent)?;
     let new = desk.path().join("new");
     let result = make(&new)?;
     if old {
@@ -257,7 +276,17 @@ mod tests {
             assert_eq!(clean_name(good).unwrap(), good);
         }
         assert_eq!(clean_name(" Reds. ").unwrap(), "Reds");
-        for bad in ["", "a/b", "a|b", "..", ".x", "CON", "com1.x", "a..b", &"x".repeat(90)] {
+        for bad in [
+            "",
+            "a/b",
+            "a|b",
+            "..",
+            ".x",
+            "CON",
+            "com1.x",
+            "a..b",
+            &"x".repeat(90),
+        ] {
             assert!(clean_name(bad).is_err(), "{bad}");
         }
     }
@@ -291,7 +320,11 @@ mod tests {
         fs::write(other.join("a.png"), "x").unwrap();
         assert!(put(&other, ours, make("three")).is_err());
         assert_eq!(fs::read_dir(&other).unwrap().count(), 1);
-        assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 2, "nothing is left behind");
+        assert_eq!(
+            fs::read_dir(temp.path()).unwrap().count(),
+            2,
+            "nothing is left behind"
+        );
     }
 
     #[test]
@@ -323,7 +356,10 @@ mod tests {
     #[test]
     fn windows_variables() {
         let var = |n: &str| (n == "USERPROFILE").then(|| r"C:\Users\Ann".into());
-        assert_eq!(expand(r"%USERPROFILE%\OneDrive\Desktop", var), PathBuf::from(r"C:\Users\Ann\OneDrive\Desktop"));
+        assert_eq!(
+            expand(r"%USERPROFILE%\OneDrive\Desktop", var),
+            PathBuf::from(r"C:\Users\Ann\OneDrive\Desktop")
+        );
         assert_eq!(expand(r"D:\Art", var), PathBuf::from(r"D:\Art"));
     }
 }

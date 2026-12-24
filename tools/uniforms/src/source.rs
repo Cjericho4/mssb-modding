@@ -19,6 +19,8 @@ pub trait Source: Send + Sync {
         name: &str,
         bytes: &[u8],
     ) -> Result<Vec<TouchUp>>;
+    /// Every character and picture that has this Rio name. Empty: nobody has it.
+    fn read_named(&self, d: &Design, name: &str, bytes: &[u8]) -> Result<Vec<(usize, TouchUp)>>;
     fn rio_pack(&self, d: &Design, out: &Path) -> Result<Report>;
     fn league_pictures(&self, d: &Design, out: &Path, overlay: bool) -> Result<Report>;
     fn read_art(&self, name: &str, bytes: Vec<u8>) -> Result<Art> {
@@ -68,6 +70,9 @@ impl Source for Game {
         bytes: &[u8],
     ) -> Result<Vec<TouchUp>> {
         Game::read_touch_up(self, id, d, name, bytes)
+    }
+    fn read_named(&self, d: &Design, name: &str, bytes: &[u8]) -> Result<Vec<(usize, TouchUp)>> {
+        Game::read_named(self, d, name, bytes)
     }
     fn rio_pack(&self, d: &Design, out: &Path) -> Result<Report> {
         Game::rio_pack(self, d, out)

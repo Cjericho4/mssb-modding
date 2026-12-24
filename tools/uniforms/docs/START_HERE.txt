@@ -41,12 +41,20 @@ ONE CHARACTER BY HAND
 Click a character, then "Save the pictures to paint". A folder opens.
 Paint in the files and save. Only what you changed is kept.
 
+TEXTURES YOU ALREADY HAVE
+Drop finished textures with Rio's own names (tex1_...png), or a whole folder
+of them. Each one goes to its character. Pictures from a league pack have
+changed names and cannot be matched. Use the untagged ones.
+
 SAVE AND EXPORT
 "Save design" makes a small file with only your own work. You can send it
 to anybody.
 "Export" puts the finished pack into Project Rio, or saves pictures for
 League Desk. A pack for Project Rio gives each character one look, for both
 teams. For two different uniforms in one game, use League Desk.
+Please do not post a finished pack: it contains pictures made from your game.
+Send the design file instead. Each player opens it here and makes the pack
+from their own game.
 
 CLOSE IT
 Use the button with three dots, top right, then "Quit Uniform Maker".

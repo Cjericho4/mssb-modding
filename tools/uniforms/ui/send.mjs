@@ -5,7 +5,7 @@ import {pick} from "./pick.mjs";
 let folder=localStorage.getItem("export-folder") || "",rio=localStorage.getItem("rio-folder") || "";
 const line=(text,...kids)=>el("label",{className:"field"},el("span",{textContent:text}),...kids);
 
-export async function send(state,named) {
+export async function send(state,named,saveDesign) {
   const d=$("dialog"),found=rio || await ask("rio");
   let way="rio",overlay=true;
   const name=el("input",{type:"text",maxLength:60,value:state.name || "My uniform"});
@@ -62,7 +62,8 @@ export async function send(state,named) {
     d.replaceChildren(head(way==="rio" ? (r.replaced ? "Updated in Project Rio" : "Added to Project Rio") : "Saved"),el("div",{className:"in"},
       el("ol",{className:"steps"},...steps.map(s=>el("li",{textContent:s}))),
       ...(way==="league" ? [] : [el("p",{textContent:"This pack gives each character one look for both teams. For two different uniforms in one game, export for League Desk."}),
-        el("p",{className:"quiet",textContent:"Everybody who should see the uniform needs this folder. It contains parts of the game, so give it only to people who own the game."})]),
+        el("div",{className:"share"},el("p",{textContent:"This pack contains pictures made from your game, so please don't post it. To share a uniform, send the design file instead: each player opens it here and makes the pack from their own game."}),
+          el("button",{type:"button",textContent:"Save design",onclick:saveDesign}))]),
       ...r.notes.map(n=>el("p",{className:"quiet",textContent:n}))),
       el("footer",{},el("button",{type:"button",textContent:"Show the folder",onclick:act(()=>ask("show",{path:r.folder}))}),el("button",{type:"button",className:"main",textContent:"Done",onclick:()=>d.close()})));
   }

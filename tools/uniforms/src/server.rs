@@ -92,7 +92,9 @@ fn packed(head: &Value, data: &[u8]) -> Answer {
 fn pictures<'a>(list: impl Iterator<Item = &'a Picture>) -> Answer {
     let (mut head, mut data) = (Vec::new(), Vec::new());
     for p in list {
-        head.push(json!({"texture": p.texture, "width": p.width, "height": p.height, "at": data.len()}));
+        head.push(
+            json!({"texture": p.texture, "width": p.width, "height": p.height, "at": data.len()}),
+        );
         data.extend(p.rgba.iter());
     }
     packed(&json!(head), &data)
@@ -111,7 +113,7 @@ fn state(t: &Table) -> Value {
         "game": t.game.as_ref().map(|g| g.0.file_name().map_or_else(|| g.0.display().to_string(), |n| n.to_string_lossy().into_owned())),
         "name": d.name, "art": d.art.as_ref().map(art), "logo": d.logo.as_ref().map(art), "starter": d.starter, "cloth": d.cloth,
         "keepOnePart": d.keep_one_part, "mirroredLogo": d.mirrored_logo, "own": own, "stamps": t.stamps, "flat": t.flat, "canUndo": t.can_undo(),
-        "unsaved": t.design != t.saved, "news": t.news,
+        "unsaved": t.design != t.saved, "mayHoldGameArt": d.may_hold_game_art(), "news": t.news,
         "watched": t.watched.iter().map(|w| json!({
             "slot": w.slot, "path": w.path, "file": w.path.file_name().map(|n| n.to_string_lossy().into_owned()),
             "problem": w.problem, "updates": w.updates,
@@ -128,7 +130,12 @@ impl Server {
     pub fn bind(port: u16, home: Option<PathBuf>) -> Result<Self> {
         let seed = std::collections::hash_map::RandomState::new();
         let key = (0..2)
-            .map(|i| format!("{:016x}", std::hash::BuildHasher::hash_one(&seed, (i, std::process::id()))))
+            .map(|i| {
+                format!(
+                    "{:016x}",
+                    std::hash::BuildHasher::hash_one(&seed, (i, std::process::id()))
+                )
+            })
             .collect();
         Ok(Self {
             listener: TcpListener::bind((Ipv4Addr::LOCALHOST, port))?,
@@ -143,7 +150,11 @@ impl Server {
 
     /// The address to open, with the key that lets this window talk to the program.
     pub fn url(&self) -> Result<String> {
-        Ok(format!("http://{}/#{}", self.listener.local_addr()?, self.key))
+        Ok(format!(
+            "http://{}/#{}",
+            self.listener.local_addr()?,
+            self.key
+        ))
     }
 
     /// Return when no page has called for ten minutes. Sleep does not count, so a closed laptop keeps its window.
@@ -174,7 +185,8 @@ impl Server {
         let game: Arc<dyn Source> = if self.invented && path.ends_with(invented::NAME) {
             Arc::new(Invented)
         } else {
-            let path = paths::real(path).map_err(|_| err("Your game is not where it was. Choose it again."))?;
+            let path = paths::real(path)
+                .map_err(|_| err("Your game is not where it was. Choose it again."))?;
             fs::create_dir_all(self.cache())?;
             Arc::new(Game::open(&path, &self.cache())?)
         };
@@ -188,11 +200,17 @@ impl Server {
     /// The game from last time.
     fn last_game(&self) -> Option<PathBuf> {
         let text = fs::read_to_string(self.desk.home.as_ref()?.join("game.txt")).ok()?;
-        Some(text.trim().into()).filter(|p: &PathBuf| p.exists() || (self.invented && p.ends_with(invented::NAME)))
+        Some(text.trim().into())
+            .filter(|p: &PathBuf| p.exists() || (self.invented && p.ends_with(invented::NAME)))
     }
 
     /// Write a folder and leave our note in it.
-    fn write_folder(&self, target: &Path, text: &str, make: impl FnOnce(&Path) -> Result<Report>) -> Result<Value> {
+    fn write_folder(
+        &self,
+        target: &Path,
+        text: &str,
+        make: impl FnOnce(&Path) -> Result<Report>,
+    ) -> Result<Value> {
         let _one = desk::lock(&self.writing);
         let ours = |p: &Path| p.join(NOTE).is_file();
         let (report, replaced) = folders::put(target, ours, |p| {
@@ -201,16 +219,27 @@ impl Server {
             Ok(r)
         })?;
         desk::lock(&self.made).push(target.into());
-        Ok(json!({"folder": target, "files": report.files, "characters": report.characters, "notes": report.notes, "replaced": replaced}))
+        Ok(
+            json!({"folder": target, "files": report.files, "characters": report.characters, "notes": report.notes, "replaced": replaced}),
+        )
     }
 
     fn character_folder(&self, id: usize) -> Result<PathBuf> {
         let game = self.desk.game()?;
-        let who = game.characters().into_iter().find(|c| c.id == id).ok_or_else(|| err("Unknown character."))?;
+        let who = game
+            .characters()
+            .into_iter()
+            .find(|c| c.id == id)
+            .ok_or_else(|| err("Unknown character."))?;
         let t = self.desk.table();
         let design = folders::clean_name(&t.design.name).unwrap_or_else(|_| "My uniform".into());
-        let base = folders::usual("Documents").or_else(std::env::home_dir).ok_or_else(|| err("There is no Documents folder."))?;
-        Ok(base.join("Uniform Maker").join(design).join(folders::clean_name(&who.name)?))
+        let base = folders::usual("Documents")
+            .or_else(std::env::home_dir)
+            .ok_or_else(|| err("There is no Documents folder."))?;
+        Ok(base
+            .join("Uniform Maker")
+            .join(design)
+            .join(folders::clean_name(&who.name)?))
     }
 
     fn call(&self, url: &str, name: &str, bytes: Vec<u8>) -> Result<Answer> {
@@ -252,7 +281,11 @@ impl Server {
                 json!({"characters": game.characters(), "starters": game.starters()})
             }
             "/api/art" | "/api/logo" => {
-                let slot = if url == "/api/art" { Slot::Art } else { Slot::Logo };
+                let slot = if url == "/api/art" {
+                    Slot::Art
+                } else {
+                    Slot::Logo
+                };
                 desk.take(slot, Path::new(name), bytes)?;
                 desk.stop_watching(slot);
                 Value::Null
@@ -386,7 +419,11 @@ impl Server {
                 let i: Input = body(&bytes)?;
                 let size = i.size.clamp(32, 640);
                 let game = desk.game()?;
-                let (stamp, painted) = if i.original { (0, None) } else { desk.paint(i.id).map(|p| (p.0, Some(p.1)))? };
+                let (stamp, painted) = if i.original {
+                    (0, None)
+                } else {
+                    desk.paint(i.id).map(|p| (p.0, Some(p.1)))?
+                };
                 let list = painted.as_ref().map_or(&[][..], |p| &p.pictures);
                 let mut data = game.thumbnail(i.id, list, false, size)?;
                 data.extend(game.thumbnail(i.id, list, true, size)?);
@@ -420,7 +457,13 @@ impl Server {
                 return Ok(if i.original {
                     pictures(desk.game()?.stock(i.id)?.iter().filter(|p| p.far == i.far))
                 } else {
-                    pictures(desk.paint(i.id)?.1.pictures.iter().filter(|p| p.far == i.far))
+                    pictures(
+                        desk.paint(i.id)?
+                            .1
+                            .pictures
+                            .iter()
+                            .filter(|p| p.far == i.far),
+                    )
                 });
             }
             // A small picture of the uploaded image or logo, or of a starter in the artist's colors.
@@ -443,7 +486,10 @@ impl Server {
                 };
                 let (w, h, rgba) = match (art, i.starter) {
                     (Some(a), _) => game.picture(&a)?,
-                    (_, Some(s)) => game.flat(&Design { starter: Some(s), ..Design::default() })?,
+                    (_, Some(s)) => game.flat(&Design {
+                        starter: Some(s),
+                        ..Design::default()
+                    })?,
                     _ => return Err(err("There is no picture yet.")),
                 };
                 let (w, h, rgba) = smaller(w, h, rgba, i.size.clamp(16, 1024));
@@ -477,7 +523,9 @@ impl Server {
                 for (name, data) in &files {
                     let file = folder.join(name);
                     if fs::read(&file).is_ok_and(|old| old != *data) {
-                        let kept = (1..).map(|i| folder.join(format!("Earlier {i}")).join(name)).find(|p| !p.exists());
+                        let kept = (1..)
+                            .map(|i| folder.join(format!("Earlier {i}")).join(name))
+                            .find(|p| !p.exists());
                         if let Some(kept) = kept {
                             fs::create_dir_all(kept.parent().unwrap_or(&folder))?;
                             fs::rename(&file, kept)?;
@@ -492,16 +540,67 @@ impl Server {
             }
             // A painted file dropped onto a character.
             "/api/painted" => {
-                let (id, name) = name.split_once('/').ok_or_else(|| err("Unknown character."))?;
+                let (id, name) = name
+                    .split_once('/')
+                    .ok_or_else(|| err("Unknown character."))?;
                 let id = id.parse().map_err(|_| err("Unknown character."))?;
                 desk.take(Slot::Character(id), Path::new(name), bytes)?;
                 Value::Null
+            }
+            // Finished textures with Rio's own names: each goes to the characters that have it. All of them are one step for Undo.
+            "/api/named" => {
+                #[derive(Deserialize)]
+                struct File {
+                    name: String,
+                    size: usize,
+                }
+                let bad = || err("The page sent something unreadable.");
+                let from = bytes
+                    .get(..4)
+                    .and_then(|b| b.try_into().ok())
+                    .map(|b| u32::from_le_bytes(b) as usize + 4)
+                    .ok_or_else(bad)?;
+                let files: Vec<File> = body(bytes.get(4..from).ok_or_else(bad)?)?;
+                let game = desk.game()?;
+                let design = desk.table().design.clone();
+                let people = game.characters();
+                let (mut at, mut new) = (from, Vec::new());
+                let (mut unknown, mut problems) = (Vec::new(), Vec::new());
+                for f in files {
+                    let end = at.checked_add(f.size).ok_or_else(bad)?;
+                    let data = bytes.get(at..end).ok_or_else(bad)?;
+                    at = end;
+                    match game.read_named(&design, &f.name, data) {
+                        Ok(list) if list.is_empty() => unknown.push(f.name),
+                        Ok(list) => new.extend(list),
+                        Err(e) => problems.push(json!({"name": f.name, "problem": e.message})),
+                    }
+                }
+                let ids: std::collections::BTreeSet<usize> = new.iter().map(|n| n.0).collect();
+                let added: Vec<&String> = people
+                    .iter()
+                    .filter(|p| ids.contains(&p.id))
+                    .map(|p| &p.name)
+                    .collect();
+                if !new.is_empty() {
+                    desk.change(Step::Whole, |d| {
+                        for (id, t) in new {
+                            let own = d.own.entry(id).or_default();
+                            own.touch_ups
+                                .retain(|o| (o.texture, o.far) != (t.texture, t.far));
+                            own.touch_ups.push(t);
+                        }
+                        Ok(())
+                    })?;
+                }
+                json!({"added": added, "unknown": unknown, "problems": problems})
             }
             "/api/save" => {
                 return Ok(Answer::Bytes("application/json", desk.save()?.into_bytes()));
             }
             "/api/open" => {
-                let text = String::from_utf8(bytes).map_err(|_| err("This file is not a Uniform Maker design."))?;
+                let text = String::from_utf8(bytes)
+                    .map_err(|_| err("This file is not a Uniform Maker design."))?;
                 desk.open(Design::from_json(&text)?)?;
                 Value::Null
             }
@@ -524,8 +623,16 @@ impl Server {
                 let name = folders::clean_name(&i.name)?;
                 let game = desk.game()?;
                 let d = desk.table().design.clone();
-                if d.art.is_none() && d.starter.is_none() && d.logo.is_none() && d.cloth.is_none() {
-                    return Err(err("There is no uniform yet. Drop an image or choose a design first."));
+                let own = d.own.values().any(|o| !o.touch_ups.is_empty());
+                if !own
+                    && d.art.is_none()
+                    && d.starter.is_none()
+                    && d.logo.is_none()
+                    && d.cloth.is_none()
+                {
+                    return Err(err(
+                        "There is no uniform yet. Drop an image or choose a design first.",
+                    ));
                 }
                 match &*i.kind {
                     "rio" | "pack" => {
@@ -542,9 +649,16 @@ impl Server {
                         self.write_folder(&parent.join(&name), PACK_NOTE, |p| game.rio_pack(&d, p))?
                     }
                     "league" => {
-                        let parent = paths::real(&i.folder).map_err(|_| err("That folder is not there."))?;
-                        let note = if i.overlay { OVERLAY_NOTE } else { REPLACE_NOTE };
-                        self.write_folder(&parent.join(&name), note, |p| game.league_pictures(&d, p, i.overlay))?
+                        let parent =
+                            paths::real(&i.folder).map_err(|_| err("That folder is not there."))?;
+                        let note = if i.overlay {
+                            OVERLAY_NOTE
+                        } else {
+                            REPLACE_NOTE
+                        };
+                        self.write_folder(&parent.join(&name), note, |p| {
+                            game.league_pictures(&d, p, i.overlay)
+                        })?
                     }
                     _ => return Err(err("Choose what to export.")),
                 }
@@ -598,7 +712,10 @@ impl Server {
                 return Ok(());
             }
             let mut words = line.split_whitespace();
-            let (method, url) = (words.next().unwrap_or("").to_owned(), words.next().unwrap_or("").to_owned());
+            let (method, url) = (
+                words.next().unwrap_or("").to_owned(),
+                words.next().unwrap_or("").to_owned(),
+            );
             let mut heads = HashMap::new();
             for _ in 0..100 {
                 let mut l = String::new();
@@ -612,7 +729,12 @@ impl Server {
             let out = r.get_ref().try_clone()?;
             // Another website cannot know the address and the key together.
             if head("host") != host || (method == "POST" && head("x-key") != self.key) {
-                return reply(&out, "403 Forbidden", "text/plain", b"Open Uniform Maker again.");
+                return reply(
+                    &out,
+                    "403 Forbidden",
+                    "text/plain",
+                    b"Open Uniform Maker again.",
+                );
             }
             self.seen.store(true, Ordering::Relaxed);
             if method != "POST" {
@@ -624,19 +746,37 @@ impl Server {
             }
             let size: usize = head("content-length").parse().unwrap_or(0);
             if size > LARGEST {
-                return reply(&out, "413 Too Large", "application/json", br#"{"error":"That file is larger than 256 MB. Save a smaller copy."}"#);
+                return reply(
+                    &out,
+                    "413 Too Large",
+                    "application/json",
+                    br#"{"error":"That file is larger than 256 MB. Save a smaller copy."}"#,
+                );
             }
             let mut bytes = vec![0; size];
             r.read_exact(&mut bytes)?;
             let name = decode(head("x-name"));
             // A fault in one picture must not end the program.
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.call(&url, &name, bytes)))
-                .unwrap_or_else(|_| Err(err("Something went wrong inside Uniform Maker. Your design is safe.")));
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.call(&url, &name, bytes)
+            }))
+            .unwrap_or_else(|_| {
+                Err(err(
+                    "Something went wrong inside Uniform Maker. Your design is safe.",
+                ))
+            });
             self.seen.store(true, Ordering::Relaxed);
             match result {
-                Ok(Answer::Json(v)) => reply(&out, "200 OK", "application/json", v.to_string().as_bytes())?,
+                Ok(Answer::Json(v)) => {
+                    reply(&out, "200 OK", "application/json", v.to_string().as_bytes())?
+                }
                 Ok(Answer::Bytes(kind, data)) => reply(&out, "200 OK", kind, &data)?,
-                Err(e) => reply(&out, "400 Bad Request", "application/json", json!({"error": e.message}).to_string().as_bytes())?,
+                Err(e) => reply(
+                    &out,
+                    "400 Bad Request",
+                    "application/json",
+                    json!({"error": e.message}).to_string().as_bytes(),
+                )?,
             }
         }
     }
@@ -646,7 +786,9 @@ const PACK_NOTE: &str = "A uniform for every character, for Project Rio.
 
 Each character has one look here, for both teams. For two different uniforms in one game, use League Desk.
 In Rio: Textures, tick Load Custom Textures, Refresh, pick this pack on the left, Add, Apply.
-Everybody who should see it needs this folder.
+
+This pack contains pictures made from your game, so please don't post it. To share the uniform, send the design file instead
+(Save design in Uniform Maker). Each player opens it there and makes the pack from their own game.
 
 Uniform Maker replaces this folder when you export again under the same name. Do not keep your own files in it.
 ";
@@ -666,7 +808,12 @@ fn decode(text: &str) -> String {
     let b = text.as_bytes();
     let (mut out, mut i) = (Vec::new(), 0);
     while i < b.len() {
-        let hex = (b[i] == b'%').then(|| text.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())).flatten();
+        let hex = (b[i] == b'%')
+            .then(|| {
+                text.get(i + 1..i + 3)
+                    .and_then(|h| u8::from_str_radix(h, 16).ok())
+            })
+            .flatten();
         out.push(hex.unwrap_or(b[i]));
         i += if hex.is_some() { 3 } else { 1 };
     }
@@ -678,7 +825,10 @@ fn smaller(w: u32, h: u32, rgba: Vec<u8>, most: u32) -> (u32, u32, Vec<u8>) {
         return (w, h, rgba);
     }
     let k = most as f64 / w.max(h) as f64;
-    let (nw, nh) = (((w as f64 * k) as u32).max(1), ((h as f64 * k) as u32).max(1));
+    let (nw, nh) = (
+        ((w as f64 * k) as u32).max(1),
+        ((h as f64 * k) as u32).max(1),
+    );
     match image::RgbaImage::from_raw(w, h, rgba) {
         Some(p) => (nw, nh, image::imageops::thumbnail(&p, nw, nh).into_raw()),
         None => (0, 0, vec![]),
@@ -715,7 +865,11 @@ mod tests {
         server.invented = true;
         let server = Arc::new(server);
         let url = server.url().unwrap();
-        let (address, key) = url.strip_prefix("http://").unwrap().split_once("/#").unwrap();
+        let (address, key) = url
+            .strip_prefix("http://")
+            .unwrap()
+            .split_once("/#")
+            .unwrap();
         let running = server.clone();
         std::thread::spawn(move || running.run());
         (server, address.into(), key.into())
@@ -739,7 +893,9 @@ mod tests {
     fn only_the_window_can_talk_to_it() {
         let (_s, address, key) = start(None);
         let post = |host: &str, key: &str, path: &str, size: usize| {
-            let r = format!("POST {path} HTTP/1.1\r\nHost: {host}\r\nX-Key: {key}\r\nContent-Length: {size}\r\n\r\n");
+            let r = format!(
+                "POST {path} HTTP/1.1\r\nHost: {host}\r\nX-Key: {key}\r\nContent-Length: {size}\r\n\r\n"
+            );
             String::from_utf8_lossy(&ask(&address, r.as_bytes())).into_owned()
         };
         assert!(post(&address, &key, "/api/state", 0).starts_with("HTTP/1.1 200"));
@@ -747,12 +903,19 @@ mod tests {
             post("evil.example", &key, "/api/state", 0),
             post(&address, "", "/api/state", 0),
             post(&address, "wrong", "/api/quit", 0),
-            String::from_utf8_lossy(&ask(&address, b"GET / HTTP/1.1\r\nHost: evil.example\r\n\r\n")).into_owned(),
+            String::from_utf8_lossy(&ask(
+                &address,
+                b"GET / HTTP/1.1\r\nHost: evil.example\r\n\r\n",
+            ))
+            .into_owned(),
         ] {
             assert!(denied.starts_with("HTTP/1.1 403"), "{denied}");
         }
         assert!(post(&address, &key, "/api/art", LARGEST + 1).starts_with("HTTP/1.1 413"));
-        let page = ask(&address, format!("GET / HTTP/1.1\r\nHost: {address}\r\n\r\n").as_bytes());
+        let page = ask(
+            &address,
+            format!("GET / HTTP/1.1\r\nHost: {address}\r\n\r\n").as_bytes(),
+        );
         let page = String::from_utf8_lossy(&page);
         assert!(page.contains("Uniform Maker") && !page.contains(&key));
         assert!(post(&address, &key, "/api/characters", 0).contains("Choose your game first"));
@@ -766,31 +929,59 @@ mod tests {
         let call = |url: &str, v: Value| s.call(url, "", v.to_string().into_bytes());
         let rio = temp.path().join("Rio");
         fs::create_dir_all(rio.join("Config")).unwrap();
-        let export = |kind: &str, folder: &Path, name: &str| call("/api/export", json!({"kind": kind, "folder": folder, "name": name}));
-        assert!(export("rio", &rio, "Reds").err().unwrap().message.contains("no uniform yet"));
+        let export = |kind: &str, folder: &Path, name: &str| {
+            call(
+                "/api/export",
+                json!({"kind": kind, "folder": folder, "name": name}),
+            )
+        };
+        assert!(
+            export("rio", &rio, "Reds")
+                .err()
+                .unwrap()
+                .message
+                .contains("no uniform yet")
+        );
         let png = mssb_clone_core::custom_textures::rgba_png(2, 2, &[200; 16]).unwrap();
         s.call("/api/art", "My shirt.png", png).unwrap();
         let state = json_of(call("/api/state", json!({})).unwrap());
-        assert_eq!(state["art"], json!({"name": "My shirt.png", "use": "fabric"}));
+        assert_eq!(
+            state["art"],
+            json!({"name": "My shirt.png", "use": "fabric"})
+        );
         let packs = rio.join("TexturePacks");
         fs::create_dir(&packs).unwrap();
         fs::create_dir(packs.join("Other")).unwrap();
         fs::write(packs.join("Other").join("a.png"), "x").unwrap();
         let one = json_of(export("rio", &rio, "Reds").unwrap());
         assert_eq!(one["replaced"], false);
-        assert_eq!(json_of(export("rio", &packs, "Reds").unwrap())["replaced"], true);
+        assert_eq!(
+            json_of(export("rio", &packs, "Reds").unwrap())["replaced"],
+            true
+        );
         assert!(export("rio", &packs, "Other").is_err());
         assert!(export("rio", temp.path(), "Reds").is_err());
-        let mut names: Vec<_> = fs::read_dir(&packs).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        let mut names: Vec<_> = fs::read_dir(&packs)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
         names.sort();
         assert_eq!(names, ["Other", "Reds"]);
         assert!(packs.join("Reds").join(NOTE).is_file());
-        assert_eq!(fs::read_dir(rio.join("Config")).unwrap().count(), 0, "no setting of Rio is touched");
+        assert_eq!(
+            fs::read_dir(rio.join("Config")).unwrap().count(),
+            0,
+            "no setting of Rio is touched"
+        );
         // Saved, forgotten and opened again.
-        let Answer::Bytes(_, text) = call("/api/save", json!({})).unwrap() else { panic!() };
+        let Answer::Bytes(_, text) = call("/api/save", json!({})).unwrap() else {
+            panic!()
+        };
         call("/api/new", json!({})).unwrap();
         s.call("/api/open", "", text.clone()).unwrap();
-        let Answer::Bytes(_, again) = call("/api/save", json!({})).unwrap() else { panic!() };
+        let Answer::Bytes(_, again) = call("/api/save", json!({})).unwrap() else {
+            panic!()
+        };
         assert_eq!(text, again);
         assert!(call("/api/show", json!({"path": temp.path()})).is_err());
     }

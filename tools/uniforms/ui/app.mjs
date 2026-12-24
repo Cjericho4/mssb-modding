@@ -7,7 +7,7 @@ let state={rev:0,stamps:[],own:{},watched:[]},people=[],starters=[],one=null,far
 const wall=new Wall(id=>open(id),id=>{if (id===one) about();}),screen=s=>document.body.dataset.screen=s;
 const hex=c=>"#"+c.map(v=>v.toString(16).padStart(2,"0")).join(""),rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 const change=act(d=>ask("change",d)),watchOf=slot=>state.watched.find(w=>JSON.stringify(w.slot)===JSON.stringify(slot));
-const started=()=>!!(state.art || state.logo || state.starter || state.cloth);
+const started=()=>!!(state.art || state.logo || state.starter || state.cloth || Object.values(state.own).some(o=>o.touched));
 
 /* ---- the program's news ---- */
 async function follow() {
@@ -220,8 +220,8 @@ function about() {
   if (own?.touched) paintBox.append(el("button",{type:"button",className:"link",textContent:"Back to automatic",onclick:act(async()=>{
     if (await question(`Remove your paint from ${p.name}?`,"The automatic uniform comes back. Your files stay in their folder, and Undo brings the paint back.","Keep it","Remove it")==="Remove it") await ask("character",{id:one,forget:true});
   })}));
-  const dropper=el("button",{type:"button",className:"empty",textContent:"Or drop a painted file here"});
-  dropper.addEventListener("click",()=>files(async([f])=>ask("painted",await f.arrayBuffer(),one+"/"+f.name)));
+  const dropper=el("button",{type:"button",className:"empty",textContent:"Or drop painted files here"});
+  dropper.addEventListener("click",()=>files(f=>take(f,slot)));
   target(paintBox,slot);paintBox.append(dropper);
   parts.push(paintBox);box.replaceChildren(...parts);
 }
@@ -235,12 +235,58 @@ async function bytes(file) {
     const b=await new Promise(k=>c.toBlob(k));return [await b.arrayBuffer(),file.name.replace(/\.[^.]*$/,"")+".png"];
   } catch {throw Error(`${file.name} is not a picture. Use a PNG, JPEG or PSD file.`);}
 }
-const take=act(async(file,slot)=>{
-  if (!file) return;
-  if (/\.uniform$/i.test(file.name)) return openDesign(file);
+/** Everything that was dropped, folders with all their files. Must be called while the drop is handled. */
+function dropped(data) {
+  const entries=[...data.items ?? []].map(i=>i.webkitGetAsEntry?.()).filter(Boolean),plain=[...data.files];
+  if (!entries.some(e=>e.isDirectory)) return Promise.resolve(plain);
+  const walk=async e=>{
+    if (e.isFile) return [await new Promise((k,no)=>e.file(k,no))];
+    const reader=e.createReader(),all=[];
+    // A folder gives its files in parts.
+    for (;;) {const part=await new Promise((k,no)=>reader.readEntries(k,no));if (!part.length) break;all.push(...part);}
+    return (await Promise.all(all.map(walk))).flat();
+  };
+  return Promise.all(entries.map(walk)).then(l=>l.flat());
+}
+const NAMED=/^tex1_\d+x\d+_.*\.png$/i,list=(names,most=4)=>names.length>most+1 ? names.slice(0,most).join(", ")+` and ${names.length-most} more` :
+  names.length>1 ? names.slice(0,-1).join(", ")+" and "+names.at(-1) : names[0];
+
+/** Finished textures under Rio's names: each goes to its character. */
+async function named(files) {
+  const added=new Set(),unknown=[],problems=[];let part=[],size=0;
+  const push=async()=>{
+    if (!part.length) return;
+    const head=new TextEncoder().encode(JSON.stringify(part.map(f=>({name:f.name,size:f.size})))),n=new Uint8Array(4);new DataView(n.buffer).setUint32(0,head.length,true);
+    const r=await ask("named",new Blob([n,head,...part]));
+    for (const a of r.added) added.add(a);unknown.push(...r.unknown);problems.push(...r.problems);part=[];size=0;
+  };
+  // The smaller copies of a texture (_mip1 and so on) are made again from the large one.
+  for (const f of files.filter(f=>!/_mip\d+\.png$/i.test(f.name))) {part.push(f);size+=f.size;if (size>120e6) await push();}
+  await push();
+  const good=added.size ? `Added to ${list([...added])}.` : "";
+  if (!unknown.length && !problems.length) return say(good || "There was nothing to add.");
+  const text=[good];
+  if (unknown.length) text.push(`${unknown.length===1 ? `${unknown[0]} belongs` : `${unknown.length} pictures belong`} to no character. Pictures of parks and menus cannot be used here.`);
+  for (const p of problems.slice(0,3)) text.push(`${p.name}: ${p.problem}`);
+  await question(added.size ? "Some pictures were added" : "These pictures could not be matched",text.filter(Boolean).join("\n\n"),"OK");
+}
+
+const take=act(async(files,slot)=>{
+  files=[...files];
+  if (!files.length) return;
+  const design=files.find(f=>/\.uniform$/i.test(f.name));
+  if (design) return openDesign(design);
   if (!state.game) throw Error("Choose your game first, then drop your image.");
-  const [data,name]=await bytes(file);
-  if (typeof slot==="object") await ask("painted",data,slot.character+"/"+name); else await ask(slot,data,name);
+  const textures=files.filter(f=>NAMED.test(f.name));
+  if (textures.length) return named(textures);
+  const pictures=files.filter(f=>/^image\//.test(f.type) || /\.(png|jpe?g|psd|webp)$/i.test(f.name));
+  if (!pictures.length) throw Error(files.length===1 ? `${files[0].name} is not a picture. Use a PNG, JPEG or PSD file.` : "There are no pictures in there.");
+  if (typeof slot==="object") {
+    for (const f of pictures) {const [data,name]=await bytes(f);await ask("painted",data,slot.character+"/"+name);}
+    return;
+  }
+  const [data,name]=await bytes(pictures[0]);await ask(slot,data,name);
+  if (pictures.length>1) say(`Using ${name}. A uniform is made from one image at a time.`);
 });
 const targets=new WeakMap(),target=(e,slot)=>targets.set(e,slot);
 const under=e=>{for (let n=e.target;n;n=n.parentElement) if (targets.has(n)) return n;return null;};
@@ -258,10 +304,11 @@ addEventListener("drop",e=>{
   if (!holds(e)) return;
   e.preventDefault();depth=0;$("over").hidden=true;
   const t=under(e);for (const n of document.querySelectorAll(".near")) n.classList.remove("near");
-  take(e.dataTransfer.files[0],t ? targets.get(t) : "art");
+  const slot=t ? targets.get(t) : "art";
+  dropped(e.dataTransfer).then(f=>take(f,slot),trouble);
 });
 function files(then,accept="image/*,.psd") {
-  const f=$("file");f.accept=accept;f.value="";f.onchange=act(()=>f.files.length ? then([...f.files]) : null);f.click();
+  const f=$("file");f.accept=accept;f.multiple=accept!==".uniform";f.value="";f.onchange=act(()=>f.files.length ? then([...f.files]) : null);f.click();
 }
 async function openDesign(file) {
   if (!state.game) throw Error("Choose your game first, then open the design.");
@@ -299,8 +346,11 @@ menu("quit",async()=>{
 });
 $("undo").addEventListener("click",act(()=>ask("undo")));
 $("open").addEventListener("click",()=>files(([f])=>openDesign(f),".uniform"));
-$("save").addEventListener("click",act(async()=>{save(await ask("save"),(state.name || "My uniform")+".uniform");say("Saved in your downloads. The file holds only your own work, so you can send it to anybody.");}));
-$("export").addEventListener("click",act(()=>send(state,name=>ask("change",{name}))));
+const saveDesign=act(async()=>{
+  if (state.mayHoldGameArt && await question("This design may hold parts of the game","In one of the finished textures you dropped, your own paint could not be told apart from the game's picture. Keep this design file to yourself, or replace that texture with a smaller, not enlarged one.","Cancel","Save anyway")!=="Save anyway") return;
+  save(await ask("save"),(state.name || "My uniform")+".uniform");say(state.mayHoldGameArt ? "Saved in your downloads. Keep this file to yourself." : "Saved in your downloads. The file holds only your own work, so you can send it to anybody.");});
+$("save").addEventListener("click",saveDesign);
+$("export").addEventListener("click",act(()=>send(state,name=>ask("change",{name}),saveDesign)));
 $("name").addEventListener("change",()=>change({name:$("name").value.trim()}));
 $("name").addEventListener("keydown",e=>{if (e.key==="Enter") e.target.blur();});
 $("mirror").addEventListener("change",()=>change({mirroredLogo:$("mirror").checked}));

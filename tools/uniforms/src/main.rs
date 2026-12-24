@@ -23,7 +23,8 @@ const HELP: &str = "Uniform Maker
 fn home() -> Option<PathBuf> {
     let user = std::env::home_dir()?;
     let base = if cfg!(windows) {
-        std::env::var_os("LOCALAPPDATA").map_or_else(|| user.join("AppData").join("Local"), Into::into)
+        std::env::var_os("LOCALAPPDATA")
+            .map_or_else(|| user.join("AppData").join("Local"), Into::into)
     } else if cfg!(target_os = "macos") {
         user.join("Library/Application Support")
     } else {
@@ -53,9 +54,12 @@ fn show(url: &str) {
 fn running(note: &Path) -> Option<String> {
     let url = fs::read_to_string(note).ok()?;
     let (address, key) = url.strip_prefix("http://")?.split_once("/#")?;
-    let mut s = TcpStream::connect_timeout(&address.parse().ok()?, Duration::from_millis(800)).ok()?;
+    let mut s =
+        TcpStream::connect_timeout(&address.parse().ok()?, Duration::from_millis(800)).ok()?;
     s.set_read_timeout(Some(Duration::from_secs(3))).ok()?;
-    let ask = format!("POST /api/state HTTP/1.1\r\nHost: {address}\r\nX-Key: {key}\r\nContent-Length: 0\r\n\r\n");
+    let ask = format!(
+        "POST /api/state HTTP/1.1\r\nHost: {address}\r\nX-Key: {key}\r\nContent-Length: 0\r\n\r\n"
+    );
     s.write_all(ask.as_bytes()).ok()?;
     let mut start = [0; 12];
     s.read_exact(&mut start).ok()?;
@@ -63,7 +67,8 @@ fn running(note: &Path) -> Option<String> {
 }
 
 fn serve(args: &[String]) -> Result<()> {
-    let (mut game, mut port, mut open, mut folder, mut invented, mut stay) = (None, 0, true, home(), false, false);
+    let (mut game, mut port, mut open, mut folder, mut invented, mut stay) =
+        (None, 0, true, home(), false, false);
     let mut rest = args.iter();
     while let Some(w) = rest.next() {
         match w.as_str() {
@@ -113,7 +118,10 @@ fn serve(args: &[String]) -> Result<()> {
 /// Start a hidden copy of this program that lives on after this one has ended.
 fn start_hidden() -> std::io::Result<()> {
     let mut c = Command::new(std::env::current_exe()?);
-    c.arg("--hidden").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    c.arg("--hidden")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0000_0208); // detached, own group
     #[cfg(unix)]
@@ -132,7 +140,9 @@ fn main() {
         }
         return;
     }
-    let Some(note) = home().map(|h| h.join("window.txt")) else { return };
+    let Some(note) = home().map(|h| h.join("window.txt")) else {
+        return;
+    };
     if let Some(url) = running(&note) {
         return show(&url);
     }

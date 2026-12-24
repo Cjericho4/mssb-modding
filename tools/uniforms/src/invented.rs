@@ -42,10 +42,7 @@ fn shirt(id: usize, d: Option<&Design>) -> Vec<u8> {
             }
             _ => p,
         };
-        Some((
-            i.r#use,
-            image::imageops::thumbnail(&p, w.max(1), h.max(1)),
-        ))
+        Some((i.r#use, image::imageops::thumbnail(&p, w.max(1), h.max(1))))
     });
     let base = d.map_or(cloth(id), |d| color(d, 0));
     let mut out = Vec::with_capacity((SIDE * SIDE * 4) as usize);
@@ -90,14 +87,44 @@ fn picture(texture: usize, far: bool, rgba: Vec<u8>) -> Picture {
 
 /// Six faces. Front and back show the two halves of the picture.
 fn block(lo: [f32; 3], hi: [f32; 3], texture: Option<usize>, color: [u8; 3]) -> Part {
-    let p = |q: [usize; 3]| [[lo[0], hi[0]][q[0]], [lo[1], hi[1]][q[1]], [lo[2], hi[2]][q[2]]];
+    let p = |q: [usize; 3]| {
+        [
+            [lo[0], hi[0]][q[0]],
+            [lo[1], hi[1]][q[1]],
+            [lo[2], hi[2]][q[2]],
+        ]
+    };
     let faces: [([[usize; 3]; 4], [f32; 3], [f32; 2]); 6] = [
-        ([[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], [0., 0., 1.], [0.0, 0.5]),
-        ([[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]], [0., 0., -1.], [0.5, 1.0]),
-        ([[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]], [1., 0., 0.], [0.45, 0.5]),
-        ([[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]], [-1., 0., 0.], [0.0, 0.05]),
-        ([[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]], [0., 1., 0.], [0.0, 0.5]),
-        ([[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]], [0., -1., 0.], [0.0, 0.5]),
+        (
+            [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]],
+            [0., 0., 1.],
+            [0.0, 0.5],
+        ),
+        (
+            [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]],
+            [0., 0., -1.],
+            [0.5, 1.0],
+        ),
+        (
+            [[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]],
+            [1., 0., 0.],
+            [0.45, 0.5],
+        ),
+        (
+            [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]],
+            [-1., 0., 0.],
+            [0.0, 0.05],
+        ),
+        (
+            [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]],
+            [0., 1., 0.],
+            [0.0, 0.5],
+        ),
+        (
+            [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]],
+            [0., -1., 0.],
+            [0.0, 0.5],
+        ),
     ];
     let mut m = Part {
         positions: vec![],
@@ -146,35 +173,63 @@ impl Source for Invented {
         let tall = 1.0 + (id % 5) as f32 * 0.15;
         let (skin, dark) = ([236, 190, 150], [70, 74, 84]);
         let mut m = vec![
-            block([-0.45, 0.7, -0.25], [0.45, 0.7 + tall, 0.25], Some(0), [255; 3]),
+            block(
+                [-0.45, 0.7, -0.25],
+                [0.45, 0.7 + tall, 0.25],
+                Some(0),
+                [255; 3],
+            ),
             block([-0.38, 0.0, -0.2], [-0.06, 0.7, 0.2], None, dark),
             block([0.06, 0.0, -0.2], [0.38, 0.7, 0.2], None, dark),
-            block([-0.33, 0.72 + tall, -0.3], [0.33, 1.35 + tall, 0.3], None, skin),
+            block(
+                [-0.33, 0.72 + tall, -0.3],
+                [0.33, 1.35 + tall, 0.3],
+                None,
+                skin,
+            ),
         ];
         if !far {
-            m.push(block([-0.33, 1.25 + tall, 0.3], [0.33, 1.33 + tall, 0.6], None, dark));
+            m.push(block(
+                [-0.33, 1.25 + tall, 0.3],
+                [0.33, 1.33 + tall, 0.6],
+                None,
+                dark,
+            ));
         }
         Ok(m)
     }
     fn stock(&self, id: usize) -> Result<Vec<Picture>> {
-        Ok([false, true].map(|far| picture(0, far, shirt(id, None))).into())
+        Ok([false, true]
+            .map(|far| picture(0, far, shirt(id, None)))
+            .into())
     }
     fn paint(&self, id: usize, d: &Design) -> Result<Painted> {
         let own = d.own.get(&id);
         let mut pictures = Vec::new();
         for far in [false, true] {
             let mut rgba = shirt(id, Some(d));
-            for t in own.into_iter().flat_map(|c| &c.touch_ups).filter(|t| t.far == far) {
+            for t in own
+                .into_iter()
+                .flat_map(|c| &c.touch_ups)
+                .filter(|t| t.far == far)
+            {
                 if let Ok(over) = image::load_from_memory(&t.png) {
                     let over = image::imageops::thumbnail(&over.to_rgba8(), SIDE, SIDE);
-                    for (o, p) in rgba.chunks_mut(4).zip(over.pixels()).filter(|(_, p)| p.0[3] > 127) {
+                    for (o, p) in rgba
+                        .chunks_mut(4)
+                        .zip(over.pixels())
+                        .filter(|(_, p)| p.0[3] > 127)
+                    {
                         o[..3].copy_from_slice(&p.0[..3]);
                     }
                 }
             }
             pictures.push(picture(0, far, rgba));
         }
-        Ok(Painted { pictures, notes: vec![] })
+        Ok(Painted {
+            pictures,
+            notes: vec![],
+        })
     }
     fn thumbnail(&self, id: usize, p: &[Picture], back: bool, size: u32) -> Result<Vec<u8>> {
         let own;
@@ -195,7 +250,8 @@ impl Source for Invented {
                 let c = if w.abs() < 0.45 && (0.7..0.7 + tall).contains(&h) {
                     let u = (w / 0.9 + 0.5) * 0.5 + if back { 0.5 } else { 0.0 };
                     let v = 1.0 - (h - 0.7) / tall;
-                    let i = ((v * SIDE as f32) as usize).min(63) * 64 + ((u * SIDE as f32) as usize).min(63);
+                    let i = ((v * SIDE as f32) as usize).min(63) * 64
+                        + ((u * SIDE as f32) as usize).min(63);
                     [pic.rgba[i * 4], pic.rgba[i * 4 + 1], pic.rgba[i * 4 + 2]]
                 } else if (0.06..0.38).contains(&w.abs()) && (0.0..0.7).contains(&h) {
                     [70, 74, 84]
@@ -215,19 +271,42 @@ impl Source for Invented {
         Ok(vec![("shirt.png".into(), png(p)?)])
     }
     fn read_touch_up(&self, _: usize, _: &Design, _: &str, bytes: &[u8]) -> Result<Vec<TouchUp>> {
-        image::load_from_memory(bytes)
-            .map_err(|_| crate::err("That file is not a picture."))?;
+        image::load_from_memory(bytes).map_err(|_| crate::err("That file is not a picture."))?;
         Ok([false, true]
-            .map(|far| TouchUp { texture: 0, far, png: Arc::new(bytes.into()) })
+            .map(|far| TouchUp {
+                texture: 0,
+                far,
+                png: Arc::new(bytes.into()),
+                ..Default::default()
+            })
             .into())
+    }
+    fn read_named(&self, d: &Design, name: &str, bytes: &[u8]) -> Result<Vec<(usize, TouchUp)>> {
+        // Player 5's picture: tex1_64x64_invented5_14.png
+        let id = name
+            .strip_prefix("tex1_64x64_invented")
+            .and_then(|n| n.strip_suffix("_14.png"))
+            .and_then(|n| n.parse::<usize>().ok())
+            .filter(|n| (1..=54).contains(n));
+        let Some(id) = id else { return Ok(vec![]) };
+        let list = self.read_touch_up(id - 1, d, name, bytes)?;
+        Ok(list.into_iter().map(|t| (id - 1, t)).collect())
     }
     fn rio_pack(&self, d: &Design, out: &Path) -> Result<Report> {
         fs::create_dir(out)?;
-        fs::write(out.join("pack.json"), r#"{"name":"Invented","game":"baseball"}"#)?;
+        fs::write(
+            out.join("pack.json"),
+            r#"{"name":"Invented","game":"baseball"}"#,
+        )?;
         for p in self.paint(0, d)?.pictures {
             fs::write(out.join(&p.name), png(&p)?)?;
         }
-        Ok(Report { folder: out.into(), files: 2, characters: 54, notes: vec![] })
+        Ok(Report {
+            folder: out.into(),
+            files: 2,
+            characters: 54,
+            notes: vec![],
+        })
     }
     fn league_pictures(&self, d: &Design, out: &Path, _overlay: bool) -> Result<Report> {
         self.rio_pack(d, out)
@@ -240,7 +319,11 @@ impl Source for Invented {
             (2048, 2048) => ImageUse::Template,
             _ => ImageUse::Fabric,
         };
-        Ok(Art { name: name.into(), bytes: Arc::new(bytes), r#use })
+        Ok(Art {
+            name: name.into(),
+            bytes: Arc::new(bytes),
+            r#use,
+        })
     }
     fn picture(&self, art: &Art) -> Result<(u32, u32, Vec<u8>)> {
         let p = image::load_from_memory(&art.bytes).map_err(|e| crate::err(e.to_string()))?;
@@ -256,7 +339,10 @@ impl Source for Invented {
             .into()
     }
     fn advice(&self, d: &Design) -> Result<Vec<String>> {
-        Ok(d.logo.iter().map(|_| "This logo is one-sided.".into()).collect())
+        Ok(d.logo
+            .iter()
+            .map(|_| "This logo is one-sided.".into())
+            .collect())
     }
     fn flat(&self, d: &Design) -> Result<(u32, u32, Vec<u8>)> {
         Ok((SIDE, SIDE, shirt(0, Some(d))))

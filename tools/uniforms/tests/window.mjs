@@ -130,9 +130,20 @@ try {
   assert(existsSync(join(league,"Harbor Night")));await page.getByRole("button",{name:"Done"}).click();
   if (process.env.KEEP) {cpSync(pack,join(process.env.KEEP,"rio"),{recursive:true});cpSync(join(league,"Harbor Night"),join(process.env.KEEP,"league"),{recursive:true});cpSync(design,join(process.env.KEEP,"Harbor Night.uniform"));}
 
+  // Finished textures under Rio's names find their character. One from a league pack does not.
+  const name=real ? readdirSync(pack).filter(n=>/^tex1_.*\.png$/.test(n) && !n.includes("_mip")).sort()[0] : "tex1_64x64_invented9_14.png";
+  const [,w,h]=/tex1_(\d+)x(\d+)_/.exec(name).map(Number),stamps=(await state()).stamps;
+  await page.evaluate(files=>{
+    const t=new DataTransfer();for (const [n,b] of files) t.items.add(new File([Uint8Array.from(atob(b),c=>c.charCodeAt(0))],n));
+    for (const e of ["dragenter","dragover","drop"]) document.querySelector("#wall").dispatchEvent(new DragEvent(e,{dataTransfer:t,bubbles:true,cancelable:true}));
+  },[[name,png(w,h,()=>[255,0,200,255]).toString("base64")],["tex1_64x64_0123456789abcdef_14.png",png(64,64,()=>[1,2,3,255]).toString("base64")]]);
+  await page.getByText("Some pictures were added").waitFor();assert.match(await page.locator("dialog .in").innerText(),/^Added to .+\.\s+tex1_64x64_0123456789abcdef_14\.png belongs to no character/);await shot("14 textures");
+  await page.getByRole("button",{name:"OK"}).click();await drawn();
+  const moved=(await state()).stamps.filter((v,i)=>v!==stamps[i]).length;assert(moved>0 && moved<54,`${moved} characters drawn again`);
+  await page.click("#undo");await until(old=>JSON.stringify(window.uniformMaker.state.own)===old,JSON.stringify(again.own));
   await page.click("#menu summary");await page.click("#quit");await page.getByText("Uniform Maker is closed").waitFor();
   await new Promise(ok=>app.exitCode===null ? app.once("exit",ok) : ok());
-  assert(readFileSync(join(home,"last.uniform"),"utf8")===text,"the design is kept for the next start");
+  assert.deepEqual(JSON.parse(readFileSync(join(home,"last.uniform"),"utf8")),JSON.parse(text),"the design is kept for the next start");
   assert.deepEqual(wrong,[]);console.log("window ok",{pictures:count,...times});
 } catch (e) {
   await shot("failed").catch?.(()=>{});console.error("wrong so far:",wrong);throw e;

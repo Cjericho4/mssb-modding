@@ -205,6 +205,9 @@ dialog input[type="text"] { width: 100%; padding: 8px 10px; border: 1px solid va
 .field > span { font-weight: 600; font-size: 13px; }
 .field .path { display: flex; gap: 10px; align-items: center; overflow-wrap: anywhere; }
 .steps { margin: 0; padding-left: 22px; display: grid; gap: 6px; font-size: 15px; }
+.share { display: flex; gap: 16px; align-items: center; padding: 12px 14px; border-radius: 6px; background: var(--ice-soft); }
+.share button { flex: none; }
+dialog p { white-space: pre-line; }
 .wrong { color: var(--bad); }
 
 @media (max-width: 900px) {
@@ -221,3 +224,5 @@ dialog input[type="text"] { width: 100%; padding: 8px 10px; border: 1px solid va
   .ways, .files { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+.colors label:only-of-type { grid-column: 1 / -1; }
+.about .link { justify-self: start; }

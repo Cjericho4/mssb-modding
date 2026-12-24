@@ -131,13 +131,18 @@ impl Desk {
     }
     /// Write the open design into the app's folder, for the next start.
     pub fn keep(&self, design: &Design) {
-        let Some(file) = self.file("last.uniform") else { return };
+        let Some(file) = self.file("last.uniform") else {
+            return;
+        };
         if let Ok(text) = design.to_json() {
             let _ = write_whole(&file, text.as_bytes());
         }
     }
     fn restore(&self) {
-        let Some(text) = self.file("last.uniform").and_then(|f| fs::read_to_string(f).ok()) else {
+        let Some(text) = self
+            .file("last.uniform")
+            .and_then(|f| fs::read_to_string(f).ok())
+        else {
             return;
         };
         let mut t = self.table();
@@ -146,7 +151,12 @@ impl Desk {
                 t.design = Arc::new(d);
                 t.saved = t.design.clone();
             }
-            Err(e) => t.news = Some(format!("Your last design could not be opened again. {}", e.message)),
+            Err(e) => {
+                t.news = Some(format!(
+                    "Your last design could not be opened again. {}",
+                    e.message
+                ))
+            }
         }
     }
 
@@ -294,11 +304,8 @@ impl Desk {
                 let design = self.table().design.clone();
                 let new = game.read_touch_up(id, &design, &name, &bytes)?;
                 self.change(Step::Whole, |d| {
-                    let own = d.own.entry(id).or_default();
-                    for n in new {
-                        own.touch_ups.retain(|o| (o.texture, o.far) != (n.texture, n.far));
-                        own.touch_ups.push(n);
-                    }
+                    // The new list also holds what was there before and still counts.
+                    d.own.entry(id).or_default().touch_ups = new;
                     Ok(())
                 })
             }
@@ -318,7 +325,10 @@ impl Desk {
             let mut ready = Vec::new();
             {
                 let mut t = self.table();
-                let Some(w) = t.watched.iter_mut().find(|w| w.slot == slot && w.path == path)
+                let Some(w) = t
+                    .watched
+                    .iter_mut()
+                    .find(|w| w.slot == slot && w.path == path)
                 else {
                     continue;
                 };
@@ -334,7 +344,11 @@ impl Desk {
                 }
                 let result = self.take(slot, &file, bytes);
                 let mut t = self.table();
-                if let Some(w) = t.watched.iter_mut().find(|w| w.slot == slot && w.path == path) {
+                if let Some(w) = t
+                    .watched
+                    .iter_mut()
+                    .find(|w| w.slot == slot && w.path == path)
+                {
                     w.known.insert(file, stamp);
                     w.updates += result.is_ok() as u32;
                     w.problem = result.err().map(|e| e.message);
@@ -348,7 +362,11 @@ impl Desk {
 
 impl Watched {
     /// Files that changed and now stand still. True when there is nothing to do.
-    fn pending(&mut self, now: &HashMap<PathBuf, Stamp>, ready: &mut Vec<(PathBuf, Stamp)>) -> bool {
+    fn pending(
+        &mut self,
+        now: &HashMap<PathBuf, Stamp>,
+        ready: &mut Vec<(PathBuf, Stamp)>,
+    ) -> bool {
         // `known` under a marker name holds what the last look saw of a file that was changing.
         for (file, stamp) in now {
             if self.known.get(file) == Some(stamp) {
@@ -368,7 +386,8 @@ impl Watched {
 fn stamps(path: &Path) -> Option<HashMap<PathBuf, Stamp>> {
     let one = |p: &Path| {
         let m = fs::metadata(p).ok()?;
-        (m.is_file() && m.len() > 0).then(|| (m.len(), m.modified().unwrap_or(SystemTime::UNIX_EPOCH)))
+        (m.is_file() && m.len() > 0)
+            .then(|| (m.len(), m.modified().unwrap_or(SystemTime::UNIX_EPOCH)))
     };
     if !path.is_dir() {
         return Some([(path.to_path_buf(), one(path)?)].into());
@@ -420,7 +439,11 @@ impl Table {
         }
         let part = old.keep_one_part != new.keep_one_part;
         let keeps: Vec<usize> = if part && !all {
-            game.characters().iter().filter(|c| c.own_part.is_some()).map(|c| c.id).collect()
+            game.characters()
+                .iter()
+                .filter(|c| c.own_part.is_some())
+                .map(|c| c.id)
+                .collect()
         } else {
             vec![]
         };
@@ -442,10 +465,22 @@ impl Table {
     }
 }
 
-type Look<'a> = (Option<&'a Art>, Option<&'a Art>, Option<&'a Chosen>, Option<[u8; 3]>, bool);
+type Look<'a> = (
+    Option<&'a Art>,
+    Option<&'a Art>,
+    Option<&'a Chosen>,
+    Option<[u8; 3]>,
+    bool,
+);
 /// The parts of a design that show on every character.
 fn look(d: &Design) -> Look<'_> {
-    (d.art.as_ref(), d.logo.as_ref(), d.starter.as_ref(), d.cloth, d.mirrored_logo)
+    (
+        d.art.as_ref(),
+        d.logo.as_ref(),
+        d.starter.as_ref(),
+        d.cloth,
+        d.mirrored_logo,
+    )
 }
 
 #[cfg(test)]
@@ -480,7 +515,10 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        assert!(differ(&a, &stamps()).is_empty(), "a name changes no picture");
+        assert!(
+            differ(&a, &stamps()).is_empty(),
+            "a name changes no picture"
+        );
         d.change(Step::Whole, |x| {
             x.own.entry(2).or_default().look = Some("bold".into());
             Ok(())
@@ -494,7 +532,10 @@ mod tests {
         })
         .unwrap();
         let c = stamps();
-        assert_eq!(differ(&b, &c), (0..54).filter(|i| i % 7 == 3).collect::<Vec<_>>());
+        assert_eq!(
+            differ(&b, &c),
+            (0..54).filter(|i| i % 7 == 3).collect::<Vec<_>>()
+        );
         d.change(Step::Whole, |x| {
             x.cloth = Some([1, 2, 3]);
             Ok(())
@@ -505,7 +546,12 @@ mod tests {
             d.undo().unwrap();
         }
         assert_eq!(*d.table().design, Design::default());
-        for (c, step) in [(1, Step::Passing), (2, Step::Passing), (3, Step::Passing), (3, Step::Whole)] {
+        for (c, step) in [
+            (1, Step::Passing),
+            (2, Step::Passing),
+            (3, Step::Passing),
+            (3, Step::Whole),
+        ] {
             d.change(step, |x| {
                 x.cloth = Some([c; 3]);
                 Ok(())
@@ -526,7 +572,13 @@ mod tests {
         fs::write(&file, png(10)).unwrap();
         let d = desk();
         d.watch(Slot::Art, file.clone()).unwrap();
-        let has = |c: u8| d.table().design.art.as_ref().is_some_and(|a| *a.bytes == png(c));
+        let has = |c: u8| {
+            d.table()
+                .design
+                .art
+                .as_ref()
+                .is_some_and(|a| *a.bytes == png(c))
+        };
         assert!(has(10));
         d.change(Step::Whole, |x| {
             x.art.as_mut().unwrap().r#use = ImageUse::Front;
@@ -543,7 +595,9 @@ mod tests {
         fs::rename(&other, &file).unwrap();
         until("replaced", || has(30));
         fs::write(&file, &png(40)[..20]).unwrap();
-        until("a broken file is reported", || d.table().watched[0].problem.is_some());
+        until("a broken file is reported", || {
+            d.table().watched[0].problem.is_some()
+        });
         assert!(has(30), "a broken file changes nothing");
         fs::write(&file, png(40)).unwrap();
         until("complete again", || has(40));
@@ -563,14 +617,22 @@ mod tests {
         fs::write(&file, png(2)).unwrap();
         until("painted", || d.table().design.own.contains_key(&7));
         let after = d.table().stamps.clone();
-        assert_eq!((0..54).filter(|&i| before[i] != after[i]).collect::<Vec<_>>(), [7]);
+        assert_eq!(
+            (0..54)
+                .filter(|&i| before[i] != after[i])
+                .collect::<Vec<_>>(),
+            [7]
+        );
     }
 
     #[test]
     fn the_design_comes_back_next_time() {
         let temp = tempfile::tempdir().unwrap();
         let d = Desk::new(Some(temp.path().into()));
-        let mut design = Design { name: "Reds".into(), ..Design::default() };
+        let mut design = Design {
+            name: "Reds".into(),
+            ..Design::default()
+        };
         design.cloth = Some([9, 8, 7]);
         d.keep(&design);
         let again = Desk::new(Some(temp.path().into()));
