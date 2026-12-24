@@ -17,7 +17,7 @@ comparison. Everything else is second.
 7. Export:
    - **Rio texture pack** for friendly games (plain names, one look per character).
    - **League Desk pictures**: PNGs with the template names, sorted per character, that League Desk's existing "Private replacement" and "Original overlay" pickers accept today. Read
-     `ui/season-art.mjs` and `docs/league-desk.md` in `/home/plex/mssb-desk-credit-20261223` (read only). Overlay output must hold no stock pixels. Say in the app which of the two to use.
+     `ui/season-art.mjs` and `docs/league-desk.md` in League Desk. Overlay output must hold no stock pixels. Say in the app which of the two to use.
 
 Off or left out: numbers stay off by default. No new character art, no changed disc, no NetPlay code, nothing online.
 
@@ -30,14 +30,14 @@ Off or left out: numbers stay off by default. No new character art, no changed d
 
 ## Build
 Rust, one program for Windows, Mac and Linux, in `tools/uniforms`, with `../clonemaker/core` for the disc. It is separate from Clone Maker and Park Editor. Copy what is needed from the Park Editor
-(`/home/plex/repos/mssb-modding-stadium/tools/stadium`): local server with key, folder browser, texture names, safe writing, window style. three.js is in `../clonemaker/app/ui/vendor`.
+(`tools/stadium`): local server with key, folder browser, texture names, safe writing, window style. three.js is in `../clonemaker/app/ui/vendor`.
 
 | Part | Files | Owner |
 |---|---|---|
 | Engine | `src/engine/**`, `tests/engine*.rs` | jersey |
 | App | everything else: `src/{main,server,lib}.rs`, `ui/**`, `docs/**`, workflow | stadium |
 
-`Cargo.toml` belongs to App; Engine asks for a dependency by adding its line. One worktree, `/home/plex/repos/mssb-modding-uniforms`, branch `claude/uniform-maker`. Commit only your own files, small commits, no push.
+`Cargo.toml` belongs to App; Engine asks for a dependency by adding its line. Branch `claude/uniform-maker`. Commit only your own files, small commits, no push.
 
 ### Interface (Engine offers, App uses). Engine writes it first as compiling stubs, within the first minutes, and says so. Changes are agreed in this file.
 Final form. The types are in `src/engine/design.rs` and `src/engine/game.rs`, with a comment on every field; those files are the contract. In short:
