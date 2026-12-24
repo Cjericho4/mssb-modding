@@ -239,16 +239,45 @@ fn shows(p: &Picture, under: &[&Tex]) -> bool {
             >= 16
     })
 }
-/// League Desk's versions so far build the far model from the near files only and refuse any other name. Set this to true when the version
-/// that takes `far_tNN_WxH.png` is out: then all 54 characters get their files.
-pub const DESK_TAKES_FAR: bool = false;
+/// Folder for the files that League Desk takes since it knows far pictures (76b807c, not released on 23 December 2026). Older versions refuse
+/// them, and one refused file stops the whole build, so they are kept apart.
+pub const NEWER_DESK: &str = "Needs the newer League Desk";
+/// The far pictures that League Desk accepts beside a near one that has no copy on the far model. Its own table (`manual_targets`).
+fn desk_pairs(id: usize, near: usize) -> &'static [usize] {
+    match (id, near) {
+        (13 | 29..=32, 10) => &[7],
+        (13 | 29..=32, 12 | 13 | 17) => &[8],
+        (12 | 42, 7 | 11) => &[7],
+        (12 | 42, 9 | 14 | 15) => &[8],
+        (12 | 42, 10 | 17) => &[8, 7],
+        (20 | 43, 7 | 11) => &[8],
+        (20 | 43, 10 | 14 | 16) => &[9],
+        (20 | 43, 9 | 18) => &[9, 8],
+        (0, 2) => &[2],
+        (1, 1) => &[1],
+        (10, 4) => &[4],
+        (11, 5) => &[5],
+        _ => &[],
+    }
+}
+/// What League Desk gets of one character.
+#[derive(Default)]
+struct ForDesk {
+    files: usize,
+    /// Has files in `NEWER_DESK`.
+    newer: bool,
+    /// Parts that League Desk cannot show: until the far picture is painted too, and never.
+    until_far: Vec<String>,
+    never: Vec<String>,
+}
 /// `overlay`: only the artist's own colors on a transparent layer, without anything from the game.
 ///
-/// League Desk paints the far model from the near file when the far picture is a copy of the near one. `with_far`: the other far pictures get
-/// files of their own, `far_tNN_WxH.png` with the number and size of the far model. Without it, near pictures that have no far copy are left
-/// out, because one of them stops Desk's whole build, and the characters are named.
-pub fn league(g: &Game, d: &Design, out: &Path, overlay: bool, with_far: bool) -> Result<Report> {
+/// League Desk paints the far model from the near file when the far picture is a copy of the near one. Other far pictures get files of their
+/// own, `far_tNN_WxH.png` with the number and size of the far model. A near picture without a copy goes along only with a far file that League
+/// Desk accepts for it.
+pub fn league(g: &Game, d: &Design, out: &Path, overlay: bool) -> Result<Report> {
     create(out)?;
+    let newer = out.join(NEWER_DESK);
     let list = everyone(|id| {
         let a = g.actor(id)?;
         let copies = g.far_copies(id)?;
@@ -258,8 +287,9 @@ pub fn league(g: &Game, d: &Design, out: &Path, overlay: bool, with_far: bool) -
             g.paint(id, d)?.pictures
         };
         let good = |p: &Picture, under: &[&Tex]| !overlay || shows(p, under);
-        // near pictures that Desk can put on the far model by itself
-        let mut take: Vec<&Picture> = vec![];
+        let mut done = ForDesk::default();
+        // near pictures that League Desk can put on the far model by itself
+        let mut plain: Vec<&Picture> = vec![];
         let mut single: Vec<&Picture> = vec![];
         for p in pictures.iter().filter(|p| !p.far) {
             let t = a
@@ -271,102 +301,104 @@ pub fn league(g: &Game, d: &Design, out: &Path, overlay: bool, with_far: bool) -
                 .filter(|(near, _)| *near == t.index)
                 .filter_map(|(_, far)| a.far.pic(*far))
                 .collect();
-            if under.is_empty() {
-                single.push(p);
-                continue;
-            }
+            let alone = under.is_empty();
             under.push(t);
             if good(p, &under) {
-                take.push(p);
+                if alone { &mut single } else { &mut plain }.push(p);
             }
         }
-        let mut left = vec![];
-        if with_far {
-            // far pictures that are not such a copy
-            let mut own: Vec<&Picture> = vec![];
-            for p in pictures.iter().filter(|p| p.far) {
-                let copied = copies
-                    .iter()
-                    .any(|(n, f)| *f == p.texture && take.iter().any(|t| t.texture == *n));
-                let t = a.far.pic(p.texture);
-                if !copied && t.is_some_and(|t| good(p, &[t])) {
-                    own.push(p);
-                }
+        // far pictures that are not such a copy
+        let mut own: Vec<&Picture> = vec![];
+        for p in pictures.iter().filter(|p| p.far) {
+            let copied = copies
+                .iter()
+                .any(|(n, f)| *f == p.texture && plain.iter().any(|t| t.texture == *n));
+            let t = a.far.pic(p.texture);
+            if !copied && t.is_some_and(|t| good(p, &[t])) {
+                own.push(p);
             }
-            // near and far are cut up differently, so one far file belongs to several near ones. Desk wants at least one with them.
-            for p in single {
-                let t = a.near.pic(p.texture);
-                if !t.is_some_and(|t| good(p, &[t])) {
-                    continue;
-                }
-                if own.is_empty() {
-                    left.push(parts(&a, false, p.texture));
-                } else {
-                    take.push(p);
-                }
+        }
+        for p in single {
+            let pairs = desk_pairs(id, p.texture);
+            if own.iter().any(|f| pairs.contains(&f.texture)) {
+                own.push(p);
+                continue;
             }
-            take.extend(own);
-        } else {
-            left.extend(single.iter().map(|p| parts(&a, false, p.texture)));
-        }
-        left.dedup();
-        let folder = out.join(ROWS[id].name.replace('.', ""));
-        if !take.is_empty() {
-            create(&folder)?;
-        }
-        for p in &take {
-            let t = a
-                .model(p.far)
-                .pic(p.texture)
-                .ok_or_else(|| bad("A picture is missing."))?;
-            let (mut w, mut h) = (p.width as usize, p.height as usize);
-            let k = w / t.w;
-            let small;
-            // League Desk takes up to 16 times the original size
-            let px = if k > 16 {
-                small = reduce(w, h, &p.rgba, k / 16);
-                (w, h) = (w / (k / 16), h / (k / 16));
-                &small
+            let part = parts(&a, false, p.texture);
+            let list = if pairs.is_empty() {
+                &mut done.never
             } else {
-                &p.rgba
+                &mut done.until_far
             };
-            let far = if p.far { "far_" } else { "" };
-            let name = format!("{far}t{:02}_{}x{}.png", t.index, t.w, t.h);
-            write(&folder, &name, &png(w, h, px)?)?;
+            if !list.contains(&part) {
+                list.push(part);
+            }
         }
-        Ok((take.len(), left))
+        done.files = plain.len() + own.len();
+        done.newer = !own.is_empty();
+        let name = ROWS[id].name.replace('.', "");
+        for (pictures, folder) in [(plain, out.join(&name)), (own, newer.join(&name))] {
+            if pictures.is_empty() {
+                continue;
+            }
+            std::fs::create_dir_all(&folder)?;
+            for p in pictures {
+                let t = a
+                    .model(p.far)
+                    .pic(p.texture)
+                    .ok_or_else(|| bad("A picture is missing."))?;
+                let (mut w, mut h) = (p.width as usize, p.height as usize);
+                let k = w / t.w;
+                let small;
+                // League Desk takes up to 16 times the original size
+                let px = if k > 16 {
+                    small = reduce(w, h, &p.rgba, k / 16);
+                    (w, h) = (w / (k / 16), h / (k / 16));
+                    &small
+                } else {
+                    &p.rgba
+                };
+                let far = if p.far { "far_" } else { "" };
+                let name = format!("{far}t{:02}_{}x{}.png", t.index, t.w, t.h);
+                write(&folder, &name, &png(w, h, px)?)?;
+            }
+        }
+        Ok(done)
     })?;
     let mut notes = vec![if overlay {
         "Original overlay: only your own colors, without the game's folds and shadows. In League Desk add these with \"Original overlay\". They may be shared.".to_string()
     } else {
         "Private replacement: complete pictures with the game's folds and shadows. In League Desk add these with \"Private replacement\". They contain game pictures, so do not pass them on.".to_string()
     }];
-    let names = |all: bool| -> Vec<String> {
-        let left = list.iter().enumerate();
-        left.filter(|(_, (files, left))| !left.is_empty() && (*files == 0) == all)
-            .map(|(id, (_, left))| match all {
-                true => ROWS[id].name.clone(),
-                false => format!("{} ({})", ROWS[id].name, left.join("; ")),
-            })
-            .collect()
+    let named = |f: &dyn Fn(&ForDesk) -> Option<String>| -> String {
+        let all = list.iter().enumerate();
+        all.filter_map(|(id, l)| Some(format!("{}{}", ROWS[id].name, f(l)?)))
+            .collect::<Vec<_>>()
+            .join(", ")
     };
-    let (whole, some) = (names(true), names(false));
-    if !whole.is_empty() {
+    let who = named(&|l| l.newer.then(String::new));
+    if !who.is_empty() {
         notes.push(format!(
-            "League Desk cannot dress these characters yet, because the game draws them differently close up and far away. They stay as in the game: {}. A pack for Project Rio does dress them.",
-            whole.join(", ")
+            "The folder \"{NEWER_DESK}\" holds files for {who}. Add them as well if your League Desk is new enough. An older one refuses them."
         ));
     }
-    if !some.is_empty() {
+    let part = |v: &[String]| (!v.is_empty()).then(|| format!(" ({})", v.join("; ")));
+    let who = named(&|l| part(&l.until_far));
+    if !who.is_empty() {
         notes.push(format!(
-            "League Desk leaves out these parts, because the game draws them differently close up and far away: {}.",
-            some.join(", ")
+            "League Desk cannot show your paint on {who} yet, because the game has another picture there for far away. Paint that one too: it is in the same touch-up file, marked \"seen from far away\"."
+        ));
+    }
+    let who = named(&|l| part(&l.never));
+    if !who.is_empty() {
+        notes.push(format!(
+            "League Desk cannot show your paint on {who}. A pack for Project Rio does."
         ));
     }
     Ok(Report {
         folder: out.into(),
-        files: list.iter().map(|l| l.0).sum(),
-        characters: list.iter().filter(|l| l.0 > 0).count(),
+        files: list.iter().map(|l| l.files).sum(),
+        characters: list.iter().filter(|l| l.files > 0).count(),
         notes,
     })
 }

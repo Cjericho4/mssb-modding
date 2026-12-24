@@ -299,21 +299,74 @@ fn far_files() {
         ..d.clone()
     };
     std::fs::write(out.join("design-all-parts.uniform"), all.to_json().unwrap()).unwrap();
-    for (name, d, overlay, far) in [
-        ("replacement", &d, false, true),
-        ("overlay", &d, true, true),
-        ("replacement-all-parts", &all, false, true),
-        ("overlay-all-parts", &all, true, true),
-        ("today-replacement", &d, false, false),
-        ("today-overlay", &d, true, false),
+    // paint by hand: Mario's face near only, the trim of one Toad, and a picture that League Desk has no pair for
+    let mut hand = d.clone();
+    for (id, i, c) in [
+        (0, 2, [0, 200, 60]),
+        (13, 13, [0, 200, 60]),
+        (13, 15, [0, 200, 60]),
+        (1, 9, [255, 0, 170]),
     ] {
-        let r = export::league(&g, d, &out.join(name), overlay, far).unwrap();
-        println!(
-            "{name}: {} characters, {} files, {:?}",
-            r.characters,
-            r.files,
-            &r.notes[1..]
-        );
+        let mut px = vec![0u8; 64 * 64 * 4];
+        for (j, p) in px.chunks_mut(4).enumerate() {
+            if i != 2 || (20..44).contains(&(j % 64)) {
+                p.copy_from_slice(&[c[0], c[1], c[2], 255]);
+            }
+        }
+        let png = std::sync::Arc::new(export::png(64, 64, &px).unwrap());
+        hand.own.entry(id).or_default().touch_ups.push(TouchUp {
+            texture: i,
+            png,
+            ..TouchUp::default()
+        });
+    }
+    // Luigi's face, near and far: that makes a pair outside the nine
+    for far in [false, true] {
+        let png =
+            std::sync::Arc::new(export::png(64, 64, &[0, 200, 60, 255].repeat(64 * 64)).unwrap());
+        hand.own.entry(1).or_default().touch_ups.push(TouchUp {
+            texture: 1,
+            far,
+            png,
+            ..TouchUp::default()
+        });
+    }
+    std::fs::write(out.join("design-by-hand.uniform"), hand.to_json().unwrap()).unwrap();
+    for (name, d) in [("", &d), ("-all-parts", &all), ("-by-hand", &hand)] {
+        for (kind, overlay) in [("replacement", false), ("overlay", true)] {
+            let r = g
+                .league_pictures(d, &out.join(format!("{kind}{name}")), overlay)
+                .unwrap();
+            println!(
+                "{kind}{name}: {} characters, {} files",
+                r.characters, r.files
+            );
+            r.notes[1..].iter().for_each(|n| println!("   {n}"));
+        }
+    }
+    // no ready design paints anything that League Desk cannot show
+    for s in starters() {
+        for keep_one_part in [true, false] {
+            let d = Design {
+                starter: Some(Chosen {
+                    id: s.id.into(),
+                    colors: vec![],
+                }),
+                keep_one_part,
+                ..Design::default()
+            };
+            for overlay in [true, false] {
+                let to = out.join("one");
+                let r = g.league_pictures(&d, &to, overlay).unwrap();
+                assert!(
+                    r.characters == 54 && r.notes.len() == 2,
+                    "{} {:?}",
+                    s.id,
+                    r.notes
+                );
+                std::fs::remove_dir_all(to).unwrap();
+            }
+        }
     }
     // which pictures this design, every starter and the switched-off kept part paint
     let mut painted = std::collections::BTreeSet::new();

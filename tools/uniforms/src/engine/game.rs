@@ -437,9 +437,10 @@ impl Game {
     pub fn rio_pack(&self, d: &Design, out: &Path) -> Result<Report> {
         export::rio_pack(self, d, out)
     }
-    /// Write pictures for League Desk into a new folder, one folder for each character.
+    /// Write pictures for League Desk into a new folder, one folder for each character. Files that only the newer League Desk takes are in a
+    /// folder of their own; `Report::notes` says so, and names paint that League Desk cannot show.
     pub fn league_pictures(&self, d: &Design, out: &Path, overlay: bool) -> Result<Report> {
-        export::league(self, d, out, overlay, export::DESK_TAKES_FAR)
+        export::league(self, d, out, overlay)
     }
     fn key(id: usize, d: &Design) -> Result<Key> {
         let bold =
