@@ -1,0 +1,326 @@
+import {$,Closed,act,ask,el,paint,parcel,save,say,trouble} from "./talk.mjs";
+import {Wall} from "./wall.mjs";
+import {pick,question} from "./pick.mjs";
+import {send} from "./send.mjs";
+
+let state={rev:0,stamps:[],own:{},watched:[]},people=[],starters=[],one=null,far=false,turner=null,played=null;
+const wall=new Wall(id=>open(id)),screen=s=>document.body.dataset.screen=s;
+const hex=c=>"#"+c.map(v=>v.toString(16).padStart(2,"0")).join(""),rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+const change=act(d=>ask("change",d)),watchOf=slot=>state.watched.find(w=>JSON.stringify(w.slot)===JSON.stringify(slot));
+const started=()=>!!(state.art || state.logo || state.starter || state.cloth);
+
+/* ---- the program's news ---- */
+async function follow() {
+  for (;;) {
+    try {await news(await ask("wait",{rev:state.rev}));} catch (e) {
+      trouble(e);
+      if (e instanceof Closed) return;
+      await new Promise(k=>setTimeout(k,1000));
+    }
+  }
+}
+async function news(s) {
+  const old=state;state=s;
+  if (s.game && s.game!==played) {
+    played=s.game;
+    ({characters:people,starters}=await ask("characters"));
+    wall.people(people);shirts();
+  }
+  screen(!s.game ? "game" : started() ? "room" : "drop");
+  $("tools").hidden=$("named").hidden=!s.game;
+  $("undo").disabled=!s.canUndo;$("save").disabled=$("export").disabled=$("go-on").disabled=!started();
+  if (document.activeElement!==$("name")) $("name").value=s.name;
+  document.title=(s.name ? s.name+" - " : "")+"Uniform Maker";
+  wall.enabled=!!s.game && started();
+  if (wall.enabled) wall.update(s);
+  if (!started() && one!==null) shut();
+  side(old);
+  if (one!==null) {about();if (old.stamps[one]!==s.stamps[one]) show();}
+  for (const w of s.watched) {
+    const b=old.watched.find(o=>o.path===w.path);
+    if (b && w.updates>b.updates) say(`${w.file} was saved. Updated.`);
+  }
+}
+
+/* ---- left side ---- */
+const drawing=use=>{
+  const e=el("span");
+  const shirt=(cls,more="")=>`<svg viewBox="0 0 40 40" aria-hidden="true"><path class="${cls}" d="M13 5 4 11l4 9 4-2v17h16V18l4 2 4-9-9-6q-7 6-14 0z"/>${more}</svg>`;
+  e.innerHTML={template:'<svg viewBox="0 0 40 40" aria-hidden="true"><rect class="p" x="4" y="5" width="15" height="14"/><rect class="p" x="21" y="5" width="15" height="14"/><rect class="s" x="4" y="21" width="15" height="7"/><rect class="s" x="21" y="21" width="15" height="7"/><rect class="s" x="4" y="30" width="8" height="7"/></svg>',
+    fabric:shirt("p"),front:shirt("s",'<rect class="p" x="13" y="11" width="14" height="23"/>'),logo:shirt("s",'<circle class="p" cx="20" cy="18" r="5"/>')}[use];
+  return e.firstChild;
+};
+const NAMES={template:"Full template",fabric:"All over",front:"On the front",logo:"As a logo"};
+
+function side(old) {
+  if (!state.game) return;
+  holder("art",old);holder("logo",old);
+  $("keep").checked=state.keepOnePart;
+  for (const b of document.querySelectorAll(".shirt")) b.setAttribute("aria-pressed",String((b.dataset.id || null)===(state.starter?.id ?? null)));
+  if (JSON.stringify([old.starter?.id,!!old.cloth,!!old.art])!==JSON.stringify([state.starter?.id,!!state.cloth,!!state.art]) || !$("colors").children.length) colors();
+  else for (const i of $("colors").querySelectorAll("input")) if (document.activeElement!==i) i.value=hex(i.read());
+}
+
+/** The image or the logo: what it is, how it is used, and whether its file is watched. */
+function holder(slot,old) {
+  const now=state[slot],box=$(slot),w=watchOf(slot),same=k=>JSON.stringify(k)===box.dataset.seen;
+  const seen=[now,w,state.flat];
+  if (same(seen)) return;
+  box.dataset.seen=JSON.stringify(seen);
+  if (!now) {
+    const b=el("button",{type:"button",className:"empty",textContent:slot==="art" ? "Drop your image here, or click" : "Drop a logo here, or click"});
+    b.addEventListener("click",()=>choose(slot));target(b,slot);box.replaceChildren(b);return;
+  }
+  const canvas=el("canvas"),held=el("div",{className:"held"},canvas,el("b",{textContent:now.name || "Image"}),
+    el("span",{},el("button",{type:"button",className:"link",textContent:"Change",onclick:()=>choose(slot)}),el("button",{type:"button",className:"link",textContent:"Remove",onclick:()=>change({remove:slot})})));
+  target(held,slot);
+  parcel("preview",{slot,size:192}).then(({head,data,from})=>{
+    paint(canvas,head.width,head.height,data,from);
+    // Only a square image can be the flat template.
+    const t=box.querySelector("[data-use=template]");
+    if (t) t.hidden=head.width!==head.height;
+  }).catch(trouble);
+  const kids=[held];
+  if (slot==="art") {
+    const uses=el("div",{className:"uses"},...Object.entries(NAMES).map(([u,n])=>{
+      const b=el("button",{type:"button",onclick:()=>change({use:u}),hidden:u==="template" && now.use!==u},drawing(u),n);
+      b.dataset.use=u;b.setAttribute("aria-pressed",String(now.use===u));return b;
+    }));
+    kids.push(el("span",{className:"lab",textContent:"Use it as"}),uses);
+  }
+  kids.push(watching(slot,now,w));box.replaceChildren(...kids);
+}
+function watching(slot,now,w) {
+  const box=el("div",{className:"watch"});
+  if (w) {
+    box.classList.add("on");
+    if (w.problem) box.classList.add("problem");
+    box.append(w.problem ? el("span",{className:"problem",textContent:`The last save of ${w.file} could not be read: ${w.problem} Still showing the one before.`}) :
+      el("span",{textContent:`Watching ${w.file}. Every save updates all characters.`}),el("button",{type:"button",className:"link",textContent:"Stop watching",onclick:act(()=>ask("stop-watching",slot))}));
+    return box;
+  }
+  const watch=act(async path=>{
+    const p=path ?? await pick("picture",`Where is ${now.name}?`);
+    if (p) {await ask("watch",{slot,path:p});say("Watching. Save the file and everybody updates.");}
+  });
+  const b=el("button",{type:"button",textContent:"Watch this file",onclick:()=>watch(null)}),text=el("span",{className:"quiet",textContent:"Then each save in Photoshop updates everybody."});
+  box.append(b,text);
+  // The file may lie in one of the usual folders: then one click is enough.
+  ask("find",slot).then(path=>{
+    if (!path || !b.isConnected) return;
+    b.onclick=()=>watch(path);b.title=path;
+  }).catch(()=>{});
+  return box;
+}
+
+const choose=act(async slot=>{
+  const p=await pick("picture",slot==="art" ? "Choose your image" : "Choose a logo");
+  // From here we know where it lies, so it is watched right away.
+  if (p) await ask("watch",{slot,path:p});
+});
+
+/* ---- ready designs ---- */
+function jersey(canvas,flat) {
+  // The template's front and sleeves, cut to a small shirt.
+  const c=canvas.getContext("2d"),n=canvas.width=canvas.height=184,k=n/100,s=flat.width/2048;
+  c.scale(k,k);c.imageSmoothingQuality="high";
+  const cut=(points,f)=>{c.save();c.beginPath();points.forEach((p,i)=>i ? c.lineTo(...p) : c.moveTo(...p));c.closePath();c.clip();f();c.restore();};
+  for (const m of [1,-1]) {
+    c.save();if (m<0) {c.translate(100,0);c.scale(-1,1);}
+    cut([[32,13],[3,34],[14,54],[33,42]],()=>{c.translate(18,34);c.rotate(-.62);c.drawImage(flat,256*s,960*s,512*s,512*s,-26,-14,46,34);});
+    c.restore();
+  }
+  cut([[30,12],[42,17],[50,18.5],[58,17],[70,12],[72,40],[72,92],[28,92],[28,40]],()=>c.drawImage(flat,100*s,0,824*s,960*s,27,11,46,82));
+  c.strokeStyle="rgb(20 30 45 / .35)";c.lineWidth=.8;c.stroke(new Path2D("M30 12 3 34l11 20 14-10v48h44V44l14 10 11-20-27-22q-20 13-40 0z"));
+}
+async function mini(canvas,starter) {
+  const {head,data,from}=await parcel("preview",{starter,size:512}),flat=el("canvas");
+  paint(flat,head.width,head.height,data,from);jersey(canvas,flat);
+}
+function shirts() {
+  for (const [box,plain] of [[$("first-shirts"),false],[$("shirts"),true]]) {
+    const list=starters.map(s=>{
+      const c=el("canvas"),b=el("button",{type:"button",className:"shirt",onclick:()=>change({starter:{id:s.id,colors:s.colors.map(x=>x[1])}})},c,s.name);
+      b.dataset.id=s.id;mini(c,{id:s.id,colors:[]}).catch(trouble);return b;
+    });
+    if (plain) list.unshift(el("button",{type:"button",className:"shirt",onclick:()=>change({starter:null})},el("span",{className:"plain",textContent:"×"}),"None"));
+    box.replaceChildren(...list);
+  }
+}
+function colors() {
+  const box=$("colors"),s=starters.find(s=>s.id===state.starter?.id);
+  const field=(name,read,write)=>{
+    const i=el("input",{type:"color",value:hex(read())});let waiting=null,busy=false;
+    i.read=read;
+    const push=async()=>{
+      if (busy) return;
+      busy=true;while (waiting) {const w=waiting;waiting=null;await change(w);}busy=false;
+    };
+    i.addEventListener("input",()=>{waiting={...write(rgb(i.value)),passing:true};push();});
+    i.addEventListener("change",()=>{waiting=write(rgb(i.value));push();});
+    return el("label",{},i,name);
+  };
+  if (s) {
+    const read=n=>state.starter?.colors[n] ?? s.colors[n][1];
+    box.replaceChildren(...s.colors.map(([name],n)=>field(name,()=>read(n),c=>({starter:{id:s.id,colors:s.colors.map((_,j)=>j===n ? c : read(j))}}))));
+  } else if (state.art?.use!=="template") {
+    box.replaceChildren(field("Cloth",()=>state.cloth ?? [255,255,255],c=>({cloth:c})),
+      ...(state.cloth ? [el("button",{type:"button",className:"link",textContent:"Take the color from my image",hidden:!state.art,onclick:()=>change({cloth:null})})] : []));
+  } else box.replaceChildren(el("p",{className:"quiet",textContent:"Your template covers everything."}));
+}
+
+/* ---- one character ---- */
+function open(id) {
+  one=id;$("one").hidden=false;
+  if (!turner) {
+    try {turner=new Turner_($("turn"));turner.onspin=on=>$("spin").setAttribute("aria-pressed",String(on));}
+    catch {$("no3d").hidden=false;$("turn").hidden=true;}
+  }
+  about();show();$("back").focus({preventScroll:true});
+}
+function shut() {
+  const id=one;one=null;$("one").hidden=true;turner?.spin(false);
+  wall.cards.find(c=>c.info.id===id)?.box.focus();
+}
+const show=act(()=>turner?.show(one,far));
+const step=n=>{const i=people.findIndex(p=>p.id===one);open(people[(i+n+people.length)%people.length].id);};
+function about() {
+  const p=people.find(p=>p.id===one),own=state.own[one],slot={character:one},w=watchOf(slot),box=$("about");
+  $("who").textContent=p.name;
+  const seen=JSON.stringify([one,own,w]);
+  if (box.dataset.seen===seen) return;
+  box.dataset.seen=seen;
+  const parts=[];
+  if (p.looks.length) parts.push(el("div",{},el("h2",{textContent:"Look"}),el("span",{className:"pair"},...p.looks.map((l,i)=>{
+    const b=el("button",{type:"button",textContent:l.label,onclick:act(()=>ask("character",{id:one,look:i ? l.id : null}))});
+    b.setAttribute("aria-pressed",String((own?.look ?? p.looks[0].id)===l.id));return b;
+  }))));
+  if (p.notes.length || p.ownPart) parts.push(el("div",{},el("h2",{textContent:"Good to know"}),el("ul",{},...p.notes.map(n=>el("li",{textContent:n})),
+    ...(p.ownPart ? [el("li",{textContent:`Keeps the original ${p.ownPart}, so the color variants stay apart. You can switch this off on the left.`})] : []))));
+  const touch=act(async()=>{
+    const r=await ask("touch-up",{id:one});await ask("show",{path:r.folder});
+    say(`Paint in ${r.files.length===1 ? r.files[0] : "these files"} and save. ${p.name} updates here.`);
+  });
+  const paintBox=el("div",{},el("h2",{textContent:`Paint ${p.name} by hand`}));
+  if (w) {
+    const note=el("div",{className:w.problem ? "watch on problem" : "watch on"},w.problem ? el("span",{className:"problem",textContent:w.problem}) : el("span",{textContent:"Watching the folder. Paint in the files and save: it shows here."}));
+    paintBox.append(note,el("div",{className:"acts"},el("button",{type:"button",textContent:"Show the folder",onclick:act(()=>ask("show",{path:w.path}))}),
+      el("button",{type:"button",textContent:"Stop watching",onclick:act(()=>ask("stop-watching",slot))})));
+  } else paintBox.append(el("p",{textContent:own?.touched ? "Your own paint is on this character." : "Saves the pictures with your uniform on them and opens the folder. Only what you change is kept."}),
+    el("div",{className:"acts"},el("button",{type:"button",textContent:own?.touched ? "Go on painting" : "Save the pictures to paint",onclick:touch})));
+  if (own?.touched) paintBox.append(el("button",{type:"button",className:"link",textContent:"Back to automatic",onclick:act(async()=>{
+    if (await question(`Remove your paint from ${p.name}?`,"The automatic uniform comes back. Your files stay in their folder, and Undo brings the paint back.","Keep it","Remove it")==="Remove it") await ask("character",{id:one,forget:true});
+  })}));
+  const dropper=el("button",{type:"button",className:"empty",textContent:"Or drop a painted file here"});
+  dropper.addEventListener("click",()=>files(async([f])=>ask("painted",await f.arrayBuffer(),one+"/"+f.name)));
+  target(dropper,slot);paintBox.append(dropper);
+  parts.push(paintBox);box.replaceChildren(...parts);
+}
+
+/* ---- files dropped or chosen ---- */
+/** Browsers read more kinds of pictures than the program does. Anything it does not know is turned into a PNG first. */
+async function bytes(file) {
+  if (/\.(png|jpe?g|psd|webp)$/i.test(file.name)) return [await file.arrayBuffer(),file.name];
+  try {
+    const p=await createImageBitmap(file),c=el("canvas",{width:p.width,height:p.height});c.getContext("2d").drawImage(p,0,0);
+    const b=await new Promise(k=>c.toBlob(k));return [await b.arrayBuffer(),file.name.replace(/\.[^.]*$/,"")+".png"];
+  } catch {throw Error(`${file.name} is not a picture. Use a PNG, JPEG or PSD file.`);}
+}
+const take=act(async(file,slot)=>{
+  if (!file) return;
+  if (/\.uniform$/i.test(file.name)) return openDesign(file);
+  if (!state.game) throw Error("Choose your game first, then drop your image.");
+  const [data,name]=await bytes(file);
+  if (typeof slot==="object") await ask("painted",data,slot.character+"/"+name); else await ask(slot,data,name);
+});
+const targets=new WeakMap(),target=(e,slot)=>targets.set(e,slot);
+const under=e=>{for (let n=e.target;n;n=n.parentElement) if (targets.has(n)) return n;return null;};
+let depth=0;
+const near=e=>{
+  const t=under(e);
+  for (const n of document.querySelectorAll(".near")) if (n!==t) n.classList.remove("near");
+  t?.classList.add("near");$("over").hidden=!!t || depth<=0;
+};
+const holds=e=>[...e.dataTransfer?.types ?? []].includes("Files");
+addEventListener("dragenter",e=>{if (holds(e)) {depth++;near(e);}});
+addEventListener("dragleave",e=>{if (holds(e)) {depth--;if (depth<=0) {depth=0;$("over").hidden=true;for (const n of document.querySelectorAll(".near")) n.classList.remove("near");}}});
+addEventListener("dragover",e=>{if (holds(e)) {e.preventDefault();near(e);}});
+addEventListener("drop",e=>{
+  if (!holds(e)) return;
+  e.preventDefault();depth=0;$("over").hidden=true;
+  const t=under(e);for (const n of document.querySelectorAll(".near")) n.classList.remove("near");
+  take(e.dataTransfer.files[0],t ? targets.get(t) : "art");
+});
+function files(then,accept="image/*,.psd") {
+  const f=$("file");f.accept=accept;f.value="";f.onchange=act(()=>f.files.length ? then([...f.files]) : null);f.click();
+}
+async function openDesign(file) {
+  if (!state.game) throw Error("Choose your game first, then open the design.");
+  if (state.unsaved && started() && await question("Open another design?","The one you have open is not saved. Undo can bring it back until you close the app.","Keep this one","Open it")!=="Open it") return;
+  await ask("open",await file.arrayBuffer());
+}
+
+/* ---- buttons ---- */
+const useGame=act(async path=>{
+  $("pick-game").disabled=true;$("game-note").textContent="Reading your game. The first time takes a moment…";
+  try {await ask("open-game",{path});} finally {$("pick-game").disabled=false;$("game-note").textContent="";}
+});
+const chooseGame=async()=>{const p=await pick("game","Choose your game");if (p) await useGame(p);};
+const template=act(async(psd,design)=>{
+  const file=await ask("template",{psd,design});
+  save(file,(design ? state.name || "My uniform" : "Uniform template")+(psd ? ".psd" : ".png"));
+  say(design ? "Saved in your downloads. Paint on it in Photoshop, then drop it here." : "Saved in your downloads. Paint inside the marked areas, then drop it here.");
+});
+const menu=(id,f)=>$(id).addEventListener("click",act(async()=>{$("menu").open=false;await f();}));
+$("pick-game").addEventListener("click",chooseGame);
+$("cloth").addEventListener("click",()=>choose("art"));target($("cloth"),"art");
+$("template-first").addEventListener("click",()=>template(true,false));
+menu("template-psd",()=>template(true,false));menu("template-png",()=>template(false,false));menu("go-on",()=>template(true,true));
+menu("change-game",chooseGame);
+menu("new",async()=>{
+  if (state.unsaved && started() && await question("Start a new design?","The one you have open is not saved. Undo can bring it back until you close the app.","Keep this one","Start new")!=="Start new") return;
+  await ask("new");
+});
+menu("clear",async()=>{await ask("clear");say("The prepared files are deleted. They are made again when you open the game.");});
+menu("quit",async()=>{
+  await ask("quit");
+  document.body.replaceChildren(el("main",{className:"intro"},el("h1",{textContent:"Uniform Maker is closed"}),el("p",{textContent:"Your design is kept. You can close this page."})));
+});
+$("undo").addEventListener("click",act(()=>ask("undo")));
+$("open").addEventListener("click",()=>files(([f])=>openDesign(f),".uniform"));
+$("save").addEventListener("click",act(async()=>{save(await ask("save"),(state.name || "My uniform")+".uniform");say("Saved in your downloads. The file holds only your own work, so you can send it to anybody.");}));
+$("export").addEventListener("click",act(()=>send(state,name=>ask("change",{name}))));
+$("name").addEventListener("change",()=>change({name:$("name").value.trim()}));
+$("name").addEventListener("keydown",e=>{if (e.key==="Enter") e.target.blur();});
+$("keep").addEventListener("change",()=>change({keepOnePart:$("keep").checked}));
+$("find").addEventListener("input",()=>wall.find($("find").value));
+const both=(a,b,first)=>{$(a).setAttribute("aria-pressed",String(first));$(b).setAttribute("aria-pressed",String(!first));};
+for (const [id,old] of [["show-new",false],["show-old",true]]) $(id).addEventListener("click",()=>{both("show-new","show-old",!old);wall.original(old);});
+for (const [id,f] of [["near",false],["far",true]]) $(id).addEventListener("click",()=>{far=f;both("near","far",!f);show();});
+$("back").addEventListener("click",shut);$("before").addEventListener("click",()=>step(-1));$("after").addEventListener("click",()=>step(1));
+for (const b of document.querySelectorAll("[data-turn]")) b.addEventListener("click",()=>turner?.to(+b.dataset.turn));
+$("spin").addEventListener("click",()=>turner?.spin(!turner.spinning));
+addEventListener("keydown",e=>{
+  if ($("dialog").open) return;
+  if (e.key==="Escape" && one!==null) shut();
+  if ((e.ctrlKey || e.metaKey) && e.key==="z" && !e.target.matches("input[type=text],input[type=search],#name")) {e.preventDefault();if (state.canUndo) $("undo").click();}
+});
+addEventListener("click",e=>{if (!$("menu").contains(e.target)) $("menu").open=false;});
+
+/* ---- start ---- */
+let Turner_;
+(async()=>{
+  try {
+    const first=await ask("state");
+    if (!first.game && first.last) {screen("game");$("game-note").textContent="Opening your game…";$("pick-game").disabled=true;
+      try {await ask("open-game",{path:first.last});} catch (e) {if (e instanceof Closed) throw e;say(e.message,true);}
+      $("game-note").textContent="";$("pick-game").disabled=false;
+    }
+    if (first.news) say(first.news,true);
+    ({Turner:Turner_}=await import("./turn.mjs"));
+    await news(await ask("state"));
+    // For the tests.
+    window.uniformMaker={wall,get state() {return state;},get turner() {return turner;}};
+    follow();
+  } catch (e) {screen("game");trouble(e);}
+})();

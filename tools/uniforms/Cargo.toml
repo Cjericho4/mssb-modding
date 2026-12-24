@@ -21,3 +21,6 @@ xxhash-rust = { version = "0.8.21", features = ["xxh64"] }
 # Painting is heavy arithmetic: a debug build without this is about 20 times slower.
 [profile.dev]
 opt-level = 2
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
