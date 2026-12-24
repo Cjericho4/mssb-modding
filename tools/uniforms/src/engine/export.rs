@@ -5,6 +5,7 @@ use super::design::Design;
 use super::flat::Flat;
 use super::game::{Game, Picture, Report};
 use super::plan::Sheet;
+use super::read::Tex;
 use super::shirt::Actor;
 use super::spec::ROWS;
 use super::{Result, bad};
@@ -151,13 +152,33 @@ fn reduce(w: usize, h: usize, px: &[u8], k: usize) -> Vec<u8> {
     }
     out
 }
+/// Is there paint that shows on the original? League Desk refuses a layer without any.
+fn shows(p: &Picture, under: &[&Tex]) -> bool {
+    let (w, h) = (p.width as usize, p.height as usize);
+    under.iter().all(|t| {
+        p.rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .enumerate()
+            .filter(|(i, c)| {
+                let o = &t.rgba[((i / w * t.h / h) * t.w + i % w * t.w / w) * 4..][..4];
+                c[3] >= 64 && o[3] >= 128 && (0..3).any(|k| c[k].abs_diff(o[k]) > 8)
+            })
+            .take(16)
+            .count()
+            >= 16
+    })
+}
 /// `overlay`: only the artist's own colors on a transparent layer, without anything from the game.
+///
+/// League Desk paints the far model from the same file, so it takes only near pictures that the far model has too, and one other picture
+/// stops its whole build. Those are left out here, by its own rule, and named.
 pub fn league(g: &Game, d: &Design, out: &Path, overlay: bool) -> Result<Report> {
     create(out)?;
-    let files = everyone(|id| {
+    let list = everyone(|id| {
         let a = g.actor(id)?;
-        let folder = out.join(ROWS[id].name.replace('.', ""));
-        create(&folder)?;
+        let far = g.far_copies(id)?;
         let pictures: Vec<Picture> = if overlay {
             g.overlays(id, d)?
         } else {
@@ -167,11 +188,28 @@ pub fn league(g: &Game, d: &Design, out: &Path, overlay: bool) -> Result<Report>
                 .filter(|p| !p.far)
                 .collect()
         };
+        let (mut files, mut left) = (0, vec![]);
+        let folder = out.join(ROWS[id].name.replace('.', ""));
         for p in &pictures {
             let t = a
                 .near
                 .pic(p.texture)
                 .ok_or_else(|| bad("A picture is missing."))?;
+            let copies: Vec<&Tex> = far
+                .iter()
+                .filter(|(near, _)| *near == t.index)
+                .filter_map(|(_, far)| a.far.pic(*far))
+                .collect();
+            if copies.is_empty() {
+                let part = parts(&a, false, t.index);
+                if !part.is_empty() && !left.contains(&part) {
+                    left.push(part);
+                }
+                continue;
+            }
+            if overlay && !shows(p, &[&[t], copies.as_slice()].concat()) {
+                continue;
+            }
             let (mut w, mut h) = (p.width as usize, p.height as usize);
             let k = w / t.w;
             let small;
@@ -183,23 +221,49 @@ pub fn league(g: &Game, d: &Design, out: &Path, overlay: bool) -> Result<Report>
             } else {
                 &p.rgba
             };
+            if files == 0 {
+                create(&folder)?;
+            }
             write(
                 &folder,
                 &format!("t{:02}_{}x{}.png", t.index, t.w, t.h),
                 &png(w, h, px)?,
             )?;
+            files += 1;
         }
-        Ok(pictures.len())
+        Ok((files, left))
     })?;
-    let notes = vec![if overlay {
+    let mut notes = vec![if overlay {
         "Original overlay: only your own colors, without the game's folds and shadows. In League Desk add these with \"Original overlay\". They may be shared.".to_string()
     } else {
         "Private replacement: complete pictures with the game's folds and shadows. In League Desk add these with \"Private replacement\". They contain game pictures, so do not pass them on.".to_string()
     }];
+    let names = |all: bool| -> Vec<String> {
+        let left = list.iter().enumerate();
+        left.filter(|(_, (files, left))| !left.is_empty() && (*files == 0) == all)
+            .map(|(id, (_, left))| match all {
+                true => ROWS[id].name.clone(),
+                false => format!("{} ({})", ROWS[id].name, left.join("; ")),
+            })
+            .collect()
+    };
+    let (whole, some) = (names(true), names(false));
+    if !whole.is_empty() {
+        notes.push(format!(
+            "League Desk cannot dress these characters yet, because the game draws them differently close up and far away. They stay as in the game: {}. A pack for Project Rio does dress them.",
+            whole.join(", ")
+        ));
+    }
+    if !some.is_empty() {
+        notes.push(format!(
+            "For the same reason League Desk leaves out these parts: {}.",
+            some.join(", ")
+        ));
+    }
     Ok(Report {
         folder: out.into(),
-        files: files.iter().sum(),
-        characters: 54,
+        files: list.iter().map(|l| l.0).sum(),
+        characters: list.iter().filter(|l| l.0 > 0).count(),
         notes,
     })
 }

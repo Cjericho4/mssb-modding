@@ -7,7 +7,7 @@ use super::read::{Tex, read};
 use super::shirt::{self, Actor, stock};
 use super::spec::{ROWS, Row};
 use super::{Design, Result, TouchUp, bad, body, export, look, shot, touch};
-use mssb_clone_core::{api::friendly_preflight, binary::Dol, disc};
+use mssb_clone_core::{api::friendly_preflight, binary::Dol, disc, texture::Gpc};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -356,6 +356,13 @@ impl Game {
         let _ = name;
         check(id)?;
         touch::read(self, id, d, bytes)
+    }
+    /// (near picture, far picture that is the same or a smaller copy), by the rule of Clone Maker and League Desk.
+    pub(super) fn far_copies(&self, id: usize) -> Result<Vec<(usize, usize)>> {
+        let near = Gpc::new(self.disc.effective_body(&self.dol, id)?)?;
+        let far = Gpc::new(self.disc.load_subfile(&self.dol, id * 19 + 1)?)?;
+        let plan = mssb_clone_core::custom_textures::Painted::plan(&near, &far)?;
+        Ok(plan.into_iter().map(|(far, near, _)| (near, far)).collect())
     }
     /// A finished picture that the artist already has, named as Rio names it (tex1_..._14.png). The answer has one entry for each character
     /// that uses it; `paint` puts it on every near and far picture with that name. Empty: no character has this name, or it is a smaller copy
