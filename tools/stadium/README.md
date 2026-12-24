@@ -26,6 +26,9 @@ The two buttons at the top choose what you work on:
 4. **Save wall** keeps a small `.park-walls.json` with your changes and no game data.
 5. **Build private copy** writes the game into a new folder. It needs about 1.5 GB and often takes less than a minute.
 
+A wall in Mario Stadium also applies with Rio's **Night Mario Stadium** option. It also changes the Bob-omb Derby minigame, because that minigame uses the night park.
+Start night games from the game's menus. A game started from a HUD file loads the day park, even with the night option on.
+
 Never share the copy: it is your game. Keep it out of NetPlay, ranked play and league games. **Compare copies** checks that a friend
 who built the same wall has exactly the same game. Six of the seven parks can change. Limits, checks and results: [Walls](docs/WALLS.md).
 

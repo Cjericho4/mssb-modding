@@ -320,73 +320,78 @@ struct Change {
 struct Plan {
     changes: Vec<Change>,
     programs: Vec<Vec<u8>>,
-    smallest: usize,
+    /// Smallest packed size of each park file.
+    smallest: Vec<usize>,
 }
 
-/// Which bytes of the disc have to change. Changes nothing.
-fn plan(disc: &Image, stadium: &[u8], park: &Wall) -> Result<Plan> {
-    let mut programs = disc.programs()?;
-    let mut changes = Vec::new();
+/// Which bytes of the disc have to change for these park files. Changes nothing.
+fn plan(disc: &Image, files: &[(&Wall, &[u8])]) -> Result<Plan> {
+    let clean = disc.programs()?;
+    let mut programs = clean.clone();
+    let (mut changes, mut smallest) = (Vec::new(), Vec::new());
     let place = |slot: usize| disc.dol.off(STADIUM_FILES + 16 * slot as u32, 16);
-    let (desc, packed, stock) = disc.park(park.slot)?;
-    if sha256(&stock) != park.sha256 {
-        return refuse(format!("The disc does not have the stock {}.", park.name));
-    }
-    let before = desc.bytes();
-    let found: Vec<_> = programs.iter().map(|data| find(data, &before)).collect();
-    // Some parks use one file for their minigames or practice too.
-    let mut entries = Vec::new();
-    for slot in park.slot / 3 * 3..park.slot / 3 * 3 + 3 {
-        if disc.dol.desc(STADIUM_FILES, slot)? == desc {
-            entries.push(place(slot)?);
+    let start = u32_at(&disc.boot, 0x420)? as u64;
+    for (park, stadium) in files {
+        let (desc, packed, stock) = disc.park(park.slot)?;
+        if sha256(&stock) != park.sha256 {
+            return refuse(format!("The disc does not have the stock {}.", park.name));
+        }
+        let before = desc.bytes();
+        let found: Vec<_> = clean.iter().map(|data| find(data, &before)).collect();
+        // Some parks use one file for their minigames or practice too.
+        let mut entries = Vec::new();
+        for slot in park.slot / 3 * 3..park.slot / 3 * 3 + 3 {
+            if disc.dol.desc(STADIUM_FILES, slot)? == desc {
+                entries.push(place(slot)?);
+            }
+        }
+        let right = found
+            .iter()
+            .zip(copies())
+            .all(|(f, n)| f.len() == n * entries.len());
+        if !entries.contains(&place(park.slot)?) || found[0] != entries || !right {
+            return refuse("The stadium's descriptors are not where they should be.");
+        }
+        if desc.0[3] >= PRELOAD {
+            return refuse("The packed stadium does not fit the game's loading buffer.");
+        }
+        let mut least = packed.len();
+        if *stadium != stock {
+            let new;
+            (new, least) = pack_exact(stadium, packed.len(), desc.0[0])?;
+            changes.push(Change {
+                name: park.name.clone(),
+                offset: disc.zzzz + desc.0[2] as u64,
+                old: packed,
+                new,
+            });
+        }
+        smallest.push(least);
+        if stadium.len() != stock.len() {
+            let new = (desc.0[1] & !SIZE | stadium.len() as u32).to_be_bytes();
+            for (program, places) in programs.iter_mut().zip(&found) {
+                for at in places {
+                    program[at + 4..at + 8].copy_from_slice(&new);
+                }
+            }
+            changes.extend(found[0].iter().map(|at| Change {
+                name: "main.dol stadium size".into(),
+                offset: start + *at as u64 + 4,
+                old: before[4..8].to_vec(),
+                new: new.to_vec(),
+            }));
         }
     }
-    let right = found
-        .iter()
-        .zip(copies())
-        .all(|(f, n)| f.len() == n * entries.len());
-    if !entries.contains(&place(park.slot)?) || found[0] != entries || !right {
-        return refuse("The stadium's descriptors are not where they should be.");
-    }
-    if desc.0[3] >= PRELOAD {
-        return refuse("The packed stadium does not fit the game's loading buffer.");
-    }
-    let mut smallest = packed.len();
-    if stadium != stock {
-        let (new, least) = pack_exact(stadium, packed.len(), desc.0[0])?;
-        smallest = least;
-        changes.push(Change {
-            name: park.name.clone(),
-            offset: disc.zzzz + desc.0[2] as u64,
-            old: packed,
-            new,
-        });
-    }
-    if stadium.len() != stock.len() {
-        let old = before[4..8].to_vec();
-        let new = (desc.0[1] & !SIZE | stadium.len() as u32).to_be_bytes();
-        for (i, places) in found.iter().enumerate().filter(|(_, p)| !p.is_empty()) {
-            for at in places {
-                programs[i][at + 4..at + 8].copy_from_slice(&new);
-            }
-            if i == 0 {
-                let start = u32_at(&disc.boot, 0x420)? as u64;
-                changes.extend(places.iter().map(|at| Change {
-                    name: "main.dol stadium size".into(),
-                    offset: start + *at as u64 + 4,
-                    old: old.clone(),
-                    new: new.to_vec(),
-                }));
-            } else {
-                let (rel, raw) = &disc.rels[i - 1];
-                let (new, _) = pack_exact(&programs[i], raw.len(), rel.0[0])?;
-                changes.push(Change {
-                    name: format!("{} module stadium size", RELS[i - 1].0),
-                    offset: disc.aaaa + rel.0[2] as u64,
-                    old: raw.clone(),
-                    new,
-                });
-            }
+    // Every size is changed by now, so a module that holds several of them is packed once.
+    for (i, (rel, raw)) in disc.rels.iter().enumerate() {
+        if programs[i + 1] != clean[i + 1] {
+            let (new, _) = pack_exact(&programs[i + 1], raw.len(), rel.0[0])?;
+            changes.push(Change {
+                name: format!("{} module stadium size", RELS[i].0),
+                offset: disc.aaaa + rel.0[2] as u64,
+                old: raw.clone(),
+                new,
+            });
         }
     }
     changes.sort_by_key(|c| c.offset);
@@ -559,29 +564,56 @@ fn compare_disc(
     Ok(hex(&made.finalize()))
 }
 
-fn read_back(work: &Path, stadium: &[u8], programs: &[Vec<u8>], slot: usize) -> Result<()> {
+fn read_back(work: &Path, files: &[(&Wall, &[u8])], programs: &[Vec<u8>]) -> Result<()> {
     let disc = Image::open(work)?;
     if disc.programs()? != programs {
         return refuse("The copy's modules do not read back correctly.");
     }
-    if disc.park(slot)?.2 != stadium {
-        return refuse("The copy's stadium does not read back correctly.");
+    for (park, stadium) in files {
+        if disc.park(park.slot)?.2 != *stadium {
+            return refuse("The copy's stadium does not read back correctly.");
+        }
     }
     Ok(())
 }
 
 // ---- One small report per copy, for comparing two computers --------------------------------------------------------------------
-const FIXED: [(&str, &str); 7] = [
+const FIXED: [(&str, &str); 6] = [
     ("format", "mssb-park-copy"),
-    ("version", "1"),
+    ("version", ""),
     ("game", "GYQE01-r0"),
     ("proof", "iso-contents-only"),
     ("approval", "none"),
     ("use", "offline-research-only"),
-    ("park", ""),
 ];
-const HASHES: [&str; 3] = ["isoSha256", "stadiumSha256", "collisionSha256"];
-const SIZES: [&str; 3] = ["isoBytes", "stadiumBytes", "collisionBytes"];
+/// The last two are only in the report of a park with a night file.
+const HASHES: [&str; 5] = [
+    "isoSha256",
+    "stadiumSha256",
+    "collisionSha256",
+    "nightStadiumSha256",
+    "nightCollisionSha256",
+];
+const SIZES: [&str; 5] = [
+    "isoBytes",
+    "stadiumBytes",
+    "collisionBytes",
+    "nightStadiumBytes",
+    "nightCollisionBytes",
+];
+
+/// Table entry of the file that Rio's night option loads. A changed wall is in both files, so a report covers both.
+fn night(park: &str) -> Option<usize> {
+    (park == "mario-stadium").then_some(1)
+}
+/// Version of a park's report, and how many hashes and sizes it has.
+fn form(park: &str) -> (u32, usize) {
+    if night(park).is_some() {
+        (2, 5)
+    } else {
+        (1, 3)
+    }
+}
 
 /// Table entries that share the park's file.
 fn shared(park: &str) -> Option<usize> {
@@ -696,22 +728,32 @@ fn inspect(
         return refuse("the ISO does not have the expected SHA-256");
     }
     let disc = Image::open(path)?;
-    let (desc, _, data) = disc.park(wall.slot)?;
-    if data.len() != (desc.0[1] & SIZE) as usize {
-        return refuse("the park file does not match its size entry");
+    let (mut hashes, mut sizes) = (vec![expected.to_owned()], vec![bytes]);
+    for (slot, times) in
+        std::iter::once((wall.slot, times)).chain(night(park).map(|slot| (slot, 1)))
+    {
+        let (desc, _, data) = disc.park(slot)?;
+        if data.len() != (desc.0[1] & SIZE) as usize {
+            return refuse("the park file does not match its size entry");
+        }
+        let field = collision(&data)?;
+        check_copies(&disc, desc, times)?;
+        hashes.extend([sha256(&data), sha256(field)]);
+        sizes.extend([data.len() as u64, field.len() as u64]);
     }
-    let field = collision(&data)?;
-    check_copies(&disc, desc, times)?;
     if before != identity(&f)? || before != identity(&File::open(path)?)? {
         return refuse("the ISO changed during the check");
     }
-    Ok(json!({
-        "format": "mssb-park-copy", "version": 1, "game": "GYQE01-r0", "park": park,
-        "descriptorCopies": copies().sum::<usize>() * times, "proof": "iso-contents-only", "approval": "none",
-        "use": "offline-research-only", "isoSha256": expected, "isoBytes": bytes,
-        "stadiumSha256": sha256(&data), "stadiumBytes": data.len(),
-        "collisionSha256": sha256(field), "collisionBytes": field.len(),
-    }))
+    let files = times + night(park).iter().count();
+    let mut out = json!({
+        "format": "mssb-park-copy", "version": form(park).0, "game": "GYQE01-r0", "park": park,
+        "descriptorCopies": copies().sum::<usize>() * files, "proof": "iso-contents-only", "approval": "none",
+        "use": "offline-research-only",
+    });
+    for (k, (hash, size)) in hashes.into_iter().zip(sizes).enumerate() {
+        (out[HASHES[k]], out[SIZES[k]]) = (hash.into(), size.into());
+    }
+    Ok(out)
 }
 
 /// Largest report file.
@@ -721,8 +763,8 @@ const MOST: u64 = 4096;
 #[derive(Clone, Debug, PartialEq)]
 struct Report {
     park: String,
-    hashes: [String; 3],
-    sizes: [u64; 3],
+    hashes: Vec<String>,
+    sizes: Vec<u64>,
 }
 
 impl Report {
@@ -754,33 +796,37 @@ impl Report {
     }
 
     fn new(value: &Json, name: &str) -> Result<Self> {
-        let names = [
-            "format",
-            "version",
-            "game",
-            "proof",
-            "approval",
-            "use",
-            "park",
-            "descriptorCopies",
-            HASHES[0],
-            HASHES[1],
-            HASHES[2],
-            SIZES[0],
-            SIZES[1],
-            SIZES[2],
-        ];
-        let Some(fields) = value.exactly(names) else {
+        let field = |key: &str| match value {
+            Json::Object(fields) => fields.iter().find(|(k, _)| k == key).map(|(_, v)| v),
+            _ => None,
+        };
+        let park = field("park").and_then(Json::text).unwrap_or_default();
+        let (version, count) = form(park);
+        if version > 1 && field("version") == Some(&Json::Int("1".into())) {
+            return refuse(format!(
+                "the {name} report is from an older version of this tool, which left the night park alone. Build that copy again, then compare"
+            ));
+        }
+        let names: Vec<&str> = FIXED
+            .iter()
+            .map(|(key, _)| *key)
+            .chain(["park", "descriptorCopies"])
+            .chain(HASHES[..count].iter().copied())
+            .chain(SIZES[..count].iter().copied())
+            .collect();
+        let found: Option<Vec<&Json>> = names.iter().map(|key| field(key)).collect();
+        let many = matches!(value, Json::Object(fields) if fields.len() == names.len());
+        let Some(fields) = found.filter(|_| many) else {
             return refuse(format!("the {name} report has missing or extra fields"));
         };
-        let park = fields[6].text().unwrap_or_default();
         let Some(times) = shared(park) else {
             return refuse(format!("the {name} report has an unsupported park"));
         };
-        let copies = Json::Int((copies().sum::<usize>() * times).to_string());
-        for (i, (key, wanted)) in FIXED.iter().enumerate().take(6) {
+        let files = times + night(park).iter().count();
+        let copies = Json::Int((copies().sum::<usize>() * files).to_string());
+        for (i, (key, wanted)) in FIXED.iter().enumerate() {
             let right = if *key == "version" {
-                *fields[i] == Json::Int((*wanted).into())
+                *fields[i] == Json::Int(version.to_string())
             } else {
                 fields[i].text() == Some(wanted)
             };
@@ -793,18 +839,18 @@ impl Report {
                 "the {name} report has an unsupported descriptorCopies"
             ));
         }
-        let (mut hashes, mut sizes) = (<[String; 3]>::default(), [0; 3]);
-        for (k, key) in HASHES.iter().enumerate() {
+        let (mut hashes, mut sizes) = (Vec::new(), Vec::new());
+        for (k, key) in HASHES[..count].iter().enumerate() {
             let text = fields[8 + k].text().unwrap_or_default();
             if text.len() != 64 || !text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
                 return refuse(format!(
                     "{key} in the {name} report must be 64 lowercase hex digits"
                 ));
             }
-            hashes[k] = text.into();
+            hashes.push(text.to_owned());
         }
-        for (k, key) in SIZES.iter().enumerate() {
-            let size = match fields[11 + k] {
+        for (k, key) in SIZES[..count].iter().enumerate() {
+            let size = match fields[8 + count + k] {
                 Json::Int(t) => t.parse().ok().filter(|n| *n > 0),
                 _ => None,
             };
@@ -813,9 +859,10 @@ impl Report {
                     "{key} in the {name} report must be a whole number above 0"
                 ));
             };
-            sizes[k] = size;
+            sizes.push(size);
         }
-        if !(sizes[0] > sizes[1] && sizes[1] > sizes[2]) {
+        let falls = |a: usize, b: usize| sizes[0] > sizes[a] && sizes[a] > sizes[b];
+        if !falls(1, 2) || count > 3 && !falls(3, 4) {
             return refuse(format!("the {name} report has impossible sizes"));
         }
         Ok(Self {
@@ -830,14 +877,15 @@ impl Report {
         if self.park != other.park {
             wrong.push("park");
         }
+        let count = self.hashes.len();
         wrong.extend(
-            (0..3)
-                .filter(|k| self.hashes[*k] != other.hashes[*k])
+            (0..count)
+                .filter(|k| Some(&self.hashes[*k]) != other.hashes.get(*k))
                 .map(|k| HASHES[k]),
         );
         wrong.extend(
-            (0..3)
-                .filter(|k| self.sizes[*k] != other.sizes[*k])
+            (0..count)
+                .filter(|k| Some(&self.sizes[*k]) != other.sizes.get(*k))
                 .map(|k| SIZES[k]),
         );
         if wrong.is_empty() {
@@ -899,12 +947,14 @@ fn compare_reports(
         "first",
     )?;
     actual.matches(&other)?;
-    Ok(json!({
+    let mut out = json!({
         "format": "mssb-park-pair", "version": 1, "match": true, "park": local.park,
-        "isoSha256": actual.hashes[0], "stadiumSha256": actual.hashes[1], "collisionSha256": actual.hashes[2],
-        "isoBytes": actual.sizes[0], "stadiumBytes": actual.sizes[1], "collisionBytes": actual.sizes[2],
         "proof": "matching-reports-only", "approval": "none", "onlinePlay": "not-authorized", "use": "offline-research-only",
-    }))
+    });
+    for (k, (hash, size)) in actual.hashes.into_iter().zip(actual.sizes).enumerate() {
+        (out[HASHES[k]], out[SIZES[k]]) = (hash.into(), size.into());
+    }
+    Ok(out)
 }
 
 // ---- The whole build -------------------------------------------------------------------------------------------------------------
@@ -1041,11 +1091,14 @@ fn write_copy(
     passes.start("Checking your clean game…")?;
     source_check(source, &mut passes)?;
     let disc = Image::open(source)?;
-    let stock = disc.park(park.slot)?.2;
     passes.start("Building the stadium and checking every wall section…")?;
-    let built = wallcheck::build(&stock, park, changes)?;
+    let built = wallcheck::build_files(|slot| Ok(disc.park(slot)?.2), park, changes)?;
+    let files: Vec<(&Wall, &[u8])> = park
+        .files()
+        .zip(built.files.iter().map(Vec::as_slice))
+        .collect();
     passes.start("Writing a separate game copy and checking the changes…")?;
-    let plan = plan(&disc, &built.bytes, park)?;
+    let plan = plan(&disc, &files)?;
     drop(disc);
 
     // A private folder beside the destination, so the last step stays on one drive. It disappears if anything fails.
@@ -1058,22 +1111,33 @@ fn write_copy(
     apply(&mut file, &plan.changes)?;
     drop(file);
     let iso = compare_disc(source, &work, &plan.changes, &mut passes)?;
-    read_back(&work, &built.bytes, &plan.programs, park.slot)?;
+    read_back(&work, &files, &plan.programs)?;
     passes.start("Reading back the complete ISO, stadium and collision data…")?;
     let check = inspect(&work, &iso, original.bytes, &park.slug, &mut passes)?;
-    if check["stadiumSha256"] != sha256(&built.bytes) {
+    let made: Vec<_> = built.files.iter().map(|data| sha256(data)).collect();
+    if check["stadiumSha256"] != made[0] {
         return refuse("The stadium on disc does not match the validated design.");
     }
-    let summary = json!({
+    if made
+        .get(1)
+        .is_some_and(|hash| check["nightStadiumSha256"] != *hash)
+    {
+        return refuse("The night stadium on disc does not match the validated design.");
+    }
+    let mut summary = json!({
         "format": "mssb-offline-build", "version": 1, "use": "offline-only",
         "designSha256": sha256(raw), "park": park.slug, "name": name, "stockSha256": original.sha256, "backdrop": "original",
         "artworkInstalled": false, "copy": check, "geometry": built.report,
         "disc": {
-            "isoSha256": iso, "stadiumSha256": sha256(&built.bytes), "propsSha256": null,
+            "isoSha256": iso, "stadiumSha256": made[0], "propsSha256": null,
             "changes": plan.changes.iter().map(|c| json!({"name": c.name, "offset": c.offset, "size": c.new.len()})).collect::<Vec<_>>(),
-            "packedBytes": plan.smallest,
+            "packedBytes": plan.smallest[0],
         },
     });
+    if let Some(hash) = made.get(1) {
+        summary["disc"]["nightSha256"] = hash.clone().into();
+        summary["disc"]["nightPackedBytes"] = plan.smallest[1].into();
+    }
     for (name, value) in [(REPORT, &summary["copy"]), (LOG, &summary)] {
         let text =
             serde_json::to_string_pretty(value).map_err(|e| Error::new(e.to_string()))? + "\n";
@@ -1216,7 +1280,11 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(planned.len(), 4, "the park, main.dol and two modules");
+        assert_eq!(
+            planned.len(),
+            6,
+            "the park by day and at night, main.dol twice, and two modules"
+        );
         for (i, _) in old
             .iter()
             .zip(&new)
@@ -1230,15 +1298,39 @@ mod tests {
                 "byte {i}"
             );
         }
-        let park = Image::open(&folder.join(COPY)).unwrap().park(0).unwrap().2;
-        let top = ParkFile::read(&park)
-            .unwrap()
-            .collision
-            .triangles()
-            .flatten()
-            .map(|v| -v.at[1])
-            .fold(0.0, f64::max);
-        assert_eq!(top, 7.5);
+        for slot in [0, 1] {
+            let park = Image::open(&folder.join(COPY))
+                .unwrap()
+                .park(slot)
+                .unwrap()
+                .2;
+            let triangles = ParkFile::read(&park).unwrap().collision;
+            let top = triangles
+                .triangles()
+                .flatten()
+                .map(|v| -v.at[1])
+                .fold(0.0, f64::max);
+            assert_eq!(top, 7.5, "file {slot}");
+        }
+        assert_eq!(
+            (
+                &record["copy"]["version"],
+                &record["copy"]["descriptorCopies"]
+            ),
+            (&json!(2), &json!(10))
+        );
+        assert_eq!(
+            record["geometry"]["night"]["stadiumSha256"],
+            record["copy"]["nightStadiumSha256"]
+        );
+        assert_eq!(
+            record["disc"]["nightSha256"],
+            record["copy"]["nightStadiumSha256"]
+        );
+        assert_ne!(
+            record["copy"]["stadiumSha256"],
+            record["copy"]["nightStadiumSha256"]
+        );
 
         // Two computers with the same wall agree. Any change is noticed.
         bench.make("second copy", &mut |_, _| Ok(())).unwrap();
@@ -1271,14 +1363,13 @@ mod tests {
             "the two copies differ: stadiumSha256"
         );
         for (from, to, why) in [
-            ("mario-stadium", "moon", "unsupported park"),
-            (
-                "mario-stadium",
-                "yoshi-park",
-                "unsupported descriptorCopies",
-            ),
+            ("mario-stadium", "moon", "missing or extra"),
+            ("mario-stadium", "yoshi-park", "missing or extra"),
+            (": 10,", ": 5,", "unsupported descriptorCopies"),
+            ("nightStadiumBytes", "nightBytes", "missing or extra"),
             ("\"none\"", "\"approved\"", "unsupported approval"),
-            ("\"version\": 1", "\"version\": true", "unsupported version"),
+            ("\"version\": 2", "\"version\": true", "unsupported version"),
+            ("\"version\": 2", "\"version\": 1", "Build that copy again"),
             ("isoBytes", "bytes", "missing or extra"),
             ("{", "{\"park\": \"x\",", "not valid JSON"),
         ] {
@@ -1287,6 +1378,16 @@ mod tests {
                 "{why}"
             );
         }
+        assert_eq!(
+            refused(
+                &report.replace(
+                    record["copy"]["nightStadiumSha256"].as_str().unwrap(),
+                    &"0".repeat(64)
+                ),
+                quiet
+            ),
+            "the two copies differ: nightStadiumSha256"
+        );
         assert!(refused(&" ".repeat(5000), quiet).contains("too large"));
         let mut broken = new.clone();
         *broken.last_mut().unwrap() ^= 1;
@@ -1390,13 +1491,50 @@ mod tests {
         );
     }
 
+    /// Reports as an older version wrote them, before a wall was changed at night too.
+    #[test]
+    fn older_reports_say_what_to_do() {
+        let hash = |c: &str| c.repeat(64);
+        let old = |park: &str, copies: usize| {
+            json!({
+                "format": "mssb-park-copy", "version": 1, "game": "GYQE01-r0", "park": park, "descriptorCopies": copies,
+                "proof": "iso-contents-only", "approval": "none", "use": "offline-research-only", "isoSha256": hash("a"), "isoBytes": 9000,
+                "stadiumSha256": hash("b"), "stadiumBytes": 900, "collisionSha256": hash("c"), "collisionBytes": 90,
+            })
+            .to_string()
+        };
+        let read = |text: String| Report::parse(text.as_bytes(), "peer");
+        let refused = read(old("mario-stadium", 5)).unwrap_err().message;
+        assert_eq!(
+            refused,
+            "the peer report is from an older version of this tool, which left the night park alone. Build that copy again, then compare"
+        );
+        // Every other park has one file, so its older reports stay good.
+        let yoshi = read(old("yoshi-park", 10)).unwrap();
+        assert!(yoshi.matches(&yoshi).is_ok() && yoshi.hashes.len() == 3);
+        assert!(read(old("yoshi-park", 10).replace("\"version\":1", "\"version\":2")).is_err());
+        for w in walls::walls() {
+            assert_eq!(
+                night(&w.slug),
+                w.night.as_ref().map(|n| n.slot),
+                "{}",
+                w.slug
+            );
+        }
+    }
+
     #[test]
     fn a_wrong_byte_in_the_copy_is_noticed() {
         let bench = Bench::new();
         let disc = Image::open(&bench.source).unwrap();
-        let stock = disc.park(0).unwrap().2;
-        let built = wallcheck::build(&stock, &bench.park, &bench.changes).unwrap();
-        let plan = plan(&disc, &built.bytes, &bench.park).unwrap();
+        let read = |slot| Ok(disc.park(slot)?.2);
+        let built = wallcheck::build_files(read, &bench.park, &bench.changes).unwrap();
+        let files: Vec<_> = bench
+            .park
+            .files()
+            .zip(built.files.iter().map(Vec::as_slice))
+            .collect();
+        let plan = plan(&disc, &files).unwrap();
         let clean = fs::read(&bench.source).unwrap();
         let work = bench.folder.join("work.iso");
         let quiet: &mut Progress = &mut |_, _| Ok(());
@@ -1416,7 +1554,10 @@ mod tests {
             compare_disc(&bench.source, &work, &plan.changes, &mut passes).unwrap(),
             sha256(&good)
         );
-        read_back(&work, &built.bytes, &plan.programs, 0).unwrap();
+        read_back(&work, &files, &plan.programs).unwrap();
+        // A night file that kept its old wall is noticed.
+        let stale = [files[0], (files[1].0, &read(1).unwrap()[..])];
+        assert!(read_back(&work, &stale, &plan.programs).is_err());
         let inside = plan.changes[0].offset as usize;
         for at in [0, inside - 1, inside, inside + 9, clean.len() - 1] {
             let mut bad = good.clone();
@@ -1437,9 +1578,6 @@ mod tests {
         odd[place + 32..place + 48].copy_from_slice(&entry);
         fs::write(&work, &odd).unwrap();
         let odd = Image::open(&work).unwrap();
-        assert!(
-            super::plan(&odd, &built.bytes, &bench.park)
-                .is_err_and(|e| e.message.contains("descriptors"))
-        );
+        assert!(super::plan(&odd, &files).is_err_and(|e| e.message.contains("descriptors")));
     }
 }

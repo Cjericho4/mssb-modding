@@ -216,7 +216,7 @@ export function wallTools({$,el,call,say,safely,dialog,browser,download,view,rai
   }
   /** The checked shape has arrived. */
   function paint() {
-    view().wall(shape.drawn);draw();noted();
+    view().wall(shape.drawn,shape.night);draw();noted();
   }
 
   // ---- The controls ------------------------------------------------------------------------------------------
@@ -238,7 +238,7 @@ export function wallTools({$,el,call,say,safely,dialog,browser,download,view,rai
     if (!fresh()) return box("","Checking…");
     if (shape.problems.length) return box("bad","Not allowed",...shape.problems.slice(0,3));
     if (shape.error) return box("bad","Not safe",shape.error);
-    return box("good",`Passed all ${shape.checks} checks`,"The drawn and the solid wall agree, and home runs still count.");
+    return box("good",`Passed all ${shape.checks} checks`,"The drawn and the solid wall agree, and home runs still count"+(info.night ? ", by day and at night." : "."));
   }
   /** One height or distance: a box to type in, a slider, and the limits with their reason. */
   function control(title,key,k) {
@@ -425,7 +425,7 @@ export function wallTools({$,el,call,say,safely,dialog,browser,download,view,rai
   return {load,mode,look,rows,panel,save,copy,compare,changed:isChanged,
     get name() {return name;},
     rename(title) {name=title.trim() || "My wall";if (on) update();},unsaved:()=>!!info && saved!==mark() && isChanged(),
-    original:hide=>{view().wall(hide || !fresh() ? [] : shape.drawn);},
+    original:hide=>{if (hide || !fresh()) view().wall(); else view().wall(shape.drawn,shape.night);},
     /** Bring in the wall of an old field layout study. */
     take(study) {set(fromStudy(info.points,study),"From an older study");},
     get state() {return {info,changes:list(),name,picked,shape:fresh() ? shape : null};}};

@@ -29,15 +29,26 @@ DESC = (0x40B, 0x40000000 | len(PARK), 0x1000, 0x800)
 
 
 def report(**changes):
-    return {**p.FIXED, "isoSha256": "a" * 64, "isoBytes": 9000, "stadiumSha256": "b" * 64, "stadiumBytes": 900,
+    """A report of one park file."""
+    return {**p.fixed("yoshi-park"), "isoSha256": "a" * 64, "isoBytes": 9000, "stadiumSha256": "b" * 64, "stadiumBytes": 900,
             "collisionSha256": "c" * 64, "collisionBytes": 90, **changes}
 
 
-def fake_disc(boot=b"GYQE01\0\0", counts=p.COPIES, desc=DESC):
+def mario(**changes):
+    """A report of the park with a second file for night games."""
+    return {**report(), **p.fixed("mario-stadium"), "nightStadiumSha256": "d" * 64, "nightStadiumBytes": 800,
+            "nightCollisionSha256": "e" * 64, "nightCollisionBytes": 80, **changes}
+
+
+NIGHT_PARK = PARK + bytes(32)
+NIGHT_DESC = (0x40B, 0x40000000 | len(NIGHT_PARK), 0x2000, 0x900)
+
+
+def fake_disc(boot=b"GYQE01\0\0", counts=p.COPIES, desc=DESC, dark=None):
     """Modules with the size entry in a data section, plus one in code that must not be counted."""
-    entry, images = struct.pack(">4I", *desc), []
+    entry, night, images = struct.pack(">4I", *desc), struct.pack(">4I", *NIGHT_DESC), []
     for name, count in counts.items():
-        data = entry + bytes(16) + entry * count + bytes(16)
+        data = entry + bytes(16) + entry * count + night * (p.COPIES[name] if dark is None else dark[name]) + bytes(16)
         sections = [(1, 16, len(data) - 16, False)]
         images.append(SimpleNamespace(name=name, data=bytearray(data), data_sections=lambda s=sections: s))
     return SimpleNamespace(boot=boot, images=lambda: images, close=mock.Mock())
@@ -50,7 +61,8 @@ class Inspect(unittest.TestCase):
         self.folder = Path(folder.name)
         self.path = self.folder / "private-name.iso"
         self.path.write_bytes(ISO)
-        self.read = mock.Mock(return_value=(PARK, DESC))
+        self.day = PARK, DESC
+        self.read = mock.Mock(side_effect=lambda slot: (NIGHT_PARK, NIGHT_DESC) if slot == 1 else self.day)
         self.disc = fake_disc()
         for where, name, new in ((g, "load", mock.Mock(return_value=self.read)),
                                  (dm, "Disc", mock.Mock(side_effect=lambda path: self.disc))):
@@ -69,15 +81,17 @@ class Inspect(unittest.TestCase):
 
     def test_report_holds_the_real_hashes(self):
         value = self.inspect()
-        self.assertEqual(value, {**p.FIXED, "isoSha256": SHA, "isoBytes": len(ISO),
+        self.assertEqual(value, {**p.FIXED, "version": 2, "descriptorCopies": 10, "isoSha256": SHA, "isoBytes": len(ISO),
                                  "stadiumSha256": sha256(PARK).hexdigest(), "stadiumBytes": len(PARK),
                                  "collisionSha256": sha256(p.collision(PARK)).hexdigest(),
-                                 "collisionBytes": len(p.collision(PARK))})
+                                 "collisionBytes": len(p.collision(PARK)),
+                                 "nightStadiumSha256": sha256(NIGHT_PARK).hexdigest(), "nightStadiumBytes": len(NIGHT_PARK),
+                                 "nightCollisionSha256": sha256(p.collision(NIGHT_PARK)).hexdigest(),
+                                 "nightCollisionBytes": len(p.collision(NIGHT_PARK))})
         self.assertEqual((value["approval"], value["use"]), ("none", "offline-research-only"))
         self.assertNotIn("private-name", json.dumps(value))
-        self.read.assert_called_once_with(0)
-        self.read.close.assert_called_once_with()
-        self.disc.close.assert_called_once_with()
+        self.assertEqual([c.args for c in self.read.call_args_list], [(0,), (1,)])
+        self.assertEqual((self.read.close.call_count, self.disc.close.call_count), (2, 2))
 
     def test_collision_is_section_two(self):
         self.assertEqual(p.collision(PARK), FIELD + bytes(-len(FIELD) % 32))
@@ -118,17 +132,19 @@ class Inspect(unittest.TestCase):
         for at, value in ((2, 0), (2, roots[1]), (2, roots[3] + 4), (0, 0x20), (5, len(PARK)), (9, 0x40)):
             changed = roots[:]
             changed[at] = value
-            self.read.return_value = struct.pack(">16I", *changed) + PARK[0x40:], DESC
+            self.day = struct.pack(">16I", *changed) + PARK[0x40:], DESC
             self.refuse("section offsets")
-        self.read.return_value = b"", (0, 0, 0, 0)
+        self.day = b"", (0, 0, 0, 0)
         self.refuse("too short")
-        self.read.return_value = PARK, (DESC[0], DESC[1] + 1, *DESC[2:])
+        self.day = PARK, (DESC[0], DESC[1] + 1, *DESC[2:])
         self.refuse("size entry")
 
     def test_every_module_must_point_to_the_same_park(self):
         for name, count in p.COPIES.items():
             for wrong in {count + 1, max(count - 1, 0)} - {count}:
                 self.disc = fake_disc(counts={**p.COPIES, name: wrong})
+                self.refuse("same park file")
+                self.disc = fake_disc(dark={**p.COPIES, name: wrong})      # a forgotten copy of the night entry
                 self.refuse("same park file")
         self.disc = fake_disc(desc=(*DESC[:3], DESC[3] + 1))
         self.refuse("same park file")
@@ -141,7 +157,7 @@ class Inspect(unittest.TestCase):
     def test_a_change_during_the_check_is_refused(self):
         def change(slot):
             os.utime(self.path, (1, 1))
-            return PARK, DESC
+            return (NIGHT_PARK, NIGHT_DESC) if slot == 1 else (PARK, DESC)
         self.read.side_effect = change
         self.refuse("changed during")
 
@@ -152,7 +168,7 @@ class Inspect(unittest.TestCase):
             other.write_bytes(ISO)
             os.utime(other, ns=(info.st_atime_ns, info.st_mtime_ns))
             os.replace(other, self.path)
-            return PARK, DESC
+            return (NIGHT_PARK, NIGHT_DESC) if slot == 1 else (PARK, DESC)
         self.read.side_effect = change
         self.refuse("changed during")
 
@@ -184,6 +200,7 @@ class Inspect(unittest.TestCase):
                                    for park, name, at in ids})
         walls = json.loads(Path(p.__file__).with_name("parks.json").read_text(encoding="utf-8"))["parks"]
         self.assertEqual({w["slug"]: w["slot"] for w in walls}, {park: slot for park, (slot, _) in p.PARKS.items()})
+        self.assertEqual({w["slug"]: w["night"]["slot"] for w in walls if "night" in w}, p.NIGHT)
 
 
 class Compare(unittest.TestCase):
@@ -193,6 +210,34 @@ class Compare(unittest.TestCase):
         self.assertEqual((value["approval"], value["onlinePlay"], value["proof"], value["use"]),
                          ("none", "not-authorized", "matching-reports-only", "offline-research-only"))
         self.assertEqual({k: value[k] for k in p.HASHES + p.SIZES}, {k: report()[k] for k in p.HASHES + p.SIZES})
+
+    def test_night_is_part_of_the_match(self):
+        value = p.compare(mario(), mario())
+        self.assertEqual([value[k] for k in p.NIGHT_HASHES + p.NIGHT_SIZES], ["d" * 64, "e" * 64, 800, 80])
+        self.assertNotIn("nightStadiumSha256", p.compare(report(), report()))
+        for key in p.NIGHT_HASHES + p.NIGHT_SIZES:
+            other = mario(**{key: "f" * 64 if key in p.NIGHT_HASHES else mario()[key] + 1})
+            with self.assertRaisesRegex(ValueError, "differ: %s$" % key):
+                p.compare(mario(), other)
+            for value in (None, "", 0, True):
+                with self.assertRaisesRegex(ValueError, "second"):
+                    p.compare(mario(), mario(**{key: value}))
+            with self.assertRaisesRegex(ValueError, "missing or extra"):
+                p.compare(mario(), {k: v for k, v in mario().items() if k != key})
+        with self.assertRaisesRegex(ValueError, "impossible sizes"):
+            p.compare(mario(), mario(nightCollisionBytes=800))
+        with self.assertRaisesRegex(ValueError, "differ: park"):
+            p.compare(mario(), report())
+
+    def test_reports_from_before_the_night_wall_say_what_to_do(self):
+        old = {**report(), **p.FIXED}
+        for pair, name in (((old, mario()), "first"), ((mario(), old), "second"), ((old, old), "first")):
+            with self.assertRaisesRegex(ValueError, "the %s report is from an older version.*Build that copy again" % name):
+                p.compare(*pair)
+        # Other parks have one file, so their older reports stay good.
+        self.assertEqual(report()["version"], 1)
+        with self.assertRaisesRegex(ValueError, "unsupported version"):
+            p.compare(report(), report(version=2))
 
     def test_each_difference_is_named(self):
         for key in p.HASHES + p.SIZES:
@@ -266,6 +311,8 @@ class RealDisc(unittest.TestCase):
                 seen.update(block)
         value = p.inspect_copy(path, seen.hexdigest(), os.path.getsize(path))
         self.assertEqual(value["stadiumSha256"], r.STOCK)
+        walls = json.loads(Path(p.__file__).with_name("parks.json").read_text(encoding="utf-8"))["parks"]
+        self.assertEqual(value["nightStadiumSha256"], walls[0]["night"]["sha256"])
         self.assertTrue(p.compare(value, dict(value))["match"])
 
 

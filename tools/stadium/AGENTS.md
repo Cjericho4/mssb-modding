@@ -238,7 +238,7 @@ See a design in the park as a picture, or the original with park instead of desi
 - `eye` (array): Free camera: where it stands, as [right, up, out] in metres from home plate. Out is toward center field.
 - `grid` (string): Id of a surface to cover with a numbered test picture, to plan where things land. It has 5 by 5 squares: A0 is the top left fifth of your picture, E4 the bottom right. Works from any camera, and the design is not changed.
 - `highlight` (string): Id of a surface to paint yellow, to see exactly which part of the park it is. Works from any camera.
-- `night` (boolean): The night version. Mario Stadium only. It always has the original wall.
+- `night` (boolean): The night version. Mario Stadium only. A changed wall is the same at night, and in the Bob-omb Derby minigame.
 - `park` (string): See the original park. Leave out with design. One of: mario-stadium, bowser-castle, wario-palace, yoshi-park, peach-garden, dk-jungle, toy-field.
 - `surface` (string): Go where this surface shows best. A board is shown whole. Add camera to look at a board from there, for example the one in left field.
 - `target` (array): Free camera: what it looks at, as [right, up, out].

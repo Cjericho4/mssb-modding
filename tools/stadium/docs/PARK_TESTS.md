@@ -80,6 +80,12 @@ node tests/league.mjs away "$PARK_REHEARSAL" "/path/to/Wiggley.park.json"
 (cd ../clonemaker/app && cargo test --locked --release park_rehearsal_document -- --ignored)
 ```
 
+For a design of another park, name the park of the game: `node tests/league.mjs fixture "$PARK_REHEARSAL" "Peach Garden"`. Use a new folder for each design. The away step also checks
+that another club, a changed wall and changed hazards are refused.
+
+League Desk reads the surfaces from `../clonemaker/app/ui/season-park-surfaces.mjs`, which the catalog writes. After a change in `src/catalog.rs`, run `UPDATE_LEAGUE=1 cargo test league_desk`.
+Tests in both projects fail while the two differ.
+
 On computer B, build Park Editor. Set MSSB_DISC and PARK_EDITOR to local paths. Set PARK_REHEARSAL to a separate private folder. Copy only Stadium.park-release.json, Game.park-ticket.json, Matchup.json and away.park-check.json into it. Run `node tests/league.mjs home "$PARK_REHEARSAL"`. Copy home.park-check.json back to computer A. On computer A, run `node tests/league.mjs compare "$PARK_REHEARSAL"`. Both commands must pass.
 
 To test the window, keep the full fixture on the browser test computer. Include Wiggley.park-game.json. Set PLAYWRIGHT to the absolute path of the Playwright module. Set CHROMIUM to the browser executable if needed. Run `node tests/window.mjs`. Require both the 3D and fallback sessions to pass.

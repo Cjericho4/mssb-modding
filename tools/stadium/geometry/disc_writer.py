@@ -4,7 +4,8 @@
     result = write_copy(Path("clean.iso"), Path("new.iso"), stadium, props)
 
 `stadium` is the unpacked normal Mario Stadium file, and `props` is its unpacked prop file or None. For another park, pass
-`park`, an entry of walls.parks(), and leave `props` out. The caller checks the geometry. This module checks the disc:
+`park`, an entry of walls.parks(), and leave `props` out. Rio's night option loads a second file for Mario Stadium. Pass it in
+`more` as (park, bytes). The caller checks the geometry. This module checks the disc:
 
 - The source must be the exact USA revision 0 disc. It is only read, and an existing file is never replaced.
 - Files are packed again to exactly the space they have now, so nothing on the disc moves.
@@ -141,7 +142,7 @@ def pack_exact(data, target, flags):
 
 
 # ---- Checking the input ------------------------------------------------------------------------------
-def _check_input(source, destination, stadium, props):
+def _check_input(source, destination, stadium, props, more=()):
     for name, value in (("source", source), ("destination", destination)):
         if not isinstance(value, Path):
             raise TypeError("%s must be a pathlib.Path" % name)
@@ -150,12 +151,13 @@ def _check_input(source, destination, stadium, props):
     if props is not None and not isinstance(props, bytes):
         raise TypeError("props must be bytes or None")
 
-    if not 0x40 < len(stadium) <= MAX_STADIUM:
-        raise DiscError("The stadium file is %d bytes. The limit is %d." % (len(stadium), MAX_STADIUM))
-    header = struct.unpack_from(">16I", stadium)
-    used = [offset for offset in header if offset]
-    if header[0] != 0x40 or used != sorted(used) or any(o % 32 for o in used) or used[-1] >= len(stadium):
-        raise DiscError("This is not an unpacked stadium file.")
+    for data in (stadium, *(data for _, data in more)):
+        if not 0x40 < len(data) <= MAX_STADIUM:
+            raise DiscError("The stadium file is %d bytes. The limit is %d." % (len(data), MAX_STADIUM))
+        header = struct.unpack_from(">16I", data)
+        used = [offset for offset in header if offset]
+        if header[0] != 0x40 or used != sorted(used) or any(o % 32 for o in used) or used[-1] >= len(data):
+            raise DiscError("This is not an unpacked stadium file.")
     if props is not None and len(props) != PROPS[1] & dm.SIZE_MASK:
         raise DiscError("The prop file must stay %d bytes." % (PROPS[1] & dm.SIZE_MASK))
 
@@ -205,51 +207,54 @@ def _entries(disc, slot, before):
     return [first + 16 * i for i in range(3) if struct.pack(">4I", *disc.dol.desc_at(first + 16 * i)) == before]
 
 
-def _plan(disc, stadium, props, park=None):
-    """Returns (changes, expected module images, smallest packed stadium size). Changes nothing."""
+def _plan(disc, stadium, props, park=None, more=()):
+    """Returns (changes, expected module images, smallest packed size of each stadium file). Changes nothing."""
     base = {path: entry["offset"] for entry, path in disc.fst_files()}
     images = _images(disc)
-    changes = []
+    clean = dict(images)
+    changes, smallest, grown = [], [], []
 
-    slot, title, expected = (park.slot, park.name, park.sha256) if park else (0, "Mario Stadium", STOCK_STADIUM)
-    place = disc.dol.ram_off(g.STADIUM_FILES + 16 * slot)
-    desc = disc.dol.desc_at(place)
-    packed = disc.read_zzzz(desc[2], desc[3])
-    stock = bytes(dm.unpack(desc, packed))
-    if sha256(stock).hexdigest() != expected:
-        raise DiscError("The disc does not have the stock %s." % title)
-    before = struct.pack(">4I", *desc)
-    found = {name: _find(data, before) for name, data in images.items()}
-    entries = _entries(disc, slot, before) if park else [place]
-    if place not in entries or found["dol"] != entries or {name: len(places) for name, places in found.items()} != {
-            name: count * len(entries) for name, count in COPIES.items()}:
-        raise DiscError("The stadium's descriptors are not where they should be.")
-    if desc[3] >= g.PRELOAD:
-        raise DiscError("The packed stadium does not fit the game's loading buffer.")
+    first = (park.slot, park.name, park.sha256) if park else (0, "Mario Stadium", STOCK_STADIUM)
+    for (slot, title, expected), data in ((first, stadium), *(((p.slot, p.name, p.sha256), d) for p, d in more)):
+        place = disc.dol.ram_off(g.STADIUM_FILES + 16 * slot)
+        desc = disc.dol.desc_at(place)
+        packed = disc.read_zzzz(desc[2], desc[3])
+        stock = bytes(dm.unpack(desc, packed))
+        if sha256(stock).hexdigest() != expected:
+            raise DiscError("The disc does not have the stock %s." % title)
+        before = struct.pack(">4I", *desc)
+        found = {name: _find(image, before) for name, image in clean.items()}
+        entries = _entries(disc, slot, before) if park or more else [place]
+        if place not in entries or found["dol"] != entries or {name: len(places) for name, places in found.items()} != {
+                name: count * len(entries) for name, count in COPIES.items()}:
+            raise DiscError("The stadium's descriptors are not where they should be.")
+        if desc[3] >= g.PRELOAD:
+            raise DiscError("The packed stadium does not fit the game's loading buffer.")
 
-    smallest = desc[3]
-    if stadium != stock:
-        new, smallest = pack_exact(stadium, desc[3], desc[0])
-        changes.append(Change(title, base["ZZZZ.dat"] + desc[2], packed, new))
+        least = desc[3]
+        if data != stock:
+            new, least = pack_exact(data, desc[3], desc[0])
+            changes.append(Change(title, base["ZZZZ.dat"] + desc[2], packed, new))
+        smallest.append(least)
+        if len(data) != len(stock):
+            size = struct.pack(">I", desc[1] & ~dm.SIZE_MASK | len(data))
+            grown.append((found, before[4:8], size))
 
-    if len(stadium) != len(stock):
-        old = before[4:8]
-        size = struct.pack(">I", desc[1] & ~dm.SIZE_MASK | len(stadium))
-        start, = struct.unpack_from(">I", disc.boot, 0x420)
+    # Every size is changed first, so a module that holds several of them is packed once.
+    start, = struct.unpack_from(">I", disc.boot, 0x420)
+    for found, old, size in grown:
         for name, places in found.items():
-            if not places:
-                continue
             image = bytearray(images[name])
             for at in places:
                 image[at + 4:at + 8] = size
             images[name] = bytes(image)
-            if name == "dol":
-                changes += [Change("main.dol stadium size", start + at + 4, old, size) for at in places]
-            else:
-                rel = disc.rel_desc[name]
-                new, _ = pack_exact(images[name], rel[3], rel[0])
-                changes.append(Change("%s module stadium size" % name, base["aaaa.dat"] + rel[2],
-                                      bytes(disc.aaaa[rel[2]:rel[2] + rel[3]]), new))
+        changes += [Change("main.dol stadium size", start + at + 4, old, size) for at in found["dol"]]
+    for name, image in images.items():
+        if name != "dol" and image != clean[name]:
+            rel = disc.rel_desc[name]
+            new, _ = pack_exact(image, rel[3], rel[0])
+            changes.append(Change("%s module stadium size" % name, base["aaaa.dat"] + rel[2],
+                                  bytes(disc.aaaa[rel[2]:rel[2] + rel[3]]), new))
 
     if props is not None:
         packed = disc.read_zzzz(PROPS[2], PROPS[3])
@@ -329,15 +334,16 @@ def _compare(source, work, changes):
     return made.hexdigest()
 
 
-def _read_back(work, stadium, props, images, slot=0):
+def _read_back(work, stadiums, props, images):
     """Open the copy as a disc and unpack everything that could have changed."""
     disc = _open(work)
     try:
         if _images(disc) != images:
             raise DiscError("The copy's modules do not read back correctly.")
-        desc = disc.dol.desc_at(disc.dol.ram_off(g.STADIUM_FILES + 16 * slot))
-        if bytes(dm.unpack(desc, disc.read_zzzz(desc[2], desc[3]))) != stadium:
-            raise DiscError("The copy's stadium does not read back correctly.")
+        for slot, stadium in stadiums:
+            desc = disc.dol.desc_at(disc.dol.ram_off(g.STADIUM_FILES + 16 * slot))
+            if bytes(dm.unpack(desc, disc.read_zzzz(desc[2], desc[3]))) != stadium:
+                raise DiscError("The copy's stadium does not read back correctly.")
         if props is not None and bytes(dm.unpack(PROPS, disc.read_zzzz(PROPS[2], PROPS[3]))) != props:
             raise DiscError("The copy's props do not read back correctly.")
     finally:
@@ -368,7 +374,7 @@ def _check_links(work):
     probe.unlink()
 
 
-def write_copy(source, destination, stadium, props=None, park=None):
+def write_copy(source, destination, stadium, props=None, park=None, more=()):
     """Create `destination`, a copy of the clean disc `source` with a new stadium and optional props.
 
     Raises DiscError for anything it refuses, and then leaves no new disc behind. Returns a dictionary:
@@ -376,8 +382,10 @@ def write_copy(source, destination, stadium, props=None, park=None):
       changes       [{"name", "offset", "size"}] in disc order. A file identical to stock keeps its original bytes.
       packedBytes   smallest packed size of the stadium, before it is spread out to fill its space on the disc.
                     For the stock stadium, which is not packed again, its size on the disc.
+      nightSha256, nightPackedBytes   the same for the file in `more`, only when there is one
     """
-    _check_input(source, destination, stadium, props)
+    more = list(more)
+    _check_input(source, destination, stadium, props, more)
     if park and props is not None:
         raise DiscError("Only Mario Stadium's own builder may change the prop file.")
     if _hash(source) != SOURCE:
@@ -392,17 +400,18 @@ def write_copy(source, destination, stadium, props=None, park=None):
         _check_links(work)
         disc = _open(source)
         try:
-            changes, images, smallest = _plan(disc, stadium, props, park)
+            changes, images, smallest = _plan(disc, stadium, props, park, more)
         finally:
             disc.close()
         _copy(source, work)
         _apply(work, changes)
         iso = _compare(source, work, changes)
-        _read_back(work, stadium, props, images, park.slot if park else 0)
+        _read_back(work, [(park.slot if park else 0, stadium), *((p.slot, data) for p, data in more)], props, images)
         _publish(work, destination)
 
     return {"isoSha256": iso,
             "stadiumSha256": sha256(stadium).hexdigest(),
             "propsSha256": None if props is None else sha256(props).hexdigest(),
             "changes": [{"name": c.name, "offset": c.offset, "size": len(c.new)} for c in changes],
-            "packedBytes": smallest}
+            "packedBytes": smallest[0],
+            **({"nightSha256": sha256(more[0][1]).hexdigest(), "nightPackedBytes": smallest[1]} if more else {})}

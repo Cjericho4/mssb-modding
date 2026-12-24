@@ -105,8 +105,15 @@
    "away": [],
    "outward": "There is no ground beyond the wall, and the stands stand there.",
    "notes": [
-    "Night games in Rio use a different file, so they keep the original wall."
+    "Night games in Rio use a second park file, which gets the same wall. The Bob-omb Derby minigame uses that file too, so this wall also changes Bob-omb Derby.",
+    "Start night games from the game's menus. A game started from a HUD file loads the day park, even with Rio's night option on."
    ],
+   "night": {
+    "slot": 1,
+    "sha256": "b05ca434c3222cf7d8e0c57c59db2e56fd9ca1650964f162233952770296c40a",
+    "face": [[1, 29], [1, 30]],
+    "keep": [[2, 60]]
+   },
    "examples": {
     "Tall left field": {
      "about": "Left field rises to 7.5, like a big green wall.",

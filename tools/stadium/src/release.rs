@@ -4,7 +4,8 @@
 //! A ticket only names the exact release for a game. It does not prove who wrote it, so people must
 //! get it from a commissioner they trust. Releases with changed rules are for offline research only.
 use crate::{
-    design::{Project, clean},
+    catalog::PARKS,
+    design::{MAX_REPEAT, Project, clean},
     export,
     game::Game,
 };
@@ -26,6 +27,52 @@ const TICKET: &str = "mssb-park-ticket";
 const GAME: &str = "GYQE01-r0";
 const WALL_PARK: &str = "mario-stadium";
 const HAZARD_PARKS: [&str; 4] = ["yoshi-park", "bowser-castle", "wario-palace", "dk-jungle"];
+
+const MINIGAME: &str = "Toy Field is a minigame, so it cannot be a league park.";
+
+/// Raise it when League Desk must learn something new to read the list. A new surface or park does not need it.
+const SURFACES_VERSION: u32 = 1;
+
+/// League Desk's list of parks and surfaces, written from the catalog. `ui/season-park-surfaces.mjs` holds exactly this text, so
+/// both programs read one source. It has what League Desk checks: names, picture keys, and which settings a surface takes.
+pub fn league_surfaces() -> String {
+    let text = |v: Value| v.to_string();
+    let mut out = String::from(
+        "// Written from tools/stadium/src/catalog.rs. Do not edit. After a change there, run in tools/stadium:\n// UPDATE_LEAGUE=1 cargo test league_desk\n",
+    );
+    out += &format!(
+        "export const format=\"mssb-park-surfaces\";\nexport const version={SURFACES_VERSION};\nexport const maxRepeat={MAX_REPEAT};\nexport const parks=[\n"
+    );
+    for p in PARKS.iter().filter(|p| !p.minigame) {
+        let (wall, hazards) = (p.id == WALL_PARK, HAZARD_PARKS.contains(&p.id));
+        out += &format!(
+            "  {{id:{},name:{},wall:{wall},hazards:{hazards},surfaces:[\n",
+            text(p.id.into()),
+            text(p.name.into())
+        );
+        for s in p.surfaces {
+            out += &format!(
+                "    {{id:{},name:{},key:{},draw:{},fill:{},cues:{}}},\n",
+                text(s.id.into()),
+                text(s.name.into()),
+                text(s.key.into()),
+                serde_json::json!(s.draw),
+                serde_json::json!(s.fill),
+                !s.cues.is_empty()
+            );
+        }
+        out += "  ]},\n";
+    }
+    out += "];\n// Parks that a league never uses, with the reason.\nexport const excluded=[\n";
+    for p in PARKS.iter().filter(|p| p.minigame) {
+        out += &format!(
+            "  {{id:{},reason:{}}},\n",
+            text(p.id.into()),
+            text(MINIGAME.into())
+        );
+    }
+    out + "];\n"
+}
 
 fn err<T>(message: impl Into<String>) -> Result<T> {
     Err(Error::new(message.into()))
@@ -139,7 +186,7 @@ impl Release {
         }
         let park = self.project.park()?;
         if park.minigame {
-            return err("Toy Field is a minigame, so it cannot be a league park.");
+            return err(MINIGAME);
         }
         self.rules.check(park.id)?;
         if self.rules.stock() && self.project.designs.is_empty() {
@@ -409,6 +456,36 @@ mod tests {
             park: park.into(),
             release_sha256: digest(text),
         }
+    }
+
+    /// `UPDATE_LEAGUE=1 cargo test league_desk` writes the list again after the catalog has changed.
+    #[test]
+    fn league_desk_has_the_same_surfaces() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../clonemaker/app/ui/season-park-surfaces.mjs"
+        );
+        let wanted = league_surfaces();
+        if std::env::var_os("UPDATE_LEAGUE").is_some() {
+            fs::write(path, &wanted).unwrap();
+        }
+        let league = PARKS
+            .iter()
+            .filter(|p| !p.minigame)
+            .flat_map(|p| p.surfaces)
+            .count();
+        assert_eq!(wanted.matches("draw:").count(), league);
+        assert!(!wanted.contains("toy-plastic") && wanted.contains(MINIGAME));
+        if !std::path::Path::new(path).exists() {
+            return; // League Desk is not in this branch yet, so there is no list to compare.
+        }
+        let found = fs::read_to_string(path)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
+        assert!(
+            found == wanted,
+            "League Desk's surfaces differ from the catalog. Run: UPDATE_LEAGUE=1 cargo test league_desk"
+        );
     }
 
     #[test]

@@ -1,15 +1,11 @@
 //! The wall tool against the Python reference in `geometry/`, and against parks broken on purpose.
 use park_editor::{
     game::Game,
-    wallcheck::{build, verify},
+    wallcheck::{build, build_files, verify},
     walls::{self, Changes, asked, describe, design, overview, parse, problems, wall, walls},
 };
 use serde_json::{Value, json};
 use std::path::Path;
-
-fn stock(game: &Game, slug: &str) -> Vec<u8> {
-    game.stadium(wall(slug).unwrap().slot).unwrap()
-}
 
 fn game() -> Game {
     Game::open(Path::new(
@@ -92,7 +88,8 @@ fn agrees_with_the_python_reference() {
     let game = game();
     let files: std::collections::HashMap<_, _> = walls()
         .iter()
-        .map(|w| (&*w.slug, stock(&game, &w.slug)))
+        .flat_map(|w| w.files())
+        .map(|w| (w.slot, game.stadium(w.slot).unwrap()))
         .collect();
     let list = cases["walls"].as_array().unwrap();
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -120,7 +117,7 @@ fn agrees_with_the_python_reference() {
                             json!(problems(park, &changes)).to_string(),
                         );
                     }
-                    match build(&files[&*park.slug], park, &changes) {
+                    match build_files(|slot| Ok(&files[&slot]), park, &changes) {
                         Ok(b) if same(&c["report"], &b.report) => {}
                         Ok(b) => bad(
                             &format!("{} {}", c["error"], c["report"]),
@@ -148,8 +145,8 @@ fn agrees_with_the_python_reference() {
 #[ignore = "needs MSSB_DISC"]
 fn no_change_gives_the_same_bytes() {
     let game = game();
-    for w in walls() {
-        let bytes = stock(&game, &w.slug);
+    for w in walls().iter().flat_map(|w| w.files()) {
+        let bytes = game.stadium(w.slot).unwrap();
         let mut file = park_editor::parkfile::ParkFile::read(&bytes).unwrap();
         assert!(file.bytes().unwrap() == bytes, "{}", w.slug);
         if w.editable {
@@ -178,8 +175,15 @@ fn no_change_gives_the_same_bytes() {
 fn broken_real_parks_are_caught() {
     use park_editor::parkfile::{ParkFile, kind};
     let game = game();
-    for w in walls().iter().filter(|w| w.editable) {
-        let (stock, changes) = (stock(&game, &w.slug), w.example(&w.examples[0].0).unwrap());
+    for w in walls()
+        .iter()
+        .filter(|w| w.editable)
+        .flat_map(|w| w.files())
+    {
+        let (stock, changes) = (
+            game.stadium(w.slot).unwrap(),
+            w.example(&w.examples[0].0).unwrap(),
+        );
         let bytes = build(&stock, w, &changes).unwrap().bytes;
         let caught = |data: &[u8], title: &str| {
             let failed: Vec<_> = verify(&stock, data, w, &changes, 3.0)
@@ -234,4 +238,32 @@ fn broken_real_parks_are_caught() {
         data[good.header[5] + 0x4000] ^= 1;
         caught(&data, "pictures, colours");
     }
+}
+
+/// A wall that is fine by day but folds a drawn piece of the night park. Neither file may be built then.
+#[test]
+#[ignore = "needs MSSB_DISC"]
+fn a_wall_that_fails_only_at_night_is_refused() {
+    let (game, park) = (game(), wall("mario-stadium").unwrap());
+    let rows = [
+        (0, 8.62, 0.0),
+        (1, 8.75, 0.0),
+        (2, 7.69, 4.0),
+        (3, 7.28, 5.82),
+        (4, 7.22, 3.98),
+        (5, 8.54, 4.27),
+        (7, 9.52, 4.65),
+        (8, 9.3, 6.01),
+        (10, 10.12, 4.25),
+        (11, 10.86, 6.23),
+        (13, 10.29, 0.0),
+    ];
+    let changes: Changes = rows
+        .into_iter()
+        .map(|(i, top, inward)| (i, (top, inward)))
+        .collect();
+    assert!(problems(park, &changes).is_empty());
+    build(&game.stadium(0).unwrap(), park, &changes).unwrap();
+    let refused = build_files(|slot| game.stadium(slot), park, &changes);
+    assert!(refused.is_err_and(|e| e.message.starts_with("At night: The change is too sharp")));
 }

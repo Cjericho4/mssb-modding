@@ -87,6 +87,9 @@ class Park:
         self.keep = {tuple(f) for f in data.get("keep", [])}
         self.away, self.over = data.get("away", []), data.get("over", [])
         self.points = [Point(self, i, p) for i, p in enumerate(data.get("points", []))]
+        # Rio's night option loads another file with the same wall. Only its place, contents and picture numbers differ.
+        night = data.get("night")
+        self.night = Park({**{k: v for k, v in data.items() if k != "night"}, **night, "name": self.name + " at night"}) if night else None
 
     def near(self, x, z):
         """(section, position 0 to 1, offset behind the face, distance along the wall past its end)."""
@@ -765,6 +768,21 @@ def build(stock, park, changes):
     }
 
 
+def build_files(read, park, changes):
+    """The wall in every file of the park: ([(park, bytes)], report). `read` gives a stock file by its slot. One failure
+    refuses them all, so day and night never differ."""
+    data, report = build(read(park.slot), park, changes)
+    out = [(park, data)]
+    if park.night:
+        try:
+            data, night = build(read(park.night.slot), park.night, changes)
+        except WallError as e:
+            raise WallError("At night: %s" % e) from None
+        out.append((park.night, data))
+        report["night"] = {k: night[k] for k in ("validation", "stockSha256", "stadiumSha256", "counts", "wall")}
+    return out, report
+
+
 # ---- Command line -----------------------------------------------------------------------------------------------------
 def asked(park, words):
     """Changes from words like 3:top=7.5 or 4:in=2, or the name of an example."""
@@ -812,8 +830,7 @@ def main(args):
                 with open(args[2], "rb") as f:
                     park, name, changes = parse(f.read(MAX_BYTES + 1))
             with closing(g.load(args[1])) as read:
-                stock = read(park.slot)[0]
-            _, report = build(stock, park, changes)
+                _, report = build_files(lambda slot: read(slot)[0], park, changes)
             print(json.dumps({"name": name, **report}, indent=1))
             return 0
     except (WallError, OSError) as e:

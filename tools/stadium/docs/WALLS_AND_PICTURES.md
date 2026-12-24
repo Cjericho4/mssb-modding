@@ -24,7 +24,7 @@ The wall copy stays private and offline. The pack alone is still fine for the le
 | Peach Garden: left wall 9 high, right wall 4 closer | Ivy Lane Grounds | Art on every part of the wall, 3-inning game finished after one extra inning |
 
 In all three games the solid park and the drawn corners in memory were the changed file exactly, and Rio logged no errors.
-Not tried: other parks, night, the Chicago backdrop with a pack, Windows and Mac.
+Not tried: other parks, the Chicago backdrop with a pack, Windows and Mac.
 
 ## What happens to a picture on a moved wall
 

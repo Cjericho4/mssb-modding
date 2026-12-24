@@ -978,6 +978,29 @@ fn looking_checking_and_exporting() {
         ),
         (&json!(800), &json!(300))
     );
+    // Mario Stadium at night is another file. It shows the same changed wall.
+    b.ok(
+        "start_design",
+        json!({"design": "Tall", "park": "mario-stadium"}),
+    );
+    let dark = |compare: bool| json!({"design": "Tall", "wall_point": 3, "width": 512, "night": true, "compare": compare});
+    let before = look(dark(false)).unwrap().pictures[0].clone();
+    let set = b.ok(
+        "set_wall",
+        json!({"design": "Tall", "example": "Tall left field"}),
+    );
+    assert_eq!(set["checked"], "Passed all 14 checks, by day and at night.");
+    let after = look(dark(false)).unwrap();
+    assert!(after.pictures[0] != before && after.data["note"].is_null());
+    let day = look(json!({"design": "Tall", "wall_point": 3, "width": 512}))
+        .unwrap()
+        .pictures[0]
+        .clone();
+    assert_ne!(after.pictures[0], day);
+    assert_eq!(look(dark(true)).unwrap().data["pictures"][0]["height"], 768);
+    b.ok("set_wall", json!({"design": "Tall", "original": true}));
+    assert_eq!(look(dark(false)).unwrap().pictures[0], before);
+
     // Free camera, a close look at every surface of every park, and the night.
     look(json!({"park": "dk-jungle", "eye": [0, 2, 0], "target": [0, 2, 60], "zoom": 1, "width": 256})).unwrap();
     for p in b.ok("list_parks", json!({}))["parks"].as_array().unwrap() {

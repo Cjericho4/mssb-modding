@@ -22,6 +22,9 @@ WALLS
 Press "Walls" at the top. Pick a point and change its height or distance.
 "Build private copy" saves a separate copy of your game with the new wall.
 It needs about 1.4 GB of free space. Your original game is never changed.
+A Mario Stadium wall also applies with Rio's Night Mario Stadium option.
+It changes the Bob-omb Derby minigame too, which uses the same park.
+Start night games from the game's menus.
 Use changed walls for offline games only, not NetPlay, league or ranked games.
 
 SAVE YOUR WORK

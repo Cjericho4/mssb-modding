@@ -272,11 +272,10 @@ class WallEditor(ttk.Frame):
 
         def run(_):
             with closing(g.load(path)) as disc:
-                stock = disc(park.slot)[0]
-            try:
-                return walls.build(stock, park, changes)[1]
-            except walls.WallError as e:
-                return str(e)
+                try:
+                    return walls.build_files(lambda slot: disc(slot)[0], park, changes)[1]
+                except walls.WallError as e:
+                    return str(e)
 
         def show(result):
             if park is self.park and changes == self.changes:

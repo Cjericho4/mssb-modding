@@ -23,6 +23,15 @@ async function walls(page,name,{ready,wall,verdict,saved}) {
         for (let i=0;i<a.length;i+=3) if (a[i]<-41 && a[i]>-56 && Math.hypot(a[i],a[i+2])<85) out.push(a[i+1]);return out;})),v.own.size];});
     const [moved,top,own]=await heights();
     assert.ok(moved>3 && Math.abs(top-7.4)<0.06 && own===1,`moved ${moved} pieces, top ${top}, pictures ${own}`);
+    // The night park is another file with the same wall. It follows every change, and so does its original.
+    await page.click("#night");
+    const [dark,high]=await heights();
+    assert.ok(dark>3 && Math.abs(high-7.4)<0.06,`at night moved ${dark} pieces, top ${high}`);
+    await page.click("#compare");assert.equal((await heights())[0],0);
+    await page.click("#compare");assert.equal((await heights())[0],dark);
+    if (process.env.WALLS_CAPTURE) {await page.waitForTimeout(500);await page.screenshot({path:join(process.env.WALLS_CAPTURE,"night.png")});}
+    await page.click("#night");
+    assert.match(await page.innerText("#verdict"),/by day and at night/);
     await page.click("#compare");assert.equal((await heights())[0],0);
     await page.click("#compare");assert.equal((await heights())[0],moved);
     assert.equal(await page.evaluate(()=>window.parkEditor.view.marks.children.length),15,"outline and one dot per point");

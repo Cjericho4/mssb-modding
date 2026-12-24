@@ -72,7 +72,7 @@ struct State {
     game: Option<Game>,
     parks: HashMap<&'static str, Arc<Loaded>>,
     /// Original stadium files, for the walls.
-    files: HashMap<&'static str, Arc<Vec<u8>>>,
+    files: HashMap<usize, Arc<Vec<u8>>>,
 }
 
 /// A private copy that is being made or compared, or the last one.
@@ -464,17 +464,17 @@ impl Server {
         Ok(Value::Null)
     }
 
-    /// The original stadium file of a park.
-    fn stadium(&self, wall: &'static walls::Wall) -> Result<Arc<Vec<u8>>> {
+    /// An original stadium file, by its place in the game's table.
+    fn stadium(&self, slot: usize) -> Result<Arc<Vec<u8>>> {
         let mut state = lock(&self.state);
-        if let Some(file) = state.files.get(&*wall.slug) {
+        if let Some(file) = state.files.get(&slot) {
             return Ok(file.clone());
         }
         let Some(game) = &state.game else {
             return err("Choose your game first.");
         };
-        let file = Arc::new(game.stadium(wall.slot)?);
-        state.files.insert(&wall.slug, file.clone());
+        let file = Arc::new(game.stadium(slot)?);
+        state.files.insert(slot, file.clone());
         Ok(file)
     }
 
@@ -484,7 +484,10 @@ impl Server {
             return err("Choose one of the parks.");
         };
         let mut field = Vec::new();
-        for t in ParkFile::read(&self.stadium(wall)?)?.collision.triangles() {
+        for t in ParkFile::read(&self.stadium(wall.slot)?)?
+            .collision
+            .triangles()
+        {
             let low = t.iter().map(|v| v.at[1]).fold(f64::NEG_INFINITY, f64::max);
             if t.iter().all(|v| v.at[0].abs() < 95.0 && v.at[2] < 130.0) {
                 let place = |v: f64| (v * 10.0).round() / 10.0;
@@ -507,7 +510,7 @@ impl Server {
             "examples": wall.examples.iter().map(|(name, e)| json!({
                 "name": name, "about": e.about, "points": e.points.iter().map(|r| (r.point, r.top, r.inward)).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
-            "original": Shape::new(wall, &Changes::new()).corners(), "fixed": wall.fixed, "iso": iso,
+            "original": Shape::new(wall, &Changes::new()).corners(), "fixed": wall.fixed, "iso": iso, "night": wall.night.is_some(),
             "field": field.into_iter().map(|(_, kind, spots)| (kind, spots)).collect::<Vec<_>>(),
         }))
     }
@@ -520,13 +523,12 @@ impl Server {
         let problems = walls::problems(wall, &changes);
         if changes.is_empty() || !wall.editable {
             return Ok(
-                json!({"corners": corners, "problems": problems, "changed": false, "drawn": []}),
+                json!({"corners": corners, "problems": problems, "changed": false, "drawn": [], "night": []}),
             );
         }
-        let stock = self.stadium(wall)?;
         let (mut error, mut checks) = (None, 0);
         if problems.is_empty() {
-            match wallcheck::build(&stock, wall, &changes) {
+            match wallcheck::build_files(|slot| Ok(self.stadium(slot)?.to_vec()), wall, &changes) {
                 Ok(built) => {
                     checks = built.report["validation"]["checks"]
                         .as_array()
@@ -536,18 +538,25 @@ impl Server {
             }
         }
         // Shown even when it is refused, so the user sees what is wrong with it.
-        let mut drawn = Vec::new();
-        if let (Some(p), Ok(file)) = (park(&wall.slug), wallcheck::shaped(&stock, wall, &changes)) {
-            let batches = Scene::new(file)?.batches()?;
+        let mut moved = [Vec::new(), Vec::new()];
+        if let Some(p) = park(&wall.slug) {
             let loaded = self.park(p.id)?;
-            for (i, (new, old)) in batches.iter().zip(&loaded.day.batches).enumerate() {
-                if new.position != old.position {
-                    drawn.push(json!({"batch": i, "position": floats(new.position.iter().flatten().copied())}));
+            for (variant, w) in wall.files().enumerate() {
+                let version = loaded.version(variant)?;
+                let Ok(file) = wallcheck::shaped(&version.scene.data, w, &changes) else {
+                    continue;
+                };
+                let batches = Scene::new(file)?.batches()?;
+                for (i, (new, old)) in batches.iter().zip(&version.batches).enumerate() {
+                    if new.position != old.position {
+                        moved[variant].push(json!({"batch": i, "position": floats(new.position.iter().flatten().copied())}));
+                    }
                 }
             }
         }
+        let [drawn, night] = moved;
         Ok(json!({
-            "corners": corners, "problems": problems, "error": error, "checks": checks, "changed": true, "drawn": drawn,
+            "corners": corners, "problems": problems, "error": error, "checks": checks, "changed": true, "drawn": drawn, "night": night,
         }))
     }
 

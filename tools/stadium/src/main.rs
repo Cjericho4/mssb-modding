@@ -309,8 +309,9 @@ fn wall(words: &[&str]) -> Result<()> {
                 [file] => walls::parse(&read(file)?)?,
                 _ => return Err(Error::new(HELP.into())),
             };
-            let stock = Game::open(Path::new(game))?.stadium(park.slot)?;
-            let mut report = wallcheck::build(&stock, park, &changes)?.report;
+            let game = Game::open(Path::new(game))?;
+            let mut report =
+                wallcheck::build_files(|slot| game.stadium(slot), park, &changes)?.report;
             report["name"] = name.into();
             println!("{}", pretty(&report)?);
         }

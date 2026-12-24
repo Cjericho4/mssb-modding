@@ -239,6 +239,14 @@ pub fn stadium() -> Vec<u8> {
     file
 }
 
+/// The same park at night, with other pictures.
+pub fn night() -> Vec<u8> {
+    let mut file = stadium();
+    let at = file.len() - 40;
+    file[at..at + 8].copy_from_slice(b"at night");
+    file
+}
+
 /// What the wall tool knows about the invented park.
 pub fn wall() -> Wall {
     let point = |label: &str, run: usize, t: f64, near: f64| json!({"label": label, "at": [run, t], "top": [4, 9], "in": [0, near], "why": {"top": "A made-up limit.", "in": "A made-up reason."}});
@@ -246,6 +254,7 @@ pub fn wall() -> Wall {
         "slug": "mario-stadium", "name": "Made-up Park", "stadium": 0, "slot": 0, "sha256": sha256(&stadium()),
         "editable": true, "why": "One plain wall.", "outward": "Nothing is behind it.",
         "line": LINE, "tops": [[TOP, TOP], [TOP, TOP], [TOP, TOP], [TOP, TOP], [TOP, TOP]], "caps": [0.7, 0.7, 0.7, 0.7, 0.7],
+        "night": {"slot": 1, "sha256": sha256(&night()), "face": [[1, 2]], "keep": []},
         "face": [[1, 2]], "keep": [], "examples": {"Tall and close": {"about": "", "points": [
             {"point": 0, "top": 7.5, "in": 0}, {"point": 1, "top": 7.5, "in": 1}, {"point": 2, "top": 6, "in": 4}, {"point": 3, "top": 4, "in": 1}]}},
         "points": [point("Left pole", 1, 0.0, 0.0), point("Left-center", 2, 0.0, 6.0), point("Center", 2, 0.5, 6.0),
@@ -263,17 +272,19 @@ fn padded(bytes: &[u8], spare: usize) -> Vec<u8> {
 
 /// A complete small disc image that holds the park, the way the game stores it.
 pub fn disc() -> Vec<u8> {
-    let park = stadium();
-    let packed = padded(&park, 400);
-    let entry = [
-        0x40b,
-        0x4000_0000 | park.len() as u32,
-        0x800,
-        packed.len() as u32,
-    ];
     let mut zzzz = vec![7; 0x800];
-    zzzz.extend(&packed);
-    zzzz.resize(zzzz.len().next_multiple_of(0x800), 9);
+    let entries_of_parks = [stadium(), night()].map(|park| {
+        let packed = padded(&park, 400);
+        let entry = [
+            0x40b,
+            0x4000_0000 | park.len() as u32,
+            zzzz.len() as u32,
+            packed.len() as u32,
+        ];
+        zzzz.extend(&packed);
+        zzzz.resize(zzzz.len().next_multiple_of(0x800), 9);
+        entry
+    });
 
     // Three game modules with none, one and three copies of the park's entry.
     let (mut aaaa, mut entries) = (vec![0; 64], Vec::new());
@@ -283,8 +294,10 @@ pub fn disc() -> Vec<u8> {
         module[0x13] = 0x20;
         let mut data = b"made up ".repeat(60);
         for _ in 0..copies {
-            words(&mut data, &entry);
-            data.extend(b"between ");
+            for entry in &entries_of_parks {
+                words(&mut data, entry);
+                data.extend(b"between ");
+            }
         }
         module[0x20..0x24].copy_from_slice(&0x41u32.to_be_bytes()); // code comes first
         module[0x27] = 0x10;
@@ -315,7 +328,8 @@ pub fn disc() -> Vec<u8> {
         .iter()
         .enumerate()
         .for_each(|(i, e)| put(0x800e_8aa8 + 16 * i as u32, e));
-    put(0x800e_fbe8, &entry);
+    put(0x800e_fbe8, &entries_of_parks[0]);
+    put(0x800e_fbf8, &entries_of_parks[1]);
     let mut dol = vec![0; 0x100];
     for (at, v) in [(0x1c, 0x100), (0x64, base), (0xac, data.len() as u32)] {
         dol[at..at + 4].copy_from_slice(&u32::to_be_bytes(v));

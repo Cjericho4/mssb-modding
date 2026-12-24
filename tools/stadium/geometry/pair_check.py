@@ -27,11 +27,15 @@ COPIES = {"dol": 1, "menus": 0, "game": 1, "challenge": 3}
 # The park's place in the game's table, and how many of its three entries share one file.
 PARKS = {"mario-stadium": (0, 1), "bowser-castle": (3, 1), "wario-palace": (6, 3), "yoshi-park": (9, 2),
          "peach-garden": (12, 2), "dk-jungle": (15, 3), "toy-field": (18, 3)}
+# Rio's night option loads this other file for the park, so a changed wall is in both and a report covers both.
+NIGHT = {"mario-stadium": 1}
 FIXED = {"format": "mssb-park-copy", "version": 1, "game": "GYQE01-r0", "park": "mario-stadium",
          "descriptorCopies": sum(COPIES.values()), "proof": "iso-contents-only", "approval": "none",
          "use": "offline-research-only"}
 HASHES = ("isoSha256", "stadiumSha256", "collisionSha256")
 SIZES = ("isoBytes", "stadiumBytes", "collisionBytes")
+NIGHT_HASHES = ("nightStadiumSha256", "nightCollisionSha256")
+NIGHT_SIZES = ("nightStadiumBytes", "nightCollisionBytes")
 
 
 class PairError(ValueError):
@@ -68,7 +72,13 @@ def collision(data):
 def fixed(park):
     if type(park) is not str or park not in PARKS:
         raise PairError("the park is not one of the game's parks")
-    return {**FIXED, "park": park, "descriptorCopies": sum(COPIES.values()) * PARKS[park][1]}
+    files = PARKS[park][1] + (park in NIGHT)
+    return {**FIXED, "version": 2 if park in NIGHT else 1, "park": park, "descriptorCopies": sum(COPIES.values()) * files}
+
+
+def measured(park):
+    """The names of the hashes and of the sizes in a park's report."""
+    return (HASHES + NIGHT_HASHES, SIZES + NIGHT_SIZES) if park in NIGHT else (HASHES, SIZES)
 
 
 def check_copies(path, desc, times=1):
@@ -87,8 +97,8 @@ def check_copies(path, desc, times=1):
         raise PairError("the game modules do not all point to the same park file")
 
 
-def read_park(path, park="mario-stadium"):
-    slot, times = PARKS[park]
+def read_park(path, park="mario-stadium", night=False):
+    slot, times = (NIGHT[park], 1) if night else PARKS[park]
     with closing(g.load(path)) as read:
         data, desc = read(slot)
     if len(data) != desc[1] & 0x0FFFFFFF:
@@ -117,6 +127,7 @@ def inspect_copy(path, expected_sha256: str, expected_bytes: int = DISC_BYTES, p
             if total != expected_bytes or seen.hexdigest() != expected_sha256:
                 raise PairError("the ISO does not have the expected SHA-256")
             data, field = read_park(path, park)
+            dark = read_park(path, park, True) if park in NIGHT else None
             if not identity(before) == identity(os.fstat(f.fileno())) == identity(os.stat(path)):
                 raise PairError("the ISO changed during the check")
     except PairError:
@@ -127,22 +138,30 @@ def inspect_copy(path, expected_sha256: str, expected_bytes: int = DISC_BYTES, p
         raise PairError("the park could not be read from the ISO") from None
     return {**wanted, "isoSha256": expected_sha256, "isoBytes": expected_bytes,
             "stadiumSha256": sha256(data).hexdigest(), "stadiumBytes": len(data),
-            "collisionSha256": sha256(field).hexdigest(), "collisionBytes": len(field)}
+            "collisionSha256": sha256(field).hexdigest(), "collisionBytes": len(field),
+            **({"nightStadiumSha256": sha256(dark[0]).hexdigest(), "nightStadiumBytes": len(dark[0]),
+                "nightCollisionSha256": sha256(dark[1]).hexdigest(), "nightCollisionBytes": len(dark[1])} if dark else {})}
 
 
 def check_report(value, name):
-    if type(value) is not dict or set(value) != {*FIXED, *HASHES, *SIZES}:
+    park = value.get("park") if type(value) is dict else None
+    hashes, sizes = measured(park if type(park) is str else None)
+    if type(value) is dict and hashes != HASHES and type(value.get("version")) is int and value["version"] == 1:
+        raise PairError("the %s report is from an older version of this tool, which left the night park alone. Build that copy "
+                        "again, then compare" % name)
+    if type(value) is not dict or set(value) != {*FIXED, *hashes, *sizes}:
         raise PairError("the %s report has missing or extra fields" % name)
     if type(value["park"]) is not str or value["park"] not in PARKS:
         raise PairError("the %s report has an unsupported park" % name)
     for key, wanted in fixed(value["park"]).items():
         if type(value[key]) is not type(wanted) or value[key] != wanted:
             raise PairError("the %s report has an unsupported %s" % (name, key))
-    for key in HASHES:
+    for key in hashes:
         digest(value[key], "%s in the %s report" % (key, name))
-    for key in SIZES:
+    for key in sizes:
         length(value[key], "%s in the %s report" % (key, name))
-    if not value["isoBytes"] > value["stadiumBytes"] > value["collisionBytes"]:
+    if not value["isoBytes"] > value["stadiumBytes"] > value["collisionBytes"] or (
+            sizes != SIZES and not value["isoBytes"] > value["nightStadiumBytes"] > value["nightCollisionBytes"]):
         raise PairError("the %s report has impossible sizes" % name)
 
 
@@ -150,10 +169,12 @@ def compare(first: dict, second: dict) -> dict:
     """Two reports from inspect_copy. Returns the match, or raises ValueError."""
     check_report(first, "first")
     check_report(second, "second")
-    wrong = [key for key in ("park",) + HASHES + SIZES if first[key] != second[key]]
+    keys = sum(measured(first["park"]), ())
+    wrong = ["park"] if first["park"] != second["park"] else []
+    wrong += [key for key in keys if first[key] != second.get(key)]
     if wrong:
         raise PairError("the two copies differ: %s" % ", ".join(wrong))
-    return {"format": "mssb-park-pair", "version": 1, "match": True, **{key: first[key] for key in HASHES + SIZES},
+    return {"format": "mssb-park-pair", "version": 1, "match": True, **{key: first[key] for key in keys},
             "proof": "matching-reports-only", "approval": "none", "onlinePlay": "not-authorized",
             "use": "offline-research-only"}
 

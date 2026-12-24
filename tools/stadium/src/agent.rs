@@ -228,12 +228,15 @@ impl Kept {
     }
 }
 
+type Shaped = (String, Arc<Vec<Batch>>);
+
 /// The clean game, opened once.
 pub struct Opened {
     /// The game.
     pub game: Game,
     parks: Mutex<HashMap<&'static str, Arc<Loaded>>>,
-    shaped: Mutex<Option<(String, Arc<Vec<Batch>>)>>,
+    /// The last changed wall by day and at night, with what it was made from.
+    shaped: Mutex<HashMap<bool, Shaped>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -253,16 +256,26 @@ impl Opened {
     }
 
     /// Everything drawn in a park with a changed wall, from the real changed file.
-    pub fn shaped(&self, l: &Loaded, wall: &Wall, changes: &Changes) -> Result<Arc<Vec<Batch>>> {
+    pub fn shaped(
+        &self,
+        l: &Loaded,
+        wall: &Wall,
+        changes: &Changes,
+        night: bool,
+    ) -> Result<Arc<Vec<Batch>>> {
         let id = format!("{} {changes:?}", wall.slug);
-        if let Some((old, b)) = &*lock(&self.shaped)
+        if let Some((old, b)) = lock(&self.shaped).get(&night)
             && *old == id
         {
             return Ok(b.clone());
         }
-        let file = crate::wallcheck::shaped(&l.day.scene.data, wall, changes)?;
+        let Some(wall) = wall.files().nth(night as usize) else {
+            return err("This park has no night version.");
+        };
+        let stock = &l.version(night as usize)?.scene.data;
+        let file = crate::wallcheck::shaped(stock, wall, changes)?;
         let batches = Arc::new(Scene::new(file)?.batches()?);
-        *lock(&self.shaped) = Some((id, batches.clone()));
+        lock(&self.shaped).insert(night, (id, batches.clone()));
         Ok(batches)
     }
 }

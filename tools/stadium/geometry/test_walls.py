@@ -15,6 +15,23 @@ import walls as w
 DISC = os.environ.get("MSSB_DISC")
 PARKS = w.parks()
 EDITABLE = [p for p in PARKS.values() if p.editable]
+# Every park file with a wall that can change, the night file too.
+FILES = {**{p.slug: p for p in EDITABLE}, **{p.slug + " at night": p.night for p in EDITABLE if p.night}}
+
+# Found by trying random walls: fine by day, but a drawn piece of the night park folds over.
+ONLY_AT_NIGHT = [{0: (8.62, 0.0), 1: (8.75, 0.0), 2: (7.69, 4.0), 3: (7.28, 5.82), 4: (7.22, 3.98), 5: (8.54, 4.27), 7: (9.52, 4.65),
+                  8: (9.3, 6.01), 10: (10.12, 4.25), 11: (10.86, 6.23), 13: (10.29, 0.0)}]
+
+
+def difference(day, night, within=1e-3):
+    """Why two answers of Rays.hit, (surface type, place or None), do not agree. None when they do. Two misses agree."""
+    if (day[1] is None) != (night[1] is None):
+        return "only the %s ray missed" % ("day" if day[1] is None else "night")
+    if day[0] != night[0]:
+        return "surface type %d by day, %d at night" % (day[0], night[0])
+    if day[1] is not None and math.dist(day[1], night[1]) > within:
+        return "%.4f units apart" % math.dist(day[1], night[1])
+    return None
 
 
 def raw(**changes):
@@ -54,6 +71,19 @@ class Data(unittest.TestCase):
                     self.assertTrue(any(w.changed(park.points[i], *v) for i, v in changes.items()))
         with self.assertRaisesRegex(w.WallError, "no example"):
             w.example(EDITABLE[0], "Moon wall")
+
+
+class Difference(unittest.TestCase):
+    def test_two_rays(self):
+        here, there = (2, (1.0, -2.0, 90.0)), (2, (1.0, -2.0, 90.5))
+        self.assertIsNone(difference((0, None), (0, None)))
+        self.assertIsNone(difference(here, (2, (1.0, -2.0, 90.0005))))
+        self.assertEqual(difference(here, (0, None)), "only the night ray missed")
+        self.assertEqual(difference((0, None), here), "only the day ray missed")
+        # A miss is not a hit at home plate.
+        self.assertEqual(difference((0, None), (0, (0.0, 0.0, 0.0))), "only the day ray missed")
+        self.assertEqual(difference(here, (3, here[1])), "surface type 2 by day, 3 at night")
+        self.assertEqual(difference(here, there), "0.5000 units apart")
 
 
 class Design(unittest.TestCase):
@@ -155,11 +185,11 @@ class Disc(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         with closing(g.load(DISC)) as read:
-            cls.stock = {slug: read(p.slot)[0] for slug, p in PARKS.items()}
+            cls.stock = {slug: read(p.slot)[0] for slug, p in {**PARKS, **FILES}.items()}
 
     def edited(self, slug, step=3.0):
         """A stock file, a good edit, and what the checks say about any other bytes."""
-        park = PARKS[slug]
+        park = FILES[slug]
         changes = w.example(park, next(iter(park.examples)))
         stadium = g.Stadium(self.stock[slug])
         w.edit(stadium, park, changes)
@@ -167,7 +197,7 @@ class Disc(unittest.TestCase):
                                                      if not ok}
 
     def test_no_change_gives_the_same_bytes(self):
-        for slug, park in PARKS.items():
+        for slug, park in {**PARKS, **FILES}.items():
             with self.subTest(slug):
                 stadium = g.Stadium(self.stock[slug])
                 self.assertEqual(stadium.bytes(), self.stock[slug])
@@ -176,13 +206,48 @@ class Disc(unittest.TestCase):
                     self.assertEqual(stadium.bytes(), self.stock[slug])
 
     def test_examples_build(self):
-        for park in EDITABLE:
+        for slug, park in FILES.items():
             for name in park.examples:
-                with self.subTest(park=park.slug, name=name):
-                    new, report = w.build(self.stock[park.slug], park, w.example(park, name))
-                    self.assertTrue(report["validation"]["passed"] and new != self.stock[park.slug])
+                with self.subTest(park=slug, name=name):
+                    new, report = w.build(self.stock[slug], park, w.example(park, name))
+                    self.assertTrue(report["validation"]["passed"] and new != self.stock[slug])
                     self.assertLessEqual(len(new), w.MAX_STADIUM)
-        self.assertEqual(new, w.build(self.stock[park.slug], park, w.example(park, name))[0])
+        self.assertEqual(new, w.build(self.stock[slug], park, w.example(park, name))[0])
+
+    def test_night_gets_the_same_wall(self):
+        park = PARKS["mario-stadium"]
+        self.assertEqual([p.slug for p in EDITABLE if p.night], [park.slug])
+        read = {0: self.stock[park.slug], 1: self.stock[park.slug + " at night"]}
+        changes = w.example(park, "Tall left field")
+        files, report = w.build_files(read.get, park, changes)
+        self.assertEqual([p.slot for p, _ in files], [0, 1])
+        self.assertEqual(report["wall"], report["night"]["wall"])
+        self.assertNotEqual(report["stadiumSha256"], report["night"]["stadiumSha256"])
+        self.assertEqual(report["validation"], report["night"]["validation"])
+        # The solid wall is the same in both, seen from home.
+        rays = [g.Rays(g.Stadium(data).collision) for _, data in files]
+        hit = missed = 0
+        for angle in range(-44, 45, 4):
+            a = math.radians(angle)
+            # Past the tall part, a ball at 6 flies on and meets what stands behind, which differs at night.
+            for h in (0.5, 3.5, 6.0) if angle <= -14 else (0.5, 3.5):
+                day, night = (r.hit((0, -h, 0), (200 * math.sin(a), -h, 200 * math.cos(a))) for r in rays)
+                self.assertIsNone(difference(day, night), "at %d degrees, height %.1f" % (angle, h))
+                hit, missed = hit + (day[1] is not None), missed + (day[1] is None)
+        self.assertEqual((hit, missed), (52, 2))      # at -20 and -16 degrees the top slopes down below 6
+        # One park has one file, and a report without a night part.
+        files, report = w.build_files({9: self.stock["yoshi-park"]}.get, PARKS["yoshi-park"], w.example(PARKS["yoshi-park"], "Taller fence"))
+        self.assertEqual((len(files), "night" in report), (1, False))
+
+    def test_a_wall_that_fails_only_at_night_is_refused(self):
+        park = PARKS["mario-stadium"]
+        read = {0: self.stock[park.slug], 1: self.stock[park.slug + " at night"]}
+        with self.assertRaisesRegex(w.WallError, "^At night: .*does not have the stock Mario Stadium at night"):
+            w.build_files({**read, 1: read[0]}.get, park, w.example(park, "Tall left field"))
+        for changes in ONLY_AT_NIGHT:
+            w.build(read[0], park, changes)
+            with self.assertRaisesRegex(w.WallError, "^At night: The change is too sharp"):
+                w.build_files(read.get, park, changes)
 
     def test_agrees_with_the_older_mario_writer(self):
         park, probes = PARKS["mario-stadium"], []
@@ -201,8 +266,8 @@ class Disc(unittest.TestCase):
 
     def test_broken_parks_are_caught(self):
         meets, ground = "fielders and balls meet the drawn wall at every angle", "ground and surface types away from the wall are unchanged"
-        for park in EDITABLE:
-            slug, stock = park.slug, self.stock[park.slug]
+        for slug in FILES:
+            stock = self.stock[slug]
             with self.subTest(slug):
                 park, changes, good, failed = self.edited(slug)
                 data = good.bytes()
@@ -269,6 +334,18 @@ class Disc(unittest.TestCase):
                 self.assertEqual({n for n in names if n != "main.dol stadium size"},
                                  {park.name, "game module stadium size", "challenge module stadium size"})
                 self.assertEqual([len(c.old) for c in changes], [len(c.new) for c in changes])
+        # Day and night together: two files and two sizes, but each module only once.
+        park = PARKS["mario-stadium"]
+        day, night = (self.stock[slug] + bytes(32) for slug in ("mario-stadium", "mario-stadium at night"))
+        changes, images, least = disc_writer._plan(disc, day, None, None, [(park.night, night)])
+        self.assertEqual(sorted(c.name for c in changes), [
+            "Mario Stadium", "Mario Stadium at night", "challenge module stadium size", "game module stadium size",
+            "main.dol stadium size", "main.dol stadium size"])
+        self.assertEqual(len(least), 2)
+        for name, count in disc_writer.COPIES.items():
+            for data in (day, night):
+                size = struct.pack(">I", 0x40000000 | len(data))
+                self.assertGreaterEqual(images[name].count(size), count)
 
     def test_command_line(self):
         with TemporaryDirectory() as folder:

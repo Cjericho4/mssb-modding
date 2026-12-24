@@ -57,11 +57,11 @@ def answer(job):
     park = w.parks()[slug]
     if slug not in STOCK:
         with closing(g.load(disc)) as read:
-            STOCK[slug] = read(park.slot)[0]
+            STOCK[slug] = {p.slot: read(p.slot)[0] for p in (park, park.night) if p}
     row = {"park": slug, "kind": kind, "points": [[i, *v] for i, v in changes.items()],
            "design": w.design(park, kind, changes).decode(), "problems": w.problems(park, changes)}
     try:
-        row["report"] = w.build(STOCK[slug], park, changes)[1]
+        row["report"] = w.build_files(STOCK[slug].get, park, changes)[1]
     except w.WallError as e:
         row["error"] = str(e)
     return row

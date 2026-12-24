@@ -17,6 +17,7 @@ Updated 2026-12-23. Tested on Linux. GitHub builds and starts the Windows versio
 - **Walls** in the same window and program: drag or type, live check, the real changed park in 3D with the user's art, and a private copy
   that is compared byte for byte. Six of seven parks, not Toy Field. Also on the command line. No Python needed.
   Limits, checks and live results: [docs/WALLS.md](docs/WALLS.md). Never for NetPlay or league games, and league sharing stays closed.
+- A wall in Mario Stadium goes into two park files, for day and for Rio's **Night Mario Stadium**. Both are checked, and one failure stops the build.
 - The old **Field layout** is no longer a second wall tool. It shows only when an older study is opened, and moves over with one button.
   For the parks with hazard choices it is now called **Hazard study**.
 - Python stays as the reference (`geometry/`). Only Python has the Chicago backdrop and the hazard plans. `geometry/geometry.py` keeps the

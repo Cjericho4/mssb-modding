@@ -83,13 +83,13 @@ def publish(stage, folder):
 
 
 def build(source, raw, folder, city=False, progress=lambda message: None):
-    """Build a Mario Stadium study that was saved in Park Editor."""
+    """Build a Mario Stadium study that was saved in Park Editor. These older studies change the day park only."""
     import scenery
 
     if type(city) is not bool:
         raise ValueError("Choose either the original backdrop or Chicago.")
     wall = release.parse(raw, allow_stock=city)
-    return make(source, folder, city, progress, walls.parks()["mario-stadium"], lambda stock: scenery.compose(stock, wall, city),
+    return make(source, folder, city, progress, walls.parks()["mario-stadium"], lambda stock, _: (*scenery.compose(stock, wall, city), []),
                 {"releaseSha256": sha256(raw).hexdigest(), "wall": wall}, DESIGN, raw)
 
 
@@ -109,19 +109,21 @@ def build_walls(source, raw, folder, city=False, progress=lambda message: None):
     if not changes and not city:
         raise walls.WallError("The wall is stock, so there is nothing to build.")
 
-    def compose(stock):
-        data, report = walls.build(stock, park, changes) if changes else (stock, {"park": park.slug, "points": []})
+    def compose(stock, read):
+        files, report = walls.build_files(read, park, changes) if changes else ([(park, stock)], {"park": park.slug, "points": []})
+        data = files[0][1]
         if city:
             data, extra = scenery.add_backdrop(stock, data)
             report = {**report, "backdrop": extra}
-        return data, report
+        return data, report, files[1:]
 
     return make(source, folder, city, progress, park, compose,
                 {"designSha256": sha256(raw).hexdigest(), "park": park.slug, "name": name}, WALL_DESIGN, raw)
 
 
 def make(source, folder, city, progress, park, compose, about, design_name, raw):
-    """Write, read back and publish a private copy. `compose` turns the stock park into the checked new one."""
+    """Write, read back and publish a private copy. `compose` turns the stock park into the checked new one, with
+    its report and any other changed files as (park, bytes)."""
     import chicago
 
     folder = Path(folder).absolute()
@@ -133,9 +135,9 @@ def make(source, folder, city, progress, park, compose, about, design_name, raw)
     progress("Checking your clean game…")
     source_check(source)
     with closing(geometry.load(str(source))) as read:
-        stock = read(park.slot)[0]
+        files = {p.slot: read(p.slot)[0] for p in (park, park.night) if p}
     progress("Building the stadium and checking every wall section…")
-    data, evidence = compose(stock)
+    data, evidence, more = compose(files[park.slot], files.get)
     props = None
     if city:
         props, _ = chicago.hide_props(chicago.load_props(str(source)))
@@ -143,11 +145,13 @@ def make(source, folder, city, progress, park, compose, about, design_name, raw)
         stage = Path(temp) / "verified"
         stage.mkdir(mode=0o700)
         progress("Writing a separate game copy and checking the changes…")
-        written = disc_writer.write_copy(source, stage / COPY, data, props, None if park.slot == 0 else park)
+        written = disc_writer.write_copy(source, stage / COPY, data, props, None if park.slot == 0 else park, more)
         progress("Reading back the complete ISO, stadium and collision data…")
         check = pair_check.inspect_copy(stage / COPY, written["isoSha256"], park=park.slug)
         if check["stadiumSha256"] != sha256(data).hexdigest():
             raise ValueError("The stadium on disc does not match the validated design.")
+        if any(check["nightStadiumSha256"] != sha256(d).hexdigest() for _, d in more):
+            raise ValueError("The night stadium on disc does not match the validated design.")
         if props is not None and chicago.load_props(str(stage / COPY)) != props:
             raise ValueError("The original water or trees are still present.")
         summary = {

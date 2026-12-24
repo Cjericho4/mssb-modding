@@ -248,7 +248,7 @@ pub(crate) const ALL: &[Tool] = &[
                 "eye": spot("Free camera: where it stands, as [right, up, out] in metres from home plate. Out is toward center field."),
                 "target": spot("Free camera: what it looks at, as [right, up, out]."),
                 "zoom": {"type": "number", "minimum": 0.2, "maximum": 8, "description": "Free camera lens. 0.6 is wide, like the set cameras. 1 is the batting camera's normal lens."},
-                "night": {"type": "boolean", "description": "The night version. Mario Stadium only. It always has the original wall."},
+                "night": {"type": "boolean", "description": "The night version. Mario Stadium only. A changed wall is the same at night, and in the Bob-omb Derby minigame."},
                 "compare": {"type": "boolean", "description": "Also show the original from the same place, above yours in the same picture."},
                 "width": {"type": "integer", "minimum": 256, "maximum": 2048, "description": "Width of the picture in pixels. Default 1024, or 1536 for a sheet."},
             }})
@@ -1126,13 +1126,10 @@ fn set_wall(desk: &Desk, input: &Value, _: Say) -> Result<Reply> {
     let mut checked =
         "Checked against the limits only. Start with --game for the full check.".to_owned();
     if desk.has_game() && !changes.is_empty() {
-        let stock = desk.open()?.game.stadium(wall.slot)?;
-        let built = wallcheck::build(&stock, wall, &changes)
+        let opened = desk.open()?;
+        let built = wallcheck::build_files(|slot| opened.game.stadium(slot), wall, &changes)
             .map_err(|e| Error::new(format!("{} Nothing was changed.", e.message)))?;
-        let n = built.report["validation"]["checks"]
-            .as_array()
-            .map_or(0, Vec::len);
-        checked = format!("Passed all {n} checks.");
+        checked = passed(&built.report);
     }
     let mut out =
         json!({"design": name, "changed_points": wall_rows(wall, &changes), "saved": true});
@@ -1150,6 +1147,19 @@ fn set_wall(desk: &Desk, input: &Value, _: Say) -> Result<Reply> {
     kept.changes = changes;
     desk.keep(name, &kept, false)?;
     Ok(out.into())
+}
+
+/// The result of the full check in words.
+fn passed(report: &Value) -> String {
+    let n = report["validation"]["checks"]
+        .as_array()
+        .map_or(0, Vec::len);
+    let both = if report["night"].is_null() {
+        ""
+    } else {
+        ", by day and at night"
+    };
+    format!("Passed all {n} checks{both}.")
 }
 
 fn tall_tip(tall: f64) -> String {
@@ -1294,8 +1304,8 @@ fn look(desk: &Desk, input: &Value, say: Say) -> Result<Reply> {
     let design = kept.as_ref().map(|(_, k)| k);
     let spots = spots(input, p, &opened, design)?;
     let stock = &loaded.version(night as usize)?.batches;
-    let changed = match design.filter(|k| !night && !k.changes.is_empty()) {
-        Some(k) => Some(opened.shaped(&loaded, k.wall()?, &k.changes)?),
+    let changed = match design.filter(|k| !k.changes.is_empty()) {
+        Some(k) => Some(opened.shaped(&loaded, k.wall()?, &k.changes, night)?),
         None => None,
     };
     say("Preparing the pictures", 0.2)?;
@@ -1388,12 +1398,8 @@ fn look(desk: &Desk, input: &Value, say: Say) -> Result<Reply> {
     let pictures = vec![(view, page)];
     let rows = desk.show(subject, &pictures, false)?;
     let mut data = json!({"park": p.id, "night": night, "pictures": rows});
-    if let Some((n, k)) = &kept {
+    if let Some((n, _)) = &kept {
         data["design"] = json!(n);
-        if night && !k.changes.is_empty() {
-            data["note"] =
-                "Night games use another park file, so they keep the original wall.".into();
-        }
     }
     Ok(Reply {
         data,
@@ -1546,12 +1552,9 @@ fn check_design(desk: &Desk, input: &Value, say: Say) -> Result<Reply> {
     if !kept.changes.is_empty() {
         say("Checking the wall", 0.6)?;
         let wall = kept.wall()?;
-        match wallcheck::build(&loaded.day.scene.data, wall, &kept.changes) {
+        match wallcheck::build_files(|slot| opened.game.stadium(slot), wall, &kept.changes) {
             Ok(b) => {
-                let n = b.report["validation"]["checks"]
-                    .as_array()
-                    .map_or(0, Vec::len);
-                wall_report = format!("Passed all {n} checks.").into();
+                wall_report = passed(&b.report).into();
             }
             Err(e) => problems.push(format!("Wall: {}", e.message)),
         }

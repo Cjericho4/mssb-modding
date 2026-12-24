@@ -11,7 +11,7 @@ use crate::{
 };
 use mssb_clone_core::Result;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
@@ -658,6 +658,45 @@ pub fn build(stock: &[u8], park: &Wall, changes: &Changes) -> Result<Built> {
     Ok(Built { bytes, report })
 }
 
+/// The finished files of a park, in the order of `Wall::files`, and one report about all of them.
+pub struct BuiltFiles {
+    /// Unpacked stadium files.
+    pub files: Vec<Vec<u8>>,
+    /// As in `Built`, with a part about the night file if there is one.
+    pub report: Value,
+}
+
+/// Build the wall in every file of the park. `read` gives an original file by its slot. One failure refuses them all, so day and
+/// night never differ.
+pub fn build_files<B: AsRef<[u8]>>(
+    read: impl Fn(usize) -> Result<B>,
+    park: &Wall,
+    changes: &Changes,
+) -> Result<BuiltFiles> {
+    let day = build(read(park.slot)?.as_ref(), park, changes)?;
+    let (mut files, mut report) = (vec![day.bytes], day.report);
+    if let Some(night) = &park.night {
+        let mut built = match build(read(night.slot)?.as_ref(), night, changes) {
+            Ok(built) => built,
+            Err(e) => return refuse(format!("At night: {}", e.message)),
+        };
+        let part = [
+            "validation",
+            "stockSha256",
+            "stadiumSha256",
+            "counts",
+            "wall",
+        ];
+        report["night"] = part
+            .into_iter()
+            .map(|k| (k.to_owned(), built.report[k].take()))
+            .collect::<Map<_, _>>()
+            .into();
+        files.push(built.bytes);
+    }
+    Ok(BuiltFiles { files, report })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -776,6 +815,38 @@ mod tests {
         ] {
             assert!(ParkFile::read(bytes).is_err());
         }
+    }
+
+    #[test]
+    fn day_and_night_get_the_same_wall_or_none() {
+        let park = made_up::wall();
+        let changes = park.example("Tall and close").unwrap();
+        let read = |slot: usize| {
+            Ok(if slot == 0 {
+                made_up::stadium()
+            } else {
+                made_up::night()
+            })
+        };
+        let built = build_files(read, &park, &changes).unwrap();
+        assert_eq!(built.files.len(), 2);
+        assert_ne!(built.files[0], built.files[1]);
+        assert_eq!(built.report["wall"], built.report["night"]["wall"]);
+        assert_eq!(
+            built.report["night"]["stadiumSha256"],
+            sha256(&built.files[1])
+        );
+        // The same bytes as each file on its own, and one that fails at night refuses both.
+        assert!(built.files[0] == build(&made_up::stadium(), &park, &changes).unwrap().bytes);
+        let day_only = |_| Ok(made_up::stadium());
+        assert!(build_files(day_only, &park, &changes).is_err_and(|e| {
+            e.message
+                .starts_with("At night: This disc does not have the stock Made-up Park at night")
+        }));
+        let mut simple = made_up::wall();
+        simple.night = None;
+        let built = build_files(day_only, &simple, &changes).unwrap();
+        assert!(built.files.len() == 1 && built.report.get("night").is_none());
     }
 
     #[test]

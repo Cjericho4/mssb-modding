@@ -148,8 +148,19 @@ fn floor() -> f64 {
     -0.06
 }
 
+/// Rio's night option loads another file with the same wall. Only its place, contents and picture numbers differ.
+#[derive(Clone, Debug, Deserialize)]
+struct NightData {
+    slot: usize,
+    sha256: String,
+    face: Vec<(usize, usize)>,
+    keep: Vec<(usize, Option<usize>)>,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 struct ParkData {
+    #[serde(default)]
+    night: Option<NightData>,
     slug: String,
     name: String,
     stadium: usize,
@@ -241,6 +252,8 @@ pub struct Point {
 /// A park's wall and everything that limits it.
 #[derive(Clone, Debug)]
 pub struct Wall {
+    /// The same wall in the file that night games load.
+    pub night: Option<Box<Wall>>,
     /// Short name.
     pub slug: String,
     /// Name for the user.
@@ -310,7 +323,22 @@ impl Wall {
         Self::new(serde_json::from_value(data).unwrap())
     }
 
-    fn new(d: ParkData) -> Self {
+    /// Every file of the park that holds this wall, the usual one first.
+    pub fn files(&self) -> impl Iterator<Item = &Wall> {
+        std::iter::once(self).chain(self.night.as_deref())
+    }
+
+    fn new(mut d: ParkData) -> Self {
+        let night = d.night.take().map(|n| {
+            Box::new(Self::new(ParkData {
+                name: format!("{} at night", d.name),
+                slot: n.slot,
+                sha256: n.sha256,
+                face: n.face,
+                keep: n.keep,
+                ..d.clone()
+            }))
+        });
         let top = |(run, t): (usize, f64)| mix(d.tops[run][0], d.tops[run][1], t);
         let points = d
             .points
@@ -338,6 +366,7 @@ impl Wall {
             })
             .collect();
         Self {
+            night,
             points,
             slug: d.slug,
             name: d.name,

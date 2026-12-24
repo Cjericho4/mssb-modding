@@ -41,7 +41,7 @@ by the full check, for example when one point moves far and the points beside it
 
 **What limits each park**
 
-- **Mario Stadium:** near a pole, a bigger move would fold the ground. Night games in Rio use another file and keep the original wall.
+- **Mario Stadium:** near a pole, a bigger move would fold the ground. Night games get the same wall: see below.
 - **Bowser Castle:** six Thwomps land on top of the low walls and reach over the edge. A raised wall must also move in 1.4 or more. Star
   pads hang on the center wall, placed by code, so center stays. The towers and the statue are buildings.
 - **Wario Palace:** above 10, stones drawn behind the wall fold over. The drawn wall is wavy and stands up to 1.3 behind the solid one, as in
@@ -54,6 +54,35 @@ by the full check, for example when one point moves far and the points beside it
   5 units from the wall in left-center.
 - **Toy Field:** a minigame. Its seven doors and scoring pads stand at the foot of the wall and are placed from a table in `game.rel`
   (`sta_c6.c:290-310`), so a changed wall would no longer match them.
+
+## Mario Stadium at night
+
+Rio's option **Night Mario Stadium** (Rio Config, Options) loads another park file. Its code sets the game's minigame flag when the park is Mario Stadium, so the game
+takes entry 1 of `StadiumFiles` instead of entry 0. That is the park of Bob-omb Derby.
+
+| | Day, entry 0 | Night, entry 1 |
+|---|---|---|
+| Unpacked size | 1,477,228 bytes | 1,257,952 bytes |
+| Solid triangles | 1,608 | 1,763 |
+| Solid outfield wall | 263 triangles in the wall's zone | the same 263 |
+| More solid pieces | | a scoreboard badge and posts behind center field, small caps at the foul poles, other foul-line pieces |
+| Drawn wall | one face, pictures 27 and 28 | the same face, pictures 29 and 30, and a back side |
+| Foul poles | picture 58 | picture 60, same places |
+
+One design changes both files in the same copy. Every check runs on both, and if either fails, nothing is built. The message then starts with "At night:". The limits are
+the same, because the walls are the same. Rarely, a wall that is fine by day is refused at night, because a drawn piece of ground folds there: one of 140 random walls.
+
+In Rio 2.3.0, one copy (left field 12 high, center 4 closer) was played by day and at night with the option on, 3 full innings each. The same 16 placed balls had the same
+result and surface type. Each hit the same wall, within 0.76 units along it (over two night games). The park in memory equalled the file. With the original wall at night, six
+of these balls are home runs instead.
+
+- **A game started from a HUD file loads the day park**, even with the night option on. Rio's option acts on the stadium screen, and **Enable Fast Reset from HUD** skips it. Start
+  night games from the game's menus.
+- **A custom Mario Stadium wall changes the Bob-omb Derby minigame too**, because it shares the night file. That minigame was not played with a changed wall.
+- Practice mode uses a third file and keeps the original wall.
+- Older copies changed only the day file. Their check file says so when you compare: build the copy again. Copies of other parks stay good.
+- The older Python studies (**Field layout**, Green Monster and others) still change the day park only. **Continue in Walls** gives them the night too. The Chicago backdrop is
+  a day backdrop.
 
 ## The old limit of 8
 
@@ -92,7 +121,8 @@ and one changed picture byte. Each is caught.
 
 The program and the first Python version (`geometry/walls.py`) must agree. `geometry/wall_cases.py` writes Python's answers for the original walls,
 every example, values at and past each limit, and 220 random walls per park. `tests/walls.rs` compares the finished file, the report and every refusal. Two runs
-of 2,086 cases, one with Python 3.12 and one with 3.9, gave the same bytes and the same words. They refused 960 and 878 cases. Most walls are in both runs. One private
+of 2,086 cases, one with Python 3.12 and one with 3.9, gave the same bytes and the same words. They refused 960 and 878 cases. Most walls are in both runs. A third run of 2,086 cases covers
+the night file of Mario Stadium too, and also agrees. One private
 copy of each of the six parks was the same file byte for byte. Most checks also run on an invented park and an invented game, so they need no disc.
 
 **Speed** on the Linux test machine, middle value of 5 checks and 3 copies, with the game already in the disk cache:

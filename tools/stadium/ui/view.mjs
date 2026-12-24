@@ -93,12 +93,12 @@ export class ParkView {
     this.clear();
     this.park=park;this.textures=loaded;this.own=new Map();
     this.sets=park.versions.map(()=>null);
-    this.moved=new Set();this.marks=null;
+    this.walls=[[],[]];this.places=[new Set(),new Set()];this.marks=null;
     this.version(0);
   }
   /** Show the park by day (0) or at night (1). Built the first time it is needed. */
   version(n) {
-    this.sets[n] ??= this.build(this.park.versions[n]);
+    if (!this.sets[n]) {this.sets[n]=this.build(this.park.versions[n]);this.place(n);}
     this.sets.forEach((set,i)=>{if (set) set.group.visible=i===n;});
     this.meshes=this.sets[n].meshes;this.shown=n;
     this.dress();this.draw();
@@ -129,17 +129,26 @@ export class ParkView {
     });
     return {group,meshes};
   }
-  /** Put the drawn corners of a changed wall where the real file has them. Without a list the original comes back. */
-  wall(drawn=[]) {
-    const meshes=this.sets[0].meshes,next=new Set(drawn.map(d=>d.batch));
-    for (const [i,position] of [...[...this.moved].filter(i=>!next.has(i)).map(i=>[i,meshes[i].userData.original]),
+  /** Put the drawn corners of a changed wall where the real files have them, by day and at night. Without lists the original comes back. */
+  wall(day=[],night=[]) {
+    this.walls=[day,night];
+    this.sets.forEach((_,n)=>this.place(n));
+    this.draw();
+  }
+  place(n) {
+    const meshes=this.sets[n]?.meshes,drawn=this.walls[n];
+    if (!meshes) return;
+    const next=new Set(drawn.map(d=>d.batch));
+    for (const [i,position] of [...[...this.places[n]].filter(i=>!next.has(i)).map(i=>[i,meshes[i].userData.original]),
       ...drawn.map(d=>[d.batch,turn(floats(d.position))])]) {
       const a=meshes[i].geometry.attributes.position;
       meshes[i].userData.original ??= a.array.slice();
       a.array.set(position);a.needsUpdate=true;
     }
-    this.moved=next;this.draw();
+    this.places[n]=next;
   }
+  /** Pieces of the version in view that a changed wall has moved. */
+  get moved() {return this.places[this.shown];}
   /** The original wall as a thin outline, and a dot on every point of the changed one. */
   mark(original=[],points=[],picked=-1) {
     if (this.marks) {this.scene.remove(this.marks);this.marks.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});this.marks=null;}

@@ -59,8 +59,8 @@ class Lab(unittest.TestCase):
         """The right slot is read, checked, written and read back. The slow parts are replaced."""
         park, data = w.walls.parks()["wario-palace"], self.walls()
 
-        def write(source, target, stadium, props, chosen):
-            self.assertEqual((stadium, props, chosen.slug), (b"new", None, park.slug))
+        def write(source, target, stadium, props, chosen, more):
+            self.assertEqual((stadium, props, chosen.slug, more), (b"new", None, park.slug, []))
             target.write_bytes(b"iso")
             return {"isoSha256": "1" * 64}
         with mock.patch.object(w, "source_check"), mock.patch.object(w.geometry, "load") as loader, \
@@ -75,6 +75,30 @@ class Lab(unittest.TestCase):
         self.assertEqual((summary["park"], summary["name"], summary["use"]), (park.slug, "Test", "offline-only"))
         self.assertEqual({f.name for f in self.out.iterdir()}, {w.COPY, w.REPORT, "Build.json", w.WALL_DESIGN})
         self.assertEqual((self.out / w.WALL_DESIGN).read_bytes(), data)
+
+    def test_a_mario_wall_goes_into_day_and_night(self):
+        """Both files are read, built, handed to the writer and found again. One that is missing at night stops the build."""
+        data, seen = self.walls("mario-stadium", ((8, 6.0, 0.0),)), []
+
+        def write(source, target, stadium, props, chosen, more):
+            seen.append((stadium, chosen, [(p.slot, p.name, d) for p, d in more]))
+            target.write_bytes(b"iso")
+            return {"isoSha256": "1" * 64}
+        good = {"stadiumSha256": w.sha256(b"new 0").hexdigest(), "nightStadiumSha256": w.sha256(b"new 1").hexdigest()}
+        parts = dict.fromkeys(("validation", "stockSha256", "stadiumSha256", "counts", "wall"))
+        with mock.patch.object(w, "source_check"), mock.patch.object(w.geometry, "load") as loader, \
+                mock.patch.object(w.walls, "build", side_effect=lambda stock, p, _: (b"new %d" % p.slot, {**parts, "park": stock.decode()})), \
+                mock.patch.object(w.disc_writer, "write_copy", side_effect=write), \
+                mock.patch.object(w.pair_check, "inspect_copy", return_value={**good, "nightStadiumSha256": "0" * 64}) as check:
+            loader.return_value.side_effect = lambda slot: (b"stock %d" % slot, ())
+            loader.return_value.close = lambda: None
+            with self.assertRaisesRegex(ValueError, "night stadium on disc"):
+                w.build_walls(self.source, data, self.out)
+            self.assertFalse(self.out.exists())
+            check.return_value = good
+            summary = w.build_walls(self.source, data, self.out)
+        self.assertEqual(seen[-1], (b"new 0", None, [(1, "Mario Stadium at night", b"new 1")]))
+        self.assertEqual((summary["geometry"]["park"], set(summary["geometry"]["night"])), ("stock 0", set(parts)))
 
     def test_wrong_source(self):
         with self.assertRaisesRegex(ValueError, "USA"):

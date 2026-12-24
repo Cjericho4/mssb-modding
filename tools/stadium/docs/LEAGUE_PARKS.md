@@ -73,7 +73,7 @@ Use the scheduled `venueTeam` and the confirmed `lineup.stadium`. Resolve the Wi
 
 The starting ID binds one **confirmation** of a game. It differs from the recorded live Rio game ID. Player identities stay in League Desk. The ticket grants no new privileges and contains no code.
 
-The release reader checks the surface catalog, PNG dimensions, key, placement, background and ink. The author step re-encodes artwork. The name of the local folder uses the first 16 hexadecimal digits of the release digest. Use the full hashes for comparison. Reject a reused name with different contents.
+The release reader checks the surface catalog, PNG dimensions, key, placement, repeat, background, ink and foul line setting. League Desk reads the same 106 surfaces as the editor. Toy Field is left out. The list is `mssb-park-surfaces` version 1, and League Desk refuses any other version. The author step re-encodes artwork. The name of the local folder uses the first 16 hexadecimal digits of the release digest. Use the full hashes for comparison. Reject a reused name with different contents.
 
 The local verifier reconstructs the expected output from the disc. Compare every byte of every expected file. Include park-design.json and blanking textures. Refuse links, subfolders, missing files, changed files and extra items. Sort by file name. Hash each name and payload with separate unsigned 64-bit little-endian byte lengths. Both streamers must select opposite sides. A check reflects a moment in time. Repeat it after a change.
 
