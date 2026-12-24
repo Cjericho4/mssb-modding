@@ -68,8 +68,9 @@ CHARACTER_CODE: &str                                     // the 69 lines, for th
 - `rio_pack` stays as it is, with the note who else changes. League Desk pictures need no code: Desk marks every place in the lineup already, so a touch-up stays with its character there.
 - **What the app asks,** once, when somebody touches up or drops a shared picture (`shared_touch_ups` is not empty): "This picture is also on Blue Toad, Yellow Toad, ... Change it on: **Only
   Red Toad** (needs a small code in Rio) or **Everyone who shares it**." Until somebody chooses, nothing is shared.
-- **On export to Rio,** when `shared_touch_ups` is not empty: write with `rio_pack_apart` and show the code with a Copy button and the clicks in Rio: right-click the game, Properties, Gecko
-  Codes, Add New Code, paste, Save, tick it; and in Config, General, "Enable Cheats". The same code and the same pack on both computers in NetPlay. Only in No Game Mode, never in ranked games. Only
+- **On export to Rio,** when `shared_touch_ups` is not empty: write with `rio_pack_apart` and show the code with a Copy button and the clicks in Rio 2.3.0: "Mods" in the
+  bar at the top, tab "Mario Superstar Baseball", "Add New Code...", give it a name, paste the code, Save, then tick it in the list. Start the game again if it was running. Nothing else has
+  to be switched on: Rio allows codes from the start. The same code and the same pack on both computers in NetPlay. Only in No Game Mode, never in ranked games. Only
   one of the player codes at a time. Without the code the uniforms are still there and only these touch-ups are missing. The app never changes Rio's settings itself.
 - How it works and why only shared pictures are marked: `tools/player-tag/README.md`.
 
