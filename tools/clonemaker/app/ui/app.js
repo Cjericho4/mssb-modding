@@ -1,10 +1,11 @@
 // The Clone Maker page: the window of the retired Tk app (see tools/modding/clone_gui.py for its logic), talking to the core
 // through the commands and events of tools/clonemaker/API.md.
 import {bindStatAccess, canEditStats, onStatAccessChange, readStatOverrides, statControl} from "./stat-consent.mjs";
+import {face, loadFaces, pickCharacter} from "./character-picker.mjs";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
-const { getCurrentWindow, LogicalSize } = window.__TAURI__.window;
+const { getCurrentWindow } = window.__TAURI__.window;
 const dialog = window.__TAURI__.dialog;
 
 const APP_TITLE = "MSSB Clone Maker";
@@ -43,6 +44,9 @@ const serial = (fn) => (rowQueue = rowQueue.then(fn, fn));
 
 const isCustom = (c) => c.startsWith("#");
 const colourLabel = (c) => (isCustom(c) ? "Custom " + c.toUpperCase() : c[0].toUpperCase() + c.slice(1));
+/** What people call a clone: "Blue Mario", or "Painted Mario" with their own textures. */
+const cloneName = (row) => (row.textures ? "Painted " : isCustom(row.colour) ? "Custom " : colourLabel(row.colour) + " ") + sourceName(row.group.source);
+const slotName = (row) => row.slotSelect.selectedOptions[0]?.textContent.replace(/^[★×] /, "") || "nobody";
 const sourceName = (id) => (state.sources.find((s) => s.id === id) || { name: "" }).name;
 const allRows = () => state.groups.flatMap((g) => g.rows);
 /** The 3D model on the stage (stage.js); null without WebGL, and then the silhouette stays. */
@@ -54,7 +58,6 @@ const stage = import("./stage.js").then((m) => m.create(document.querySelector("
 let stageCtl = null; // the stage's controller once loaded (null without WebGL)
 const withSuffix = (path, suffix) => path.replace(/\.[^./\\]*$/, "") + suffix;
 const fileName = (path) => path.split(/[\\/]/).pop();
-const initials = (name) => (name.split(/\s+/).length > 1 ? name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2) : name.slice(0, 2));
 
 /** #rrggbb painted next to a row: a preset is its hue at s 0.85, v 0.9 (clone_gui.colour_swatch). */
 function colourSwatch(colour) {
@@ -70,7 +73,7 @@ function colourSwatch(colour) {
 function setStatus(text, colour, pill, pillColour) {
   const s = $("status");
   s.textContent = text;
-  s.className = "status" + (colour === GREEN ? " ok" : colour === RED ? " bad" : "");
+  s.className = "status" + (colour === GREEN ? " ok" : colour === RED ? " bad" : colour === GOLD ? " wait" : "");
   setPill(pill, pillColour);
 }
 
@@ -88,6 +91,8 @@ function log(line) {
   box.scrollTop = box.scrollHeight;
 }
 
+const GAME_BUTTONS = ["btn-iso", "btn-dir", "menu-iso", "menu-dir"];
+
 /** Inputs that wait for a game and are locked while one is being made. */
 function setEnabled(on) {
   state.inputsEnabled = on;
@@ -97,15 +102,18 @@ function setEnabled(on) {
     .concat([...document.querySelectorAll("#groups input, #groups select, #groups button, #roster button")]);
   for (const w of inputs) w.disabled = !on;
   for (const r of allRows()) for (const b of r.swatches.children) b.disabled = !on || Boolean(r.textures);
-  $("btn-iso").disabled = $("btn-dir").disabled = state.busy;
+  for (const id of GAME_BUTTONS) $(id).disabled = state.busy;
+  $("menu-restart").disabled = state.busy;
   if (on && !$("chk-ui").checked) $("chk-colour").disabled = true;  // the colour word only matters with source menus
 }
 
 function updateSourceLabels() {
   const many = state.groups.length > 1, n = sourceName(state.groups[0]?.source ?? 0);
   for (const g of state.groups) {
-    g.ui.export.title = `Save ${sourceName(g.source)}'s textures as PNG pictures to paint your own`;
-    g.ui.blender.title = `Save ${sourceName(g.source)} as a 3D model with its skeleton and animations, for Blender`;
+    const base = sourceName(g.source);
+    g.ui.pickChar.replaceChildren(face(g.source, base), el("b", { textContent: base }), el("span", { className: "change", textContent: "Change" }));
+    g.ui.pickChar.setAttribute("aria-label", `Character: ${base}. Change it`);
+    g.ui.noRows.lastElementChild.textContent = `Add a ${base} clone`;
     g.ui.drop.hidden = !many;
     g.ui.drop.textContent = `Remove ${sourceName(g.source)} and its clones`;
     g.ui.root.querySelector(".base-name").textContent = sourceName(g.source);
@@ -114,9 +122,9 @@ function updateSourceLabels() {
   // With several characters, say "each clone ... it copies" and name them, so nobody reads it as one character.
   const names = state.groups.map((g) => sourceName(g.source)).join(", ");
   $("chk-ui-text").textContent = many
-    ? `Show each clone as the character it copies (${names}): name and pictures in menus, HUD, announcer (recommended)`
-    : `Show clones as ${n}: name and pictures in menus, HUD, announcer (recommended)`;
-  $("chk-stats-text").textContent = many ? `Give each clone the stats of the character it copies (${names})` : `Give clones ${n}'s stats`;
+    ? `Menus, scoreboard and announcer show each clone as the character it copies (${names}). Recommended.`
+    : `Menus, scoreboard and announcer show clones as ${n}. Recommended.`;
+  $("chk-stats-text").textContent = many ? `Clones play with the stats of the character they copy (${names})` : `Clones play with ${n}'s stats`;
 }
 
 // ---------------------------------------------------------------- dialogs
@@ -154,8 +162,8 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-/** buttons: [[text, value, primary]]; resolves with the value of the button pressed (Escape: the first). */
-function showDialog(title, message, chip, tone, buttons) {
+/** buttons: [[text, value, primary]]; resolves with the value of the button pressed (Escape: `escape`, else the first). */
+function showDialog(title, message, chip, tone, buttons, escape = buttons.length > 1 ? buttons[0][1] : true) {
   return new Promise((resolve) => {
     const box = $("dialog"), row = $("dialog-buttons");
     $("dialog-title").textContent = title;
@@ -163,7 +171,6 @@ function showDialog(title, message, chip, tone, buttons) {
     $("dialog-chip").textContent = chip;
     $("dialog-chip").className = "chip " + tone;
     row.replaceChildren();
-    const cancel = buttons.length > 1 ? buttons[0][1] : true;
     let primary;
     const close = (v) => {
       setModal(box, false);
@@ -171,8 +178,8 @@ function showDialog(title, message, chip, tone, buttons) {
       resolve(v);
     };
     const keys = (e) => {
-      if (e.key === "Escape") close(cancel);
-      else if (e.key === "Enter") close(primary.value === "true");
+      if (e.key === "Escape") close(escape);
+      else if (e.key === "Enter" && !row.contains(document.activeElement)) primary.click();
       else return;
       e.preventDefault();
       e.stopPropagation();
@@ -188,9 +195,10 @@ function showDialog(title, message, chip, tone, buttons) {
     primary.focus();
   });
 }
-const showInfo = (title, message) => showDialog(title, message, "done", "green", [["OK", true, true]]);
-const showError = (title, message) => showDialog(title, message, "error", "red", [["OK", true, true]]);
-const askYesNo = (title, message) => showDialog(title, message, "confirm", "neutral", [["No", false, false], ["Yes", true, true]]);
+const showInfo = (title, message) => showDialog(title, message, "✓", "green", [["Close", true, true]]);
+const showError = (title, message) => showDialog(title, message, "!", "red", [["Close", true, true]]);
+/** A question about losing something: the filled button (and Enter, Escape) is the one that keeps it. */
+const askToLose = (title, message, lose, keep) => showDialog(title, message, "Question", "neutral", [[lose, true, false], [keep, false, true]], false);
 
 // ---------------------------------------------------------------- game
 async function chooseIso() {
@@ -208,20 +216,24 @@ async function chooseFolder() {
 
 async function startLoad(path) {
   $("game-path").value = path;
-  setStatus("Checking the game…", GREY, "Checking the game…", GOLD);
+  setStatus("Checking the game…", GOLD, "Checking the game…", GOLD);
   setEnabled(false);
-  $("btn-iso").disabled = $("btn-dir").disabled = true;
+  for (const id of GAME_BUTTONS) $(id).disabled = true;
   const res = await invoke("open_game", { path });
-  $("btn-iso").disabled = $("btn-dir").disabled = false;
+  for (const id of GAME_BUTTONS) $(id).disabled = false;
   state.game = res.ok ? path : null;
-  setStatus((res.ok ? "✔ " : "✖ ") + res.message, res.ok ? GREEN : RED,
-    res.ok ? "GYQE01 ready" : "Game not usable", res.ok ? GREEN : RED);
+  setStatus(res.message, res.ok ? GREEN : RED, res.ok ? "Game ready" : "Game not usable", res.ok ? GREEN : RED);
+  $("pill").title = path;
+  $("btn-iso").textContent = res.ok ? "Choose your game" : "Choose another file";
+  document.body.classList.toggle("no-game", !res.ok); // the first screen stays until a game can be used
   if (!res.ok) {
     setEnabled(false);
+    $("btn-iso").focus();
     return;
   }
+  loadFaces(path);
   window.dispatchEvent(new CustomEvent("studio-game-opened", {detail:{path}}));
-  $("out-path").value = await invoke("default_output", { gamePath: path });
+  setOutput(await invoke("default_output", { gamePath: path }));
   while (state.groups.length > 1) dropGroup(state.groups[state.groups.length - 1]);
   state.groups[0].info = state.groups[0].infoSource = null;
   await loadSource(state.groups[0], true);
@@ -237,12 +249,12 @@ function newGroup(source) {
   const roster = el("div", { className: "roster-group" });
   const heading = el("button", { className: "base" });
   const entries = el("div", { className: "entries" });
-  const add = el("button", { className: "add addc", textContent: "+ Add another clone", title: "Add another clone" });
+  const add = el("button", { className: "add addc", textContent: "Add a clone" });
   roster.append(heading, entries, add);
   const g = {
     source, rows: [], ticks: null, info: null, animChoices: [], infoSource: null, infoSeq: 0,
     ui: { root, roster, heading, entries, source: q("source"), regions: q("regions"), basehead: root.querySelector(".basebox h2"), regionsBox: q("regions-box"), regionsHint: q("regions-hint"),
-      noGame: q("no-game-hint"), rows: q("rows"), add, export: q("export"), blender: q("blender"), drop: q("drop") },
+      noGame: q("no-game-hint"), noRows: q("no-rows"), pickChar: q("pick-char"), sourceNote: q("source-note"), rows: q("rows"), add, export: q("export"), blender: q("blender"), drop: q("drop") },
   };
   heading.addEventListener("click", () => {
     state.selectedGroup = g;
@@ -253,7 +265,14 @@ function newGroup(source) {
   g.ui.source.replaceChildren(...state.sources.map((s) => el("option", { value: s.id, textContent: s.name })));
   g.ui.source.value = String(source);
   g.ui.source.addEventListener("change", () => sourceChanged(g));
+  g.ui.pickChar.addEventListener("click", async () => {
+    const id = await chooseSource("Who do you want to clone?", g);
+    if (id === null || id === g.source) return;
+    g.ui.source.value = String(id);
+    sourceChanged(g);
+  });
   g.ui.add.addEventListener("click", () => serial(() => addRow(g)));
+  g.ui.noRows.lastElementChild.addEventListener("click", () => serial(() => addRow(g)));
   g.ui.export.addEventListener("click", () => exportTextures(g));
   g.ui.blender.addEventListener("click", () => exportBlender(g));
   g.ui.drop.addEventListener("click", () => removeGroup(g));
@@ -288,12 +307,46 @@ function usedElsewhere(g) {
   return state.groups.filter((o) => o !== g).flatMap((o) => [o.source, ...o.rows.map((r) => r.slot)]);
 }
 
-async function addGroup() {
+/** The window with every face: who to clone. `g`: the block being changed (null for a new one). */
+function chooseSource(title, g = null) {
+  const taken = g ? usedElsewhere(g) : state.groups.flatMap((o) => [o.source, ...o.rows.map((r) => r.slot)]);
+  const cloned = new Set(state.groups.filter((o) => o !== g).map((o) => o.source));
+  return pickCharacter({
+    title, setModal, current: g?.source ?? null,
+    note: g && g.rows.length > 1 ? `All ${g.rows.length} ${sourceName(g.source)} clones change with it. They keep their colors.` : "You can clone more characters afterwards.",
+    groups: [{ title: "", items: state.sources.map((s) => ({ id: s.id, name: s.name,
+      used: !taken.includes(s.id) ? "" : cloned.has(s.id) ? "Has clones" : "Replaced" })) }],
+  });
+}
+
+/** Whose place a clone takes. */
+async function chooseSlot(row) {
+  const options = [...row.slotSelect.options];
+  const items = (list) => list.map((o) => {
+    const id = Number(o.value), other = row.group.rows.find((r) => r !== row && r.slot === id);
+    return { id, name: o.textContent.replace(/^[★×] /, ""), note: o.title, used: o.disabled || other ? "In use" : "" };
+  });
+  const good = (o) => o.title.includes(" — recommended");
+  const id = await pickCharacter({
+    title: "Whose place does it take?", setModal, current: row.slot,
+    note: "The clone replaces this character in the new game. A team can have one of each kind, so for several clones on one team choose different kinds: one Toad, one Shy Guy.",
+    groups: [{ title: "Good choices: extra colors of a character. The team screen stays as it is", items: items(options.filter(good)) },
+      { title: "Everybody else", items: items(options.filter((o) => !good(o))) }],
+  });
+  if (id === null || id === row.slot) return;
+  row.slotSelect.value = String(id);
+  row.slotSelect.dispatchEvent(new Event("change"));
+}
+
+async function addAnother() {
   if (!state.game || state.busy) return;
-  const taken = state.groups.flatMap((g) => [g.source, ...g.rows.map((r) => r.slot)]);
-  const free = state.sources.find((s) => !taken.includes(s.id));
-  if (!free) return;
-  const g = newGroup(free.id);
+  const id = await chooseSource("Who do you want to clone next?");
+  if (id !== null) await addGroup(id);
+}
+
+async function addGroup(source) {
+  if (!state.game || state.busy) return;
+  const g = newGroup(source);
   setEnabled(false);
   await loadSource(g, true);
   state.selectedGroup = g;
@@ -314,12 +367,12 @@ function removeGroup(g) {
 /** Fetch a block's source slots and colour regions, then fit its rows (reset: the default rows). */
 async function loadSource(g, reset) {
   const src = g.source, seq = ++g.infoSeq;
-  if (g.infoSource !== src) showRegions(g, null, `Finding ${sourceName(src)}'s colours…`);
+  if (g.infoSource !== src) showRegions(g, null, `Finding ${sourceName(src)}'s colors…`);
   let info, anims;
   try {
     info = await invoke("source_info", { source: src });
   } catch (e) {
-    if (seq === g.infoSeq) showRegions(g, null, `No preview for ${sourceName(src)}: ${e.error}`);
+    if (seq === g.infoSeq) showRegions(g, null, `${sourceName(src)} could not be read: ${e.error}`);
     return;
   }
   try {
@@ -332,7 +385,7 @@ async function loadSource(g, reset) {
   g.info = info;
   g.animChoices = anims;
   g.infoSource = src;
-  showRegions(g, info.regions, `${sourceName(src)} has no colours that can be changed.`);
+  showRegions(g, info.regions, `${sourceName(src)} has no colors that can be changed. Use your own textures instead.`);
   await serial(() => rebuildRows(g, reset));
   setEnabled(!state.busy);
   schedulePreview(true);
@@ -419,6 +472,10 @@ function fillSlots(row) {
   }));
   row.slotSelect.value = String(row.slot);
   row.slotSelect.title = row.slotSelect.selectedOptions[0]?.title || "";
+  const name = slotName(row);
+  row.slotPick.replaceChildren(face(row.slot, name), el("b", { textContent: name }), el("span", { className: "change", textContent: "Change" }));
+  row.slotPick.setAttribute("aria-label", `Takes the place of ${name}. Change it`);
+  row.slotPick.title = row.slotSelect.title;
 }
 
 /** Refresh every block's slot lists after a slot or character changed somewhere. */
@@ -436,7 +493,7 @@ function setRowAnims(row, anims) {
   const option = (c) => el("option", { value: c.id, textContent: c.label, title: c.note });
   const warned = choices.filter((c) => !c.exact);
   const opts = choices.filter((c) => c.exact).map(option);
-  if (warned.length) opts.push(el("optgroup", { label: "Some bones differ" }, warned.map(option)));
+  if (warned.length) opts.push(el("optgroup", { label: "May look odd: some bones differ" }, warned.map(option)));
   row.animSelect.replaceChildren(...opts);
   row.anims = anims;
   row.animSelect.value = String(anims ?? own);
@@ -444,7 +501,7 @@ function setRowAnims(row, anims) {
   renderRoster();
   row.animSelect.title = chosen && chosen.note
     ? `Animations from ${chosen.label}. Some bones differ:\n${chosen.note}`
-    : "Whose animations this clone plays (only characters whose bones fit are listed)";
+    : "Only characters whose animations fit are listed";
 }
 
 function fillColours(row) {
@@ -469,7 +526,7 @@ async function addRow(g, slot = null, colour = null) {
   if (slot === null) {
     slot = await invoke("next_free_slot", { source: g.source, used: usedElsewhere(g).concat(g.rows.map((r) => r.slot)) });
     if (slot === null) {
-      await showInfo(APP_TITLE, "Every available slot already has a clone.");
+      await showInfo("No place left", "Every character that can be replaced already has a clone.");
       return;
     }
   }
@@ -483,18 +540,18 @@ async function addRow(g, slot = null, colour = null) {
   row.colourSelect = el("select", { ariaLabel: "Colour" });
   row.swatch = el("div", { className: "swatch" });
   row.animSelect = el("select", { className: "anims", ariaLabel: "Animations" });
+  row.slotPick = el("button", { className: "pickbtn pick-slot", ariaHasPopup: "dialog" });
+  row.slotPick.addEventListener("click", () => chooseSlot(row));
   row.texturesPick = el("button", { className: "pick" });
   row.texturesClear = el("button", { className: "icon clear", textContent: "×", title: "Stop using these textures", ariaLabel: "Stop using these textures" });
   row.texturesBox = el("div", { className: "textures" }, [row.texturesPick, row.texturesClear]);
-  row.remove = el("button", { className: "icon remove", textContent: "×", title: "Remove this clone", ariaLabel: "Remove this clone" });
-  row.remove.textContent = "Remove clone";
-  row.remove.className = "remove danger";
-  row.radio.hidden = true; // selection lives in the roster; kept for the self-test and preview state
-  row.colourSelect.hidden = true;
-  row.swatch.hidden = true;
-  row.swatches = el("div", { className: "swatches", role: "group", ariaLabel: "Colour presets" });
+  row.remove = el("button", { className: "remove danger quiet", textContent: "Remove this clone" });
+  // the choices live in the roster, the swatches and the character window; these keep the values
+  row.radio.hidden = row.colourSelect.hidden = row.swatch.hidden = row.slotSelect.hidden = true;
+  row.swatches = el("div", { className: "swatches", role: "group", ariaLabel: "Colors" });
   for (const c of [...PRESETS, "custom"]) {
-    const b = el("button", { className: "sw" + (c === "custom" ? " custom" : ""), title: c === "custom" ? "Custom…" : colourLabel(c), ariaLabel: c === "custom" ? "Custom colour" : colourLabel(c) });
+    const name = c === "custom" ? "Another color…" : colourLabel(c);
+    const b = el("button", { className: "sw" + (c === "custom" ? " custom" : ""), title: name, ariaLabel: name });
     if (c !== "custom") b.style.setProperty("--s", colourSwatch(c));
     b.dataset.colour = c;
     b.addEventListener("click", () => {
@@ -503,19 +560,30 @@ async function addRow(g, slot = null, colour = null) {
     });
     row.swatches.append(b);
   }
-  const field = (label, controls) => {
-    const title = el("span", { className: "lab", textContent: label });
-    return el("div", { className: "field" }, [title, ...controls]);
-  };
+  const part = (title, controls, className = "") => el("section", { className: "part " + className }, [el("h2", { textContent: title }), ...controls]);
+  row.lookColour = el("button", { textContent: "New color" });
+  row.lookPaint = el("button", { textContent: "My own textures" });
+  row.lookColour.addEventListener("click", () => showLook(row, "colour", true));
+  row.lookPaint.addEventListener("click", () => showLook(row, "paint", true));
   row.colourTitle = el("span", { className: "picked" });
-  const colourField = row.colourField = field("Colour ", [row.swatches]);
-  colourField.firstElementChild.append(row.colourTitle);
-  row.el = el("div", { className: "clone-row" }, [row.radio,
-    field("Slot it takes over", [row.slotSelect, el("span", { className: "slot-legend hint", textContent: "★ recommended · × in use" })]),
-    colourField, row.colourSelect, row.swatch,
-    row.animField = field("Animations", [row.animSelect, el("span", { className: "hint", textContent: "Makes this clone move like another character. Rarely needed: some moves can look glitchy." }),
-      el("span", { className: "hint caution", textContent: "⚠ Not well tested yet: borrowed animations may change hitboxes (how the clone swings, fields and catches)." })]),
-    field("Own textures", [el("div", { className: "texbox" }, [row.texturesBox, row.remove])])]);
+  row.finetune = el("details", { className: "fold" }, [el("summary", { textContent: "Light and shadow" })]);
+  row.colourField = el("div", { className: "field" }, [el("span", { className: "lab" }, ["Color ", row.colourTitle]), row.swatches]);
+  row.colourBox = el("div", { className: "look-colour" }, [row.colourField, row.finetune]);
+  row.exportLink = el("button", { textContent: "Save the textures…" });
+  row.exportLink.addEventListener("click", () => exportTextures(g));
+  row.paintBox = el("div", { className: "look-paint" }, [el("ol", { className: "steps" }, [
+    el("li", {}, [el("span", { textContent: `Save ${sourceName(g.source)}'s textures. They are ordinary pictures in a folder.` }), row.exportLink]),
+    el("li", {}, [el("span", { textContent: "Paint over them in any paint program. Keep their names and sizes." })]),
+    el("li", {}, [el("span", { textContent: "Choose the folder you painted in." }), row.texturesBox]),
+  ])]);
+  row.animField = el("div", { className: "field" }, [el("span", { className: "lab", textContent: "Moves like" }), row.animSelect,
+    el("span", { className: "hint", textContent: "Another character's moves can look odd and may change how the clone swings, fields and catches. This is not well tested yet." })]);
+  row.moreNow = el("span", { className: "now" });
+  row.more = el("details", { className: "fold part" }, [el("summary", {}, [el("span", { textContent: "Moves and stats" }), row.moreNow]), row.animField]);
+  row.el = el("div", { className: "clone-row" }, [row.radio, row.slotSelect, row.colourSelect, row.swatch,
+    part("Look", [el("div", { className: "pair", role: "group", ariaLabel: "How it gets its look" }, [row.lookColour, row.lookPaint]), row.colourBox, row.paintBox]),
+    part("Takes the place of", [row.slotPick]),
+    row.more, row.remove]);
   row.entry = el("button", { className: "entry", tabIndex: -1 });
   row.entry.addEventListener("click", () => selectPreviewRow(row, true));
   row.entry.addEventListener("keydown", (e) => {
@@ -547,6 +615,7 @@ async function addRow(g, slot = null, colour = null) {
   setRow(row, slot, colour);
   setRowAnims(row, null);
   setRowTextures(row, null);
+  showLook(row, "colour");
   g.rows.push(row);
   g.ui.rows.append(row.el);
   if (!allRows().some((r) => r.id === state.previewRow) || g.rows.length === 1) selectPreviewRow(row);
@@ -575,14 +644,17 @@ function removeRow(row) {
 /** Return shared controls to their owners and remove this clone from both inspector tabs and the dock. */
 function detachRow(row) {
   if (row.el.contains(row.group.ui.regions)) row.group.ui.basehead.after(row.group.ui.regions);
-  if (row.el.contains($("shading-box"))) $("adv").append($("shading-box"));
-  row.animField.remove();
+  if (row.el.contains($("shading-box"))) $("adv").after($("shading-box"));
+  if (row.el.contains($("stats-box"))) $("adv").after($("stats-box"));
+  $("shading-box").hidden = !$("groups").contains($("shading-box"));
+  $("stats-box").hidden = !$("groups").contains($("stats-box"));
   row.el.remove();
   row.entry.remove();
 }
 
 function updateAddLabel(g) {
-  g.ui.add.textContent = g.rows.length ? "+ Add another clone" : "+ Add a clone";
+  g.ui.add.textContent = `Add a ${sourceName(g.source)} clone`;
+  g.ui.noRows.hidden = !g.info || g.rows.length > 0;
   renderRoster();
 }
 
@@ -605,64 +677,76 @@ function renderRoster() {
   for (const g of state.groups) {
     g.ui.root.hidden = g !== activeGroup;
     const base = sourceName(g.source);
-    g.ui.heading.replaceChildren(el("i", { className: "badge", textContent: initials(base) }), el("span", { textContent: base }), el("small", { textContent: String(g.rows.length) }));
+    if (g.ui.heading.dataset.base !== base) {
+      g.ui.heading.dataset.base = base;
+      g.ui.heading.replaceChildren(face(g.source, base), el("span", { textContent: base }));
+    }
     g.ui.heading.title = base;
     g.ui.heading.classList.toggle("cur", g === activeGroup);
-    g.ui.add.title = `Add another ${base} clone`;
+    g.ui.heading.classList.toggle("bare", !g.rows.length);
+    g.ui.add.title = `Add a ${base} clone`;
     for (const r of g.rows) {
       const on = r === selected;
-      const name = r.slotSelect.selectedOptions[0]?.textContent.replace(/^[★×] /, "") || "Clone";
+      const slot = slotName(r), name = cloneName(r);
       const conflict = rows.some((other) => other !== r && other.slot === r.slot) || state.groups.some((other) => other.source === r.slot);
-      const moves = sourceName(r.anims ?? g.source);
-      const subtitle = conflict ? "× Slot used twice" : r.textures ? "Own textures" : `${colourLabel(r.colour)} · ${moves}'s moves`;
+      const subtitle = conflict ? `${slot} is used twice` : `Replaces ${slot}`;
       r.entry.classList.toggle("on", on);
       r.entry.tabIndex = on || (!selected && r === rows[0]) ? 0 : -1;
       r.entry.setAttribute("aria-pressed", String(on));
       r.entry.setAttribute("aria-label", `${name}, ${subtitle}`);
-      const dot = el("i", { className: "dot" + (r.textures || isCustom(r.colour) ? " custom" : "") });
-      dot.style.setProperty("--c", colourSwatch(r.colour));
-      if (conflict) conflicts.add(name);
-      r.entry.title = conflict ? `${name}: slot used twice` : name;
+      if (conflict) conflicts.add(slot);
+      r.entry.title = `${name}: ${subtitle}`;
       r.entry.classList.toggle("warn", conflict);
-      r.entry.replaceChildren(dot, el("span", {}, [el("b", { textContent: name }), el("small", { className: conflict ? "warn" : "", textContent: subtitle })]),
-        el("i", { className: "mark", textContent: conflict ? "⚠" : "✓", ariaHidden: "true" }));
+      const shown = [name, subtitle, r.colour, g.source, conflict].join("|");
+      if (r.shown !== shown) { // only when something changed: this runs on every choice
+        r.shown = shown;
+        const dot = el("i", { className: "dot" + (r.textures ? " painted" : "") }, [face(g.source, base)]);
+        dot.style.setProperty("--c", colourSwatch(r.colour));
+        r.entry.replaceChildren(dot, el("span", {}, [el("b", { textContent: name }), el("small", { className: conflict ? "warn" : "", textContent: subtitle })]),
+          el("i", { className: "mark", textContent: conflict ? "!" : "", ariaHidden: "true" }));
+      }
       if (r.entry.parentElement !== g.ui.entries) g.ui.entries.append(r.entry);
       r.el.hidden = !on;
       r.radio.checked = on;
-      r.colourTitle.textContent = r.textures ? "· Own textures" : "· " + colourLabel(r.colour);
+      r.colourTitle.textContent = colourLabel(r.colour);
       for (const b of r.swatches.children) {
         const picked = b.dataset.colour === r.colour || (b.dataset.colour === "custom" && isCustom(r.colour));
         b.classList.toggle("on", picked);
         b.setAttribute("aria-pressed", String(picked));
         b.disabled = Boolean(r.textures) || !state.inputsEnabled;
       }
-      // A clone's animations live on the character tab, under the exports: few people change them.
-      if (on) g.ui.root.querySelector(".basebox").append(r.animField);
-      else if (r.animField.parentElement !== r.el) r.el.append(r.animField);
-      r.animField.firstChild.textContent = `Animations for ${name}`;
+      const edits = Object.keys(r.stats).length;
+      r.moreNow.textContent = `${r.anims === null ? "Same as " + base : sourceName(r.anims) + "'s moves"}${edits ? `, ${edits} changed` : ""}`;
       if (on) {
-        r.colourField.after(g.ui.regions, $("shading-box")); // which colours change, and how, sit under the colour picked
-        g.ui.regions.querySelector(".hint").textContent = `Colours to change on ${sourceName(g.source)} (all its clones)`;
+        // shared controls follow the selected clone
+        r.colourField.after(g.ui.regions);
+        r.finetune.append($("shading-box"));
+        r.more.append($("stats-box"));
+        $("shading-box").hidden = $("stats-box").hidden = false;
+        $("stats-now").textContent = edits ? `${edits} changed` : copySourceStats ? `Same as ${base}` : `Same as ${slot}`;
+        const others = g.rows.length > 1;
+        g.ui.regions.querySelector(".regions-note").textContent = others ? `The same for all ${g.rows.length} ${base} clones` : "";
+        g.ui.sourceNote.textContent = others ? `The same for all ${g.rows.length} ${base} clones` : "";
         document.documentElement.style.setProperty("--clone", colourSwatch(r.colour));
-        $("clone-name").textContent = $("ghost-name").textContent = name;
-        $("clone-subtitle").textContent = `${sourceName(g.source)}, ${r.textures ? "with your own textures" : "recoloured " + colourLabel(r.colour).toLowerCase()}`;
+        $("clone-name").textContent = name;
+        $("ghost-name").textContent = base;
+        $("clone-subtitle").textContent = `Replaces ${slot} in the new game`;
       }
     }
+    if (g === activeGroup && !g.rows.length) g.ui.sourceNote.textContent = "";
   }
-  $("tab-clone").textContent = selected ? $("clone-name").textContent : "Clone";
-  $("tab-base").firstChild.textContent = activeGroup ? sourceName(activeGroup.source) : "Character";
   $("tab-base-count").textContent = activeGroup ? (activeGroup.rows.length === 1 ? "1 clone" : `${activeGroup.rows.length} clones`) : "";
-  $("checks").hidden = !rows.length;
+  $("checks").hidden = !conflicts.size;
   $("checks").classList.toggle("bad", conflicts.size > 0);
   $("checks-count").textContent = conflicts.size ? (conflicts.size === 1 ? "1 to fix" : `${conflicts.size} to fix`) : "All good";
   $("checks-text").textContent = conflicts.size
-    ? `${[...conflicts].join(", ")} ${conflicts.size === 1 ? "is" : "are"} picked by more than one clone. Give one of them another slot.`
+    ? `More than one clone takes the place of ${[...conflicts].join(", ")}. Give one of them another place.`
     : rows.length === 1 ? "Your clone is ready." : `All ${rows.length} clones are ready.`;
   if (!selected) {
     ++state.previewSeq; // discard a preview for a removed row
-    $("clone-name").textContent = state.game ? "Add a clone" : "Make it your own";
-    $("ghost-name").textContent = activeGroup ? sourceName(activeGroup.source) : "Your studio";
-    $("clone-subtitle").textContent = state.game ? "Choose a slot and make it yours." : "Choose your game to start creating clones.";
+    $("clone-name").textContent = "No clone yet";
+    $("ghost-name").textContent = activeGroup ? sourceName(activeGroup.source) : "";
+    $("clone-subtitle").textContent = state.game ? "Add one to see it here." : "Choose your game to start.";
     $("img-before").hidden = $("img-after").hidden = true;
     $("img-before").nextElementSibling.hidden = false;
     stage.then((s) => s?.clear());
@@ -704,8 +788,8 @@ function updateStatsButtons(row) {
   for (const id of ["nav-stats", "btn-stats"]) {
     const button = $(id);
     button.disabled = !state.inputsEnabled || !row;
-    button.querySelector("span").textContent = count ? "Stats · " + count : "Stats";
-    button.title = row ? (count ? "View clone stats (" + count + " changed)" : "View this clone's stats") : "Select a clone to view its stats";
+    button.querySelector("span").textContent = id === "btn-stats" ? "See stats…" : "Stats of this clone…";
+    button.title = row ? (count ? count + " changed" : "") : "Select a clone first";
   }
 }
 
@@ -734,14 +818,14 @@ async function openCloneStats() {
       const input = statControl(field, row.stats[key]);
       const controls = [el("span", { className: "lab", textContent: label }), input];
       if (input.tagName !== "SELECT") {
-        controls.push(el("small", { className: "hint", textContent: "Inherited " + value + " · Range " + min + "–" + max }));
+        controls.push(el("small", { className: "hint", textContent: "Now " + value + ", from " + min + " to " + max }));
       }
       $("stats-fields").append(el("label", { className: "field" }, controls));
     }
-    $("stats-note").textContent = "Empty fields inherit " + sourceName(character) + "'s stats.";
+    $("stats-note").textContent = "An empty field keeps " + sourceName(character) + "'s own value.";
     studioStatAccess.refresh();
   } catch (e) {
-    if (statsEditor === editor) $("stats-note").textContent = "Could not load stats. " + (e.error ?? String(e));
+    if (statsEditor === editor) $("stats-note").textContent = "The stats could not be read. " + (e.error ?? String(e));
   }
 }
 
@@ -751,6 +835,7 @@ function bindCloneStats() {
   $("chk-stats").addEventListener("change", () => {
     if (canEditStats() && state.inputsEnabled) copySourceStats = $("chk-stats").checked;
     $("chk-stats").checked = copySourceStats;
+    renderRoster();
   });
   $("stats-cancel").addEventListener("click", closeCloneStats);
   $("clone-stats").addEventListener("keydown", (event) => {
@@ -786,9 +871,9 @@ async function exportTextures(g = state.groups[0], folder = null) {
   }
   state.lastExport = res.folder;
   log(`exported ${res.count} textures of ${name} to ${res.folder}`);
-  await showInfo("Textures exported", `Saved ${res.count} pictures of ${name} to\n${res.folder}\n\n`
-    + "Paint over them in any paint program, keeping each picture's size and file name. Then press "
-    + "\"My textures…\" in the clone editor and pick that folder. README.txt in the folder has the details.");
+  await showInfo("Textures saved", `Saved ${res.count} pictures of ${name} to\n${res.folder}\n\n`
+    + "Paint over them in any paint program. Keep each picture's size and file name. Then choose "
+    + "that folder under Look, My own textures. README.txt in the folder has the details.");
   return res;
 }
 
@@ -808,7 +893,7 @@ async function exportBlender(g = state.groups[0], path = null) {
   select.replaceChildren(...state.sources.map((s) => el("option", { value: s.id, textContent: s.name })));
   select.value = String(g.source);
   all.checked = true;
-  note.textContent = "A .gltf file with the textured body, the skeleton and the animations.";
+  note.textContent = "One .gltf file with the body, its textures, the skeleton and the animations. Blender opens it.";
   setModal(box, true);
   go.focus();
   const confirmed = await new Promise((resolve) => {
@@ -841,8 +926,8 @@ async function exportBlender(g = state.groups[0], path = null) {
     return null;
   }
   for (const c of controls) c.disabled = true;
-  go.textContent = "Exporting…";
-  note.textContent = `Exporting ${name}…`;
+  go.textContent = "Saving…";
+  note.textContent = `Saving ${name}…`;
   let res;
   try {
     res = await invoke("export_gltf", { source, allAnimations: all.checked, path });
@@ -853,7 +938,7 @@ async function exportBlender(g = state.groups[0], path = null) {
   }
   reset();
   log(`exported ${name} for Blender (${res.animations} animation${res.animations === 1 ? "" : "s"}) to ${res.path}`);
-  const closed = showInfo("3D model exported", `Saved ${name} to\n${res.path}\n\n`
+  const closed = showInfo("3D model saved", `Saved ${name} to\n${res.path}\n\n`
     + `${res.bones} bones, ${res.animations} animation${res.animations === 1 ? "" : "s"}.\n\n`
     + "Open in Blender: File > Import > glTF 2.0\n\n"
     + "The file contains the game's models and textures: keep it to yourself.\n\n");
@@ -880,25 +965,42 @@ async function pickRowTextures(row) {
 function setRowTextures(row, folder) {
   row.textures = folder || null;
   row.texturesBox.classList.toggle("set", Boolean(row.textures));
-  row.texturesPick.textContent = row.textures ? fileName(row.textures.replace(/[\\/]+$/, "")) : "My textures…";
+  row.texturesPick.textContent = row.textures ? fileName(row.textures.replace(/[\\/]+$/, "")) : "Choose the folder…";
   row.texturesPick.title = row.textures
-    ? `Painted textures from ${row.textures}\nClick to pick another folder.`
-    : "Use textures you painted (export them first with \"Export Textures\")";
+    ? `Painted textures from ${row.textures}\nClick to choose another folder.` : "";
   row.texturesClear.hidden = !row.textures;
-  // Painted rows keep the source's colours, so the colour choice does not apply.
-  row.colourSelect.style.visibility = row.swatch.style.visibility = row.textures ? "hidden" : "";
+  if (row.textures) {
+    row.painted = row.textures; // offered again after trying a color
+    showLook(row, "paint");
+  }
   renderRoster();
   if (row.radio.checked) schedulePreview(true);
+}
+
+/** The Look part shows the colors or the steps for own textures. `choose`: the user pressed the button,
+ *  so a color takes the painted folder off the clone and "My own textures" puts it back on. */
+function showLook(row, look, choose = false) {
+  row.colourBox.hidden = look !== "colour";
+  row.paintBox.hidden = look !== "paint";
+  row.lookColour.ariaPressed = String(look === "colour");
+  row.lookPaint.ariaPressed = String(look === "paint");
+  if (!choose) return;
+  if (look === "colour" && row.textures) setRowTextures(row, null);
+  else if (look === "paint" && !row.textures && row.painted) setRowTextures(row, row.painted);
 }
 
 function sourceChanged(g) {
   const src = Number(g.ui.source.value);
   if (usedElsewhere(g).includes(src)) {
     g.ui.source.value = String(g.source);
-    showInfo(APP_TITLE, `${sourceName(src)} is already used by another character's clones. Pick someone else.`);
+    showInfo("Already in this game", `${sourceName(src)} already has clones or is replaced by one. Choose somebody else.`);
     return;
   }
   g.source = src;
+  for (const r of g.rows) {
+    r.painted = null; // painted for somebody else
+    r.paintBox.querySelector("li span").textContent = `Save ${sourceName(src)}'s textures. They are ordinary pictures in a folder.`;
+  }
   updateSourceLabels();
   if (state.game) loadSource(g, false);
 }
@@ -925,7 +1027,8 @@ async function requestPreview() {
   if (seq !== state.previewSeq) return;     // a newer request is on its way
   const before = $("img-before"), after = $("img-after");
   if (failure) {
-    $("preview-caption").textContent = `No preview for ${sourceName(src)}: ${failure}`;
+    $("preview-caption").textContent = `This clone can't be shown: ${failure}`;
+    $("preview-caption").classList.remove("offscreen"); // the reason stands under the stage
     before.hidden = after.hidden = true;
     stage.then((s) => s?.clear("fallback"));
     return;
@@ -937,39 +1040,36 @@ async function requestPreview() {
   before.hidden = after.hidden = false;
   before.nextElementSibling.hidden = true;
   $("preview-chip").textContent = sourceName(src);
+  $("preview-caption").classList.add("offscreen");
   $("preview-caption").textContent = res.caption;
 }
 
 const keeplum = () => Math.round(Number($("keeplum").value) * 100) / 100;
 
 // ---------------------------------------------------------------- advanced
+/** "Options" in the bar: the tab with the choices for the new game, and back. */
 function toggleAdvanced() {
-  const adv = $("adv");
-  adv.hidden = !adv.hidden;
-  $("btn-adv").textContent = "Advanced options  " + (adv.hidden ? "▸" : "▾");
-  $("btn-adv").ariaExpanded = String(!adv.hidden);
-  if (!adv.hidden) adv.scrollIntoView({ block: "nearest" });
-  fitHeight();
-}
-
-/** Grow the window (within the screen) when its content no longer fits; past that it scrolls. */
-async function fitHeight() {
-  const need = document.documentElement.scrollHeight;
-  const room = screen.availHeight - 80;
-  if (window.innerHeight < Math.min(need, room)) {
-    await getCurrentWindow().setSize(new LogicalSize(window.innerWidth, Math.min(need, room)));
-  }
+  setTab($("groups").dataset.tab === "base" ? "clone" : "base");
+  document.querySelector(".insp").scrollTop = 0;
 }
 
 // ---------------------------------------------------------------- output + run
 async function chooseOutput() {
   const cur = $("out-path").value.trim();
   const p = await dialog.save({
-    title: "Save the patched game as",
+    title: "Save the new game as",
     defaultPath: cur || "Mario Superstar Baseball - Clones.iso",
     filters: [{ name: "GameCube disc image", extensions: ["iso"] }],
   });
-  if (p) $("out-path").value = p;
+  if (p) setOutput(p);
+  return p;
+}
+
+/** Shows where the new game goes, with the file name in view. */
+function setOutput(path) {
+  const box = $("out-path");
+  box.value = box.title = path;
+  box.scrollLeft = box.scrollWidth;
 }
 
 function makeJob() {
@@ -1003,12 +1103,14 @@ async function prepareJob() {
   const job = makeJob();
   const invalid = await invoke("validate_job", { job });
   if (invalid) {
-    await showError(APP_TITLE, invalid.error);
+    await showError("Not ready yet", invalid.error);
     return null;
   }
-  if (await invoke("path_exists", { path: job.output })
-      && !(await askYesNo(APP_TITLE, `${fileName(job.output)} already exists. Replace it?`))) return null;
-  return job;
+  if (!(await invoke("path_exists", { path: job.output }))) return job;
+  const answer = await showDialog("Replace the file?", `${fileName(job.output)} already exists. Your own game is a different file and stays as it is.`,
+    "Question", "neutral", [["Cancel", "cancel", false], ["Replace it", "replace", false], ["Use another name…", "rename", true]]);
+  if (answer === "replace") return job;
+  return answer === "rename" && (await chooseOutput()) ? prepareJob() : null;
 }
 
 async function create() {
@@ -1035,7 +1137,7 @@ async function create() {
   } catch (e) {
     finish();
     setPill("Not created", RED);
-    showError("Couldn't create the patched game", e.error ?? String(e));
+    showError("The new game was not created", e.error ?? String(e));
   }
 }
 
@@ -1054,17 +1156,23 @@ function finish() {
   if (document.activeElement === $("btn-cancel")) $("btn-go").focus();
 }
 
+async function gameReady(iso, hint, extra = "") {
+  const answer = await showDialog("Your new game is ready", `Saved as ${iso}\n\nTo play, open it in Project Rio or Dolphin: File → Open…\n\n${hint}${extra}`,
+    "✓", "green", [["Show the file", "show", false], ["Done", true, true]], true);
+  if (answer === "show") invoke("show_file", { path: iso });
+}
+
 function listenToJob() {
   listen("log", (e) => log(e.payload.line));
   listen("progress", ({ payload: { fraction, label } }) => {
-    if (!state.cancelling) $("progress-label").textContent = `${label}…  ${Math.trunc(fraction * 100)}%`;
+    if (!state.cancelling) $("progress-label").textContent = `${label}… ${Math.trunc(fraction * 100)}%`;
     $("progress-bar").style.width = `${fraction * 100}%`;
   });
   listen("done", ({ payload: { iso, work, hint } }) => {
     finish();
     setPill("Game created", GREEN);
     const extra = work ? `\n\nThe working folder was kept: ${work}` : "";
-    showInfo("Done!", `Saved to ${iso}.\n\nOpen it in Dolphin or Project Rio: File → Open…\n\n${hint}${extra}`);
+    gameReady(iso, hint, extra);
   });
   listen("error", ({ payload: { message, cancelled } }) => {
     finish();
@@ -1075,7 +1183,7 @@ function listenToJob() {
     }
     setPill("Not created", RED);
     log("ERROR: " + message);
-    showError("Couldn't create the patched game", message);
+    showError("The new game was not created", message);
   });
 }
 
@@ -1087,11 +1195,15 @@ async function main() {
 
   $("btn-iso").addEventListener("click", chooseIso);
   $("btn-dir").addEventListener("click", chooseFolder);
-  $("btn-group").addEventListener("click", addGroup);
+  $("menu-iso").addEventListener("click", chooseIso);
+  $("menu-dir").addEventListener("click", chooseFolder);
+  $("menu-restart").addEventListener("click", startOver);
+  $("btn-group").addEventListener("click", addAnother);
   $("btn-adv").addEventListener("click", toggleAdvanced);
   $("btn-log").addEventListener("click", () => {
     $("log-drawer").hidden = !$("log-drawer").hidden;
     $("btn-log").ariaExpanded = String(!$("log-drawer").hidden);
+    $("btn-log").textContent = $("log-drawer").hidden ? "Show the log" : "Hide the log";
     if (!$("log-drawer").hidden) $("log-drawer").scrollIntoView({ block: "nearest" });
   });
   $("btn-enlarge").addEventListener("click", () => setMode("tex"));
@@ -1115,16 +1227,31 @@ async function main() {
       startOver();
     }
   });
-  setDock(remembered("dock") === "open");
+  bindMenu();
+  bindHelp();
+  const roomy = matchMedia("(min-width: 1180px)"); // below that the names would cover the stage
+  const fitDock = () => setDock(roomy.matches && remembered("names") !== "hidden");
+  roomy.addEventListener("change", fitDock);
+  fitDock();
   setTheme({ gold: "honey" }[remembered("theme")] || remembered("theme") || "night"); // Gold became Honey
   $("btn-tour").addEventListener("click", () => startTour());
   $("theme").addEventListener("change", () => setTheme($("theme").value));
   for (const tab of ["clone", "base"]) $("tab-" + tab).addEventListener("click", () => setTab(tab));
-  $("btn-dock").addEventListener("click", () => setDock(!document.body.classList.contains("dock-open")));
+  $("btn-dock").addEventListener("click", () => {
+    setDock(!document.body.classList.contains("dock-open"));
+    if (roomy.matches) remember("names", document.body.classList.contains("dock-open") ? "shown" : "hidden");
+  });
   for (const b of document.querySelectorAll(".modes [data-mode]")) b.addEventListener("click", () => setMode(b.dataset.mode));
   stage.then((s) => {
     if (!s) return;
     const marks = document.querySelectorAll(".turn [data-yaw].gtxt");
+    const learned = () => document.querySelector(".stage").classList.add("turned"); // the hint has done its job
+    if (remembered("turned")) learned();
+    document.querySelector("canvas.model").addEventListener("pointermove", (e) => {
+      if (!e.buttons) return;
+      learned();
+      remember("turned", "yes");
+    });
     s.onturn = (yaw) => {
       for (const b of marks) b.classList.toggle("on", Math.abs(yaw - Number(b.dataset.yaw)) < 0.01);
     };
@@ -1143,8 +1270,8 @@ async function main() {
   listenToJob();
 
   getCurrentWindow().onCloseRequested(async (event) => {
-    if (state.busy && !(await askYesNo(APP_TITLE, "The game is still being made. Quit anyway?\n\n"
-        + "A half-finished working folder named MSSB-Clone-Maker-work-… will be left next to the output; you can delete it."))) {
+    if (state.busy && !(await askToLose("Quit before the game is finished?", "The new game is still being made.\n\n"
+        + "A folder named MSSB-Clone-Maker-work-… stays beside it. You can delete that folder.", "Quit", "Keep going"))) {
       event.preventDefault();
     }
   });
@@ -1160,15 +1287,13 @@ async function main() {
 
 // ---------------------------------------------------------------- tour
 /** A first-time walk through the screen, one part at a time. Shown after the first game loads;
- *  "Take the tour" in Advanced options and the right-click menu shows it again. */
+ *  "Show me around" in the menu and the right-click menu shows it again. */
 const TOUR = [
-  [".rail", "Your clones", "Each character you clone gets a badge here, with a dot for each of its clones. Click a dot to edit that clone. A red × means two clones want the same slot. The arrow at the bottom opens names and checks."],
-  [".stage", "The preview", "Your clone as it will look in the game. Drag it to turn it round, or use the buttons below it. Textures (top right) shows every texture before and after."],
-  [".insp", "Make it yours", "Pick the character slot the clone takes over, its colour, and which of the character's colours change. You can also borrow another character's animations or use textures you painted."],
-  ["#tab-base", "The character", "This tab is about the character your clones copy: copy someone else instead, or export their textures or 3D model."],
-  ["#btn-group", "More characters", "Clone another character too: Luigi, Peach, anyone. Each gets its own badge in the dock."],
-  ["#btn-go", "Make the game", "Choose where to save, then Create Patched Game. Your own game is never changed; a new one is saved next to it."],
-  ["#btn-adv", "Advanced options", "The theme, stats, shading and this tour are in here. Right-click almost anything for shortcuts too."],
+  [".rail", "Your clones", "Every copy you make is listed here. Click one to change it. Add more of the same character, or clone somebody else."],
+  [".stage", "How it will look", "This is your clone as the game shows it. Drag it to turn it round. Textures shows what it wears, original and new."],
+  [".insp", "Make it yours", "Choose who to copy, a new color or your own textures, and whose place the clone takes in the game."],
+  [".bar", "Create the new game", "This saves a new game with your clones, usually in about a minute. Your own game is never changed."],
+  ["#menu", "Everything else", "Themes, help, another game and this tour are in this menu. A right-click on a clone or on the character works, too."],
 ];
 
 function startTour(step = 0) {
@@ -1184,6 +1309,7 @@ function startTour(step = 0) {
   $("tour-text").textContent = text;
   $("tour-step").textContent = `${step + 1} of ${TOUR.length}`;
   $("tour-next").textContent = step === TOUR.length - 1 ? "Done" : "Next";
+  $("tour-skip").hidden = step === TOUR.length - 1;
   $("tour-next").onclick = () => startTour(step + 1);
   $("tour-skip").onclick = () => startTour(TOUR.length);
   setModal(tour, true);
@@ -1225,14 +1351,13 @@ function contextItems(target) {
   const s = stageCtl, onModel = s && target.closest(".stage") && document.querySelector(".stage").dataset.mode !== "tex";
   const items = [];
   if (row) {
-    const name = row.slotSelect.selectedOptions[0]?.textContent.replace(/^[★×] /, "") || "clone";
-    items.push([`Remove ${name}`, () => removeRow(row), ready]);
+    items.push([`Remove ${cloneName(row)}`, () => removeRow(row), ready]);
   }
   if (g) {
     const base = sourceName(g.source);
-    items.push([`Add another ${base} clone`, () => serial(() => addRow(g)), ready],
-      [`Export ${base}'s textures…`, () => exportTextures(g), ready],
-      [`Export ${base}'s 3D model…`, () => exportBlender(g), ready]);
+    items.push([`Add a ${base} clone`, () => serial(() => addRow(g)), ready],
+      [`Save ${base}'s textures…`, () => exportTextures(g), ready],
+      [`Save ${base}'s 3D model…`, () => exportBlender(g), ready]);
     if (state.groups.length > 1) items.push([`Remove ${base} and its clones`, () => removeGroup(g), ready]);
   }
   if (onModel) {
@@ -1241,10 +1366,10 @@ function contextItems(target) {
       [s.spinning ? "Stop spinning" : "Spin slowly", () => $("btn-spin").click()]);
   }
   if (target.closest(".stage")) items.push(document.querySelector(".stage").dataset.mode === "tex"
-    ? ["Show the model", () => setMode("model")] : ["Show the textures", () => setMode("tex")]);
+    ? ["Show the character", () => setMode("model")] : ["Show the textures", () => setMode("tex")]);
   if (items.length) items.push(null);
-  items.push(["Clone another character", addGroup, ready], ["Choose your game…", chooseIso, !state.busy], null,
-    ["Take the tour", () => startTour()], ["Start over…", startOver, !state.busy]);
+  items.push(["Clone another character…", addAnother, ready], ["Choose another game…", chooseIso, !state.busy], null,
+    ["Show me around", () => startTour()], ["Start over…", startOver, !state.busy]);
   return items;
 }
 
@@ -1273,20 +1398,79 @@ function showContextMenu(e) {
 /** Clears every clone and choice, after asking: what the web view's Reload did without asking. */
 async function startOver() {
   if (state.busy) return;
-  if (await askYesNo("Start over?", "This clears every clone and choice you've made. Your game and anything already saved stay as they are.")) location.reload();
+  if (await askToLose("Start over?", "This clears every clone and choice you have made. Your game and everything you saved stay as they are.", "Start over", "Keep my clones")) location.reload();
 }
 
-/** The dock: slim (faces and colour dots) or open over the stage (names, readiness, checks). Remembered. */
+/** The menu closes after a choice, a click elsewhere or Escape. */
+function bindMenu() {
+  const menu = $("menu");
+  addEventListener("pointerdown", (e) => !menu.contains(e.target) && (menu.open = false), true);
+  addEventListener("blur", (e) => e.target === window && (menu.open = false));
+  menu.addEventListener("click", (e) => {
+    if (!e.target.closest("button")) return;
+    menu.open = false;
+    menu.firstElementChild.focus(); // a window opened from here gives the focus back to the menu
+  }, true);
+  menu.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !menu.open) return;
+    menu.open = false;
+    menu.firstElementChild.focus();
+    e.stopPropagation();
+  });
+}
+
+/** Version and help: the version and the computer, ready to paste into a report. */
+async function bindHelp() {
+  const box = $("help-box"), lines = $("help-lines");
+  const about = await invoke("about").catch(() => ({ version: "", computer: "" }));
+  $("version").textContent = about.version;
+  const close = () => {
+    document.removeEventListener("keydown", keys, true);
+    setModal(box, false);
+  };
+  const keys = (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+  };
+  $("help").addEventListener("click", () => {
+    const clones = state.groups.filter((g) => g.rows.length).map((g) => `${g.rows.length} ${sourceName(g.source)}`).join(", ");
+    lines.textContent = [`Clone Maker ${about.version}`, about.computer, navigator.userAgent,
+      `Game: ${state.game ? "USA version, ready" : $("pill").textContent}`, `Clones: ${state.game && clones ? clones : "none"}`].join("\n");
+    $("help-copied").textContent = "";
+    setModal(box, true);
+    $("help-copy").focus();
+    document.addEventListener("keydown", keys, true);
+  });
+  $("help-close").addEventListener("click", close);
+  $("help-report").addEventListener("click", () => invoke("open_feedback"));
+  $("help-copy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(lines.textContent);
+    } catch { // no clipboard access in some web views: copy the marked lines
+      getSelection().selectAllChildren(lines);
+      if (!document.execCommand("copy")) {
+        $("help-copied").textContent = "The lines are marked. Press Ctrl+C, or Command+C on a Mac.";
+        return;
+      }
+    }
+    $("help-copied").textContent = "Copied. Paste them into your report.";
+  });
+}
+
+/** The list of clones: slim (faces on their color) or with names. */
 function setDock(open) {
   document.body.classList.toggle("dock-open", open);
   $("btn-dock").ariaExpanded = String(open);
-  $("btn-dock").title = open ? "Hide names" : "Show names and checks";
-  remember("dock", open ? "open" : "slim");
+  $("btn-dock").title = $("btn-dock").ariaLabel = open ? "Hide the names" : "Show the names";
 }
 
-/** The inspector shows the clone's settings, or the character it copies (change, export, remove). */
+/** The panel shows the selected clone, or its character's files and the options for the new game. */
 function setTab(tab) {
   $("groups").dataset.tab = tab;
+  $("adv").hidden = tab !== "base";
+  $("btn-adv").ariaExpanded = String(tab === "base");
   for (const t of ["clone", "base"]) {
     $("tab-" + t).classList.toggle("on", t === tab);
     $("tab-" + t).ariaSelected = String(t === tab);
@@ -1318,7 +1502,7 @@ async function checkForUpdate() {
     const tag = (await res.json()).tag_name;
     if (!newer(parse(tag), parse(await window.__TAURI__.app.getVersion()))) return;
     const button = $("update");
-    button.textContent = `New version ${tag}`;
+    button.textContent = `Get version ${tag.replace(/^v/, "")}`;
     button.title = "Open the download page";
     button.hidden = false;
     button.addEventListener("click", () => invoke("open_releases"));

@@ -154,6 +154,51 @@ fn path_exists(path: PathBuf) -> bool {
     path.exists()
 }
 
+/// What "Version and help" shows for a report: the version and the kind of computer.
+#[tauri::command]
+fn about(app: AppHandle) -> serde_json::Value {
+    let system = match std::env::consts::OS {
+        "macos" => "Mac",
+        "windows" => "Windows",
+        _ => "Linux",
+    };
+    serde_json::json!({
+        "version": app.package_info().version.to_string(),
+        "computer": format!("{system} {}", std::env::consts::ARCH),
+    })
+}
+
+/// Shows a finished game in the file manager. Only a file that exists, and never by opening it.
+#[tauri::command]
+fn show_file(path: PathBuf) {
+    if !path.is_file() {
+        return;
+    }
+    #[cfg(windows)]
+    let cmd = {
+        use std::os::windows::process::CommandExt;
+        // explorer wants /select,"path" as one raw argument
+        let mut cmd = std::process::Command::new("explorer");
+        cmd.raw_arg(format!("/select,\"{}\"", path.display()));
+        Some(cmd)
+    };
+    #[cfg(target_os = "macos")]
+    let cmd = {
+        let mut cmd = std::process::Command::new("open");
+        cmd.arg("-R").arg(&path);
+        Some(cmd)
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let cmd = path.parent().map(|folder| {
+        let mut cmd = std::process::Command::new("xdg-open");
+        cmd.arg(folder);
+        cmd
+    });
+    if let Some(mut cmd) = cmd {
+        let _ = cmd.spawn();
+    }
+}
+
 /// Opens at 1320 x 780, or the screen minus a taskbar's height if that is smaller.
 fn fit_to_screen(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     if let Some(monitor) = window.current_monitor()? {
@@ -245,6 +290,8 @@ fn main() {
             export_textures,
             export_gltf,
             path_exists,
+            about,
+            show_file,
             open_releases,
             open_blender_guide,
             open_feedback,

@@ -10,7 +10,8 @@ const painted = () => new Promise((r) => requestAnimationFrame(() => setTimeout(
 
 const WIDGETS = ["pill", "btn-iso", "btn-dir", "game-path", "status", "source", "regions-box", "rows", "btn-add",
   "btn-export", "btn-blender", "blender", "blender-source", "blender-all", "blender-go", "blender-cancel", "btn-stats", "nav-stats", "stats-fields", "btn-adv", "adv", "chk-ui", "chk-colour", "chk-stats", "keeplum", "chk-keep", "out-path", "btn-out", "btn-go",
-  "roster", "clone-name", "btn-log", "log-drawer", "btn-enlarge", "run-box", "progress-bar", "btn-cancel", "preview-chip", "preview-caption", "img-before", "img-after", "log"];
+  "roster", "clone-name", "btn-log", "log-drawer", "btn-enlarge", "run-box", "progress-bar", "btn-cancel", "preview-chip", "preview-caption", "img-before", "img-after", "log",
+  "start", "version", "menu", "help", "help-box", "help-lines", "picker-box", "picker-list", "stats-box", "btn-dock", "btn-tour", "theme", "feedback"];
 
 export async function run(options, app) {
   const lines = [];
@@ -54,13 +55,15 @@ export async function run(options, app) {
 
   try {
     check(WIDGETS.every((id) => $(id)), "every widget is on the page: missing " + WIDGETS.filter((id) => !$(id)).join(", "));
-    for (const font of ["600 16px Rajdhani", "700 16px Rajdhani", "13px Inter", "500 13px Inter", "600 10px Inter", "12px 'JetBrains Mono'"]) {
+    for (const font of ["700 20px Sansita", "14px Atkinson", "600 14px Atkinson", "12px 'JetBrains Mono'"]) {
       check((await document.fonts.load(font)).length > 0, "bundled font " + font);
     }
     const { dialog } = window.__TAURI__;
     check(typeof dialog?.open === "function" && typeof dialog?.save === "function", "the file dialogs are available");
     say(`window ${innerWidth}x${innerHeight}, device pixel ratio ${devicePixelRatio}, screen ${screen.availWidth}x${screen.availHeight}`);
     check($("btn-go").disabled && $("source").disabled && $("btn-export").disabled && $("btn-blender").disabled && !$("btn-iso").disabled, "inputs wait for a game");
+    check($("start").getClientRects().length > 0 && !document.querySelector(".insp").getClientRects().length, "the first screen asks for a game and shows nothing else");
+    check(/^\d+\.\d+\.\d+/.test($("version").textContent), "the version is in the window: " + $("version").textContent);
     await shot("empty");
     const plan = $("rio-teams");
     const tournament = $("tournament-plan");
@@ -685,6 +688,13 @@ export async function run(options, app) {
     await waitFor(() => !plan.open && !tournament.open && document.querySelector("[data-open-studio]").getAttribute("aria-current") === "page",
       "Back to Studio leaves the finished-game roster and Game Plan together");
 
+    $("help").click();
+    check(!$("help-box").hidden && $("help-lines").textContent.startsWith("Clone Maker " + $("version").textContent) && $("help-lines").textContent.includes("Clones: none"),
+      "Version and help shows the lines for a report: " + $("help-lines").textContent);
+    await shot("help");
+    $("help-close").click();
+    check($("help-box").hidden, "help closes");
+
     // The roster becomes chips above the stage at the minimum supported width.
     await resizeTo(640, 560);
     check(chips() && fits(), "640 px window uses chips without horizontal overflow");
@@ -694,8 +704,9 @@ export async function run(options, app) {
 
     // a game that can't be used
     await app.startLoad(inDir("game.rvz"));
-    check($("status").textContent.startsWith("✖ File not found") && $("pill").textContent === "Game not usable", "missing game: " + $("status").textContent);
+    check($("status").textContent.startsWith("File not found") && $("pill").textContent === "Game not usable", "missing game: " + $("status").textContent);
     check($("btn-go").disabled, "no game, no create");
+    check($("start").getClientRects().length > 0 && $("btn-iso").textContent === "Choose another file", "the first screen says what was wrong and offers another file");
     await shot("bad_game");
 
     if (options.game) await walkThrough();
@@ -730,8 +741,8 @@ export async function run(options, app) {
 
   async function walkThrough() {
     await app.startLoad(options.game);
-    await waitFor(() => $("pill").textContent === "GYQE01 ready", "the game check");
-    check($("status").textContent === "✔ Mario Superstar Baseball (USA) — OK", "status line: " + $("status").textContent);
+    await waitFor(() => $("pill").textContent === "Game ready", "the game check");
+    check($("status").textContent === "Mario Superstar Baseball (USA) — OK", "status line: " + $("status").textContent);
     await waitFor(() => rows().length === 1, "one clone to start");
     check(rows()[0].querySelectorAll("select")[1].value === "blue", "the first clone is blue");
     for (let i = 0; i < 3; i++) $("btn-add").click();
@@ -740,8 +751,23 @@ export async function run(options, app) {
     check(firstSlot.selectedOptions[0].textContent === "★ Blue Toad" &&
       firstSlot.title === "Blue Toad — recommended (an extra Toad colour)",
       "Blue Toad is visibly recommended and keeps its full explanation");
-    check(document.querySelector(".slot-legend")?.textContent === "★ recommended · × in use",
-      "slot markers have a visible legend");
+    check(rows()[0].querySelector(".pick-slot b").textContent === "Blue Toad" && document.querySelector(".pick-char b").textContent === "Mario"
+      && $("clone-name").textContent === "Blue Mario" && $("clone-subtitle").textContent === "Replaces Blue Toad in the new game",
+      "the panel and the stage say who is copied and whose place the clone takes");
+    await waitFor(() => document.querySelector("#roster .entry .face img")?.naturalWidth > 0, "the faces from the game");
+    // whose place: a window with every face, the good choices first
+    rows()[0].querySelector(".pick-slot").click();
+    const tile = (id) => $("picker-list").querySelector(`[data-character="${id}"]`);
+    check(!$("picker-box").hidden && tile(firstSlot.value).getAttribute("aria-current") === "true" && document.activeElement === tile(firstSlot.value),
+      "the place window opens on the present choice");
+    check($("picker-list").querySelectorAll(".facetile").length === firstSlot.options.length && tile(rows()[1].querySelector("select").value).disabled,
+      "every place is offered, and one that another clone takes is not");
+    await shot("place");
+    $("picker-find").value = "pianta";
+    $("picker-find").dispatchEvent(new Event("input"));
+    check([...$("picker-list").querySelectorAll(".facetile")].filter((t) => !t.hidden).every((t) => t.textContent.includes("Pianta")), "the search narrows the faces");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    check($("picker-box").hidden && firstSlot.selectedOptions[0].textContent === "★ Blue Toad", "Escape keeps the place");
     check($("out-path").value.endsWith(" - Clones.iso"), "default output: " + $("out-path").value);
     await waitFor(() => !$("img-after").hidden && caption().startsWith("All 9 textures of Mario"), "the first preview");
     check(document.querySelectorAll("#regions-box input").length === 2, "Mario's two colour regions");
@@ -752,7 +778,7 @@ export async function run(options, app) {
     entries()[0].focus();
     entries()[0].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     check(entries()[1].getAttribute("aria-pressed") === "true" && document.activeElement === entries()[1]
-      && !rows()[1].hidden && rows()[0].hidden && $("clone-name").textContent === rows()[1].querySelector("select").selectedOptions[0].textContent.replace(/^[★×] /, ""),
+      && !rows()[1].hidden && rows()[0].hidden && $("clone-name").textContent === "Green Mario",
       "Down selects the next clone, its stage and its editor");
     entries()[1].dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
     check(!rows()[0].hidden && rows()[1].hidden, "Up selects the previous clone");
@@ -768,21 +794,18 @@ export async function run(options, app) {
     await shot("idle");
     await resizeTo(640, 560);
     app.state.groups[0].rows[0].entry.click();
-    const slotFont = getComputedStyle(firstSlot);
-    const measure = document.createElement("canvas").getContext("2d");
-    measure.font = slotFont.font;
-    check(measure.measureText(firstSlot.selectedOptions[0].textContent).width + 42 < firstSlot.clientWidth,
-      "the selected slot name and marker fit at 640 px");
+    const placeName = rows()[0].querySelector(".pick-slot b");
+    check(chips() && fits() && placeName.scrollWidth <= placeName.clientWidth, "clones become a row of faces at 640 px, and the place's name fits");
     await shot("slots_narrow");
     await resizeTo(1320, 780);
     await shot("hover");
 
     // Advanced
     $("btn-adv").click();
-    check(!$("adv").hidden && $("btn-adv").textContent === "Advanced options  ▾", "Advanced opens");
-    check($("chk-stats").nextElementSibling.textContent === "Give clones Mario's stats", "Advanced names the source");
+    check(!$("adv").hidden && $("btn-adv").ariaExpanded === "true" && $("tab-base").classList.contains("on"), "Options opens its tab");
+    check($("chk-stats").nextElementSibling.textContent === "Clones play with Mario's stats", "Options names the character");
     $("chk-ui").click();
-    check($("chk-colour").disabled, "the colour word needs \"Show clones as\"");
+    check($("chk-colour").disabled, "the name box color needs the character's name");
     $("chk-ui").click();
     check(!$("chk-colour").disabled, "the colour word comes back");
     $("keeplum").value = "0.8";
@@ -791,6 +814,8 @@ export async function run(options, app) {
     await shot("advanced");
     $("keeplum").value = "0.5";
     $("keeplum").dispatchEvent(new Event("input"));
+    $("btn-adv").click();
+    check($("adv").hidden && $("tab-clone").classList.contains("on"), "Options goes back to the clone");
 
     // colour regions: at least one stays ticked
     const regionBoxes = () => [...document.querySelectorAll("#regions-box input")];
@@ -820,7 +845,7 @@ export async function run(options, app) {
     // another source keeps the rows (a choice equal to the new source becomes its own), then back
     choose($("source"), 1);
     await waitFor(() => caption().includes("of Luigi") && $("preview-chip").textContent === "Luigi", "Luigi's preview");
-    check(rows().length === 4 && $("chk-stats").nextElementSibling.textContent === "Give clones Luigi's stats", "Luigi keeps the rows");
+    check(rows().length === 4 && $("chk-stats").nextElementSibling.textContent === "Clones play with Luigi's stats", "Luigi keeps the rows");
     check(animSelect().value === "1" && animSelect().options[0].textContent === "Luigi (own)" && app.state.groups[0].rows[0].anims === null,
       "Luigi's own animations");
     choose($("source"), 0);
@@ -837,48 +862,55 @@ export async function run(options, app) {
     // adding and removing clones
     for (let i = 0; i < 4; i++) $("btn-add").click();
     await waitFor(() => rows().length === 8, "eight rows");
-    check($("btn-add").textContent === "+ Add another clone", "add button label");
+    check($("btn-add").textContent === "Add a Mario clone", "add button label");
     check(new Set(rows().map((r) => r.querySelector("select").value)).size === 8, "new rows take free slots");
     await shot("many_rows");
     for (const r of rows().slice(4)) r.querySelector("button.remove").click();
     const removedAnimation = app.state.groups[0].rows[1].animField;
     rows()[1].querySelector("button.remove").click();
-    check(!removedAnimation.isConnected && app.state.groups[0].ui.root.querySelectorAll(".basebox .anims").length === 1,
-      "removing the selected clone leaves only the new selection's animation control");
+    check(!removedAnimation.isConnected && rows()[0].contains($("stats-box")) && rows()[0].contains($("shading-box")),
+      "removing the selected clone hands the shared controls to the new selection");
     check(rows().length === 3 && rows()[0].querySelector("input").checked, "removing the previewed row previews the first");
     $("btn-add").click();
     await waitFor(() => rows().length === 4, "back to four rows");
 
     // painted textures: export, a broken folder, then a painted picture on the first clone
     const textures = () => rows()[0].querySelector(".textures");
-    check(textures().querySelector(".pick").textContent === "My textures…" && textures().querySelector(".clear").hidden,
+    check(textures().querySelector(".pick").textContent === "Choose the folder…" && textures().querySelector(".clear").hidden,
       "a new row has no textures");
     const exporting = app.exportTextures(app.state.groups[0], options.dir);
     await waitFor(() => dialogOpen("Saved 9 pictures of Mario to"), "the export dialog");
     await shot("textures_exported");
-    dialogButton("OK").click();
+    dialogButton("Close").click();
     const exported = await exporting;
     check(exported?.count === 9 && exported.folder === inDir("Mario textures"), "export result: " + JSON.stringify(exported));
     check(logHas(`exported 9 textures of Mario to ${inDir("Mario textures")}`), "the export log line");
     const exportingBroken = app.exportTextures(app.state.groups[0], inDir("broken"));
     await waitFor(() => dialogOpen(inDir("broken")), "the second export dialog");
-    dialogButton("OK").click();
+    dialogButton("Close").click();
     await exportingBroken;
     await invoke("selftest_edit_png", { path: [inDir("broken"), "Mario textures", "t04_64x64.png"].join(sep), how: "junk" });
     app.setRowTextures(app.state.groups[0].rows[0], [inDir("broken"), "Mario textures"].join(sep));
+    await waitFor(() => caption().includes("t04_64x64.png") && !$("preview-caption").classList.contains("offscreen"),
+      "the reason why a painted clone can't be shown, under the stage");
     $("out-path").value = inDir("Broken.iso");
     $("btn-go").click();
     await waitFor(() => dialogOpen("t04_64x64.png is not a PNG picture"), "the broken-texture error");
     check($("dialog-text").textContent.startsWith("Your textures in \"Mario textures\": "), "error names the folder: " + $("dialog-text").textContent);
     await shot("textures_error");
-    dialogButton("OK").click();
+    dialogButton("Close").click();
     await invoke("selftest_edit_png", { path: [exported.folder, "t01_256x256.png"].join(sep), how: "paint" });
     app.setRowTextures(app.state.groups[0].rows[0], exported.folder);
     check(textures().classList.contains("set") && textures().querySelector(".pick").textContent === "Mario textures"
       && !textures().querySelector(".clear").hidden, "the row shows the folder");
+    check(!rows()[0].querySelector(".look-paint").hidden && $("clone-name").textContent === "Painted Mario", "a painted clone shows its steps and is called Painted");
     await shot("textures_row");
+    app.state.groups[0].rows[0].lookColour.click();
+    check(app.makeJob().clones[0].textures === undefined && !rows()[0].querySelector(".look-colour").hidden, "New color takes the folder off the clone");
+    app.state.groups[0].rows[0].lookPaint.click();
+    check(app.makeJob().clones[0].textures === exported.folder, "My own textures puts it back");
     textures().querySelector(".clear").click();
-    check(!textures().classList.contains("set") && textures().querySelector(".pick").textContent === "My textures…", "clear");
+    check(!textures().classList.contains("set") && textures().querySelector(".pick").textContent === "Choose the folder…", "clear");
     app.setRowTextures(app.state.groups[0].rows[0], exported.folder);
 
     // A painted clone and a recoloured clone can carry different stats in one build.
@@ -944,7 +976,7 @@ export async function run(options, app) {
       "Blender done text: " + $("dialog-text").textContent);
     check($("dialog-text").querySelector("a")?.textContent === "How to play another animation (user guide)", "the guide link");
     await shot("blender_done");
-    dialogButton("OK").click();
+    dialogButton("Close").click();
     const blenderResult = await exportingBlender;
     check(blenderResult?.animations === 115 && blenderResult.path === blenderPath, "export result: " + JSON.stringify(blenderResult));
     check(logHas(`exported Mario for Blender (115 animations) to ${blenderPath}`), "the Blender log line");
@@ -959,6 +991,9 @@ export async function run(options, app) {
     // The shading slider follows the active clone and survives removal of its entire character.
     const shading = $("keeplum"), savedShading = shading.value;
     $("btn-group").click();
+    check(!$("picker-box").hidden && tile(0).disabled, "cloning another character asks who; Mario already has clones");
+    await shot("who");
+    tile(1).click();
     await waitFor(() => app.state.groups.length === 2 && app.state.groups[1].rows.length && !$("btn-go").disabled,
       "a temporary second character");
     const temporary = app.state.groups[1];
@@ -974,6 +1009,7 @@ export async function run(options, app) {
     // clones of a second character: its own block with its own character, colours and first clone
     const before = rows().map((r) => r.querySelector("select").value).join();
     $("btn-group").click();
+    tile(1).click();
     const blocks = () => [...document.querySelectorAll("#groups .group")];
     const second = () => [...blocks()[1].querySelectorAll(".rows .clone-row")];
     await waitFor(() => blocks().length === 2 && second().length === 1 && caption().includes("of Luigi"), "Luigi's block");
@@ -986,7 +1022,7 @@ export async function run(options, app) {
       usedOption.title.endsWith("(used by another character)"),
       "Luigi's slot is greyed out and marked as used for Mario");
     check(blocks()[1].querySelectorAll(".regions-box input").length > 0, "Luigi's own colours to change");
-    check($("chk-stats").nextElementSibling.textContent === "Give each clone the stats of the character it copies (Mario, Luigi)",
+    check($("chk-stats").nextElementSibling.textContent === "Clones play with the stats of the character they copy (Mario, Luigi)",
       "labels for several characters: " + $("chk-stats").nextElementSibling.textContent);
     await shot("two_characters");
 
@@ -995,13 +1031,13 @@ export async function run(options, app) {
     $("btn-go").click();
     await waitFor(() => dialogOpen("The output file must end in .iso."), "the error dialog");
     await shot("dialog_error");
-    dialogButton("OK").click();
+    dialogButton("Close").click();
     await waitFor(() => !$("btn-go").disabled, "Create unlocks after validation fails");
     $("out-path").value = inDir("Old Clones.iso");
     $("btn-go").click();
-    await waitFor(() => dialogOpen("Old Clones.iso already exists. Replace it?"), "the replace question");
+    await waitFor(() => dialogOpen("Old Clones.iso already exists."), "the replace question");
     await shot("dialog_confirm");
-    dialogButton("No").click();
+    dialogButton("Cancel").click();
     await waitFor(() => !$("btn-go").disabled, "Create unlocks after declining replacement");
     check($("run-box").hidden, "declining replacement leaves the progress panel hidden");
 
@@ -1017,22 +1053,23 @@ export async function run(options, app) {
     check(logHas("the full log is also saved to " + inDir("My Clones.log")), "the .log note");
     await sleep(800);
     await shot("busy");
-    await waitFor(() => !$("dialog").hidden && $("dialog-title").textContent === "Done!", "the done dialog", 900000);
-    check($("dialog-text").textContent.startsWith("Saved to " + inDir("My Clones.iso") + ".\n\nOpen it in Dolphin"), "done text");
+    await waitFor(() => !$("dialog").hidden && $("dialog-title").textContent === "Your new game is ready", "the done dialog", 900000);
+    check($("dialog-text").textContent.startsWith("Saved as " + inDir("My Clones.iso") + "\n\nTo play, open it in Project Rio"), "done text");
     check($("dialog-text").textContent.includes("In the game, point at Toad on the team screen and press L"), "done hint");
     check(logHas("1 of 9 PNGs") && logHas("track 0: painted t01") && logHas("ARAM body: painted t01"), "the painted texture went in");
     check(logHas("animations: Luigi's (tracks 2-18 and ARAM master[461]") && logHas("animation frame rows of BlueToad"),
       "the first clone plays Luigi's animations");
     check(logHas("source: 1 Luigi") && logHas("stats: copied Luigi's row and chemistry to "), "Luigi's clone went in too");
     await shot("done");
-    dialogButton("OK").click();
+    check(Boolean(dialogButton("Show the file")), "the finished game can be shown in its folder");
+    dialogButton("Done").click();
     check($("pill").textContent === "Game created" && !$("btn-go").disabled, "Game created");
     check([...$("log").children].some((l) => l.className === "ok" && l.textContent.startsWith("saved ")), "saved line in green");
 
     // replace the game just made, then cancel
     $("btn-go").click();
-    await waitFor(() => dialogOpen("My Clones.iso already exists. Replace it?"), "the replace question");
-    dialogButton("Yes").click();
+    await waitFor(() => dialogOpen("My Clones.iso already exists."), "the replace question");
+    dialogButton("Replace it").click();
     await waitFor(() => !$("run-box").hidden && $("progress-label").textContent.includes("%"), "the second run");
     $("btn-cancel").click();
     check($("progress-label").textContent === "Cancelling…", "Cancelling…");
@@ -1078,10 +1115,12 @@ export async function run(options, app) {
     check(document.querySelector('.turn [data-yaw="1.571"]').classList.contains("on"), "Side turns the model");
     await shot("stage_mario_side");
     document.querySelector('.turn [data-yaw="0"]').click();
+    check(document.body.classList.contains("dock-open"), "a wide window shows the names of the clones");
     $("btn-dock").click();
-    check(document.body.classList.contains("dock-open") && !$("checks").hidden, "the dock opens with its checks");
-    await shot("dock_open");
+    check(!document.body.classList.contains("dock-open") && $("btn-dock").ariaExpanded === "false", "the names can be hidden");
+    await shot("dock_slim");
     $("btn-dock").click();
+    check(document.body.classList.contains("dock-open") && $("checks").hidden, "and shown again; with nothing to fix there is no warning");
     document.querySelector('.modes [data-mode="tex"]').click();
     check(getComputedStyle(canvas).display === "none" && $("img-after").getBoundingClientRect().height > 200, "Textures mode shows big pictures");
     await shot("textures_mode");
@@ -1106,6 +1145,7 @@ export async function run(options, app) {
     check($("tour").hidden, "the tour can be skipped");
     $("tab-base").click();
     check(getComputedStyle(document.querySelector(".group:not([hidden]) .basebox")).display !== "none", "the character tab");
+    check(!$("adv").hidden, "with the options for the new game");
     await shot("character_tab");
     $("tab-clone").click();
     for (const theme of ["honey", "ballpark", "light", "strawberry", "night"]) {
@@ -1147,12 +1187,12 @@ export async function run(options, app) {
     const view = { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight };
     const inside = (r) => r.left >= 0 && r.top >= 0 && r.right <= view.width && r.bottom <= view.height;
     const box = document.querySelector(".dialog").getBoundingClientRect(), text = $("dialog-text");
-    const ok = dialogButton("OK"), okBox = ok.getBoundingClientRect();
+    const ok = dialogButton("Close"), okBox = ok.getBoundingClientRect();
     const at = `${innerWidth}x${innerHeight}`;
     check(inside(box), `${at}: the dialog is inside the window: ${JSON.stringify(box)}`);
     check(Math.abs(box.left - (view.width - box.right)) <= 2, `${at}: the dialog is centred: ${box.left}..${box.right}`);
     check(inside(okBox) && document.elementFromPoint((okBox.left + okBox.right) / 2, (okBox.top + okBox.bottom) / 2) === ok,
-      `${at}: the OK button is visible: ${JSON.stringify(okBox)}`);
+      `${at}: the Close button is visible: ${JSON.stringify(okBox)}`);
     check(text.scrollWidth <= text.clientWidth, `${at}: the text wraps (${text.scrollWidth} > ${text.clientWidth} px)`);
     const scrolls = text.scrollHeight > text.clientHeight;
     check(!scrolls || getComputedStyle(text).overflowY === "auto", `${at}: the text scrolls`);

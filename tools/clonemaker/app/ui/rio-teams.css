@@ -9,9 +9,9 @@
   background: var(--paper);
   border: 1px solid var(--rule);
   border-radius: 12px;
-  box-shadow: 0 18px 60px #0005;
+  box-shadow: 0 32px 64px rgb(0 0 0 / .4);
 }
-#rio-teams::backdrop { background: rgb(10 16 23 / .72); }
+#rio-teams::backdrop { background: rgb(0 0 0 / .5); }
 #rio-teams header {
   display: flex;
   align-items: center;
@@ -21,12 +21,13 @@
   margin: 0 -20px 12px;
   color: var(--rail-text);
   background: var(--rail);
-  border-bottom: 2px solid var(--ice);
+  border-bottom: 1px solid var(--rail-line);
 }
 #rio-teams h2, #rio-teams h3 { margin: 0; font-family: var(--display); line-height: 1.05; }
-#rio-teams h2 { font-size: 28px; }
-#rio-teams h3 { font-size: 21px; }
+#rio-teams h2 { font-size: 24px; line-height: 32px; }
+#rio-teams h3 { font-size: 20px; line-height: 26px; }
 #rio-teams p { margin: 5px 0 8px; }
+#rio-teams .plan-fielder { min-height: 0; }
 #rio-teams .team-close { margin-left: auto; color: var(--rail-text); background: var(--rail-2); border-color: var(--rail-dash); }
 #rio-teams fieldset {
   display: grid;
@@ -43,15 +44,16 @@
 #rio-teams .team-pick { flex: none; }
 #rio-teams :is(input:not([type="radio"],[type="checkbox"],[type="file"]),select) {
   min-width: 0;
-  padding: 4px 7px;
-  border: 1px solid var(--rule);
-  border-radius: 5px;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
   background: var(--card);
   color: var(--ink);
 }
 #rio-teams button { line-height: 1.25; }
-#rio-teams :is(input, button, select, summary):focus-visible { outline: 3px solid var(--ice); outline-offset: 2px; }
-#rio-teams .team-image { color: var(--ink-2); overflow-wrap: anywhere; font: 11px/1.4 var(--mono); }
+#rio-teams :is(input, button, select, summary):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+#rio-teams .team-image { color: var(--ink-2); overflow-wrap: anywhere; font: 12px/16px var(--sans); }
 #rio-teams .team-sheets { grid-column: 1 / -1; display: grid; gap: var(--plan-gap); min-width: 0; }
 #rio-teams .plan-toolbar, #rio-teams .team-actions {
   display: flex;
@@ -72,7 +74,7 @@
   background: var(--card);
 }
 #rio-teams .plan-tabs button { padding: 6px 14px; color: var(--ink-2); background: transparent; border: 0; }
-#rio-teams .plan-tabs button[aria-pressed="true"] { background: var(--rail); color: var(--rail-text); box-shadow: inset 0 -2px var(--ice); }
+#rio-teams .plan-tabs button[aria-pressed="true"] { background: var(--soft); color: var(--ink); font-weight: 600; box-shadow: inset 0 0 0 2px var(--accent-text); }
 #rio-teams .plan-toolbar label { display: flex; align-items: center; gap: 6px; }
 #rio-teams .plan-workspace {
   display: grid;
@@ -82,7 +84,7 @@
 #rio-teams :is(.plan-field-panel,.plan-order-panel,.plan-inspector,.plan-pool) {
   min-width: 0;
   border: 1px solid var(--rule);
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--card);
 }
 #rio-teams :is(.plan-field-panel,.plan-order-panel) { display: flex; flex-direction: column; padding: 12px 14px; }
@@ -163,7 +165,7 @@
   place-items: center;
   border-radius: 4px;
   padding: 2px 4px;
-  font: 600 11px/1.2 var(--mono);
+  font: 600 12px/16px var(--sans);
 }
 :is(#rio-teams,#tournament-plan) .plan-fielder .position-badge {
   height: 23px;
@@ -230,7 +232,7 @@
 #rio-teams .plan-batter:has(.plan-portrait) .bat-name { grid-area: name; }
 #rio-teams .plan-batter:has(.plan-portrait) .position-badge { grid-area: position; }
 #rio-teams .plan-batter:has(.plan-portrait) .grip { grid-area: grip; }
-#rio-teams .plan-batter .bat-number { font: 12px/1 var(--mono); color: var(--ink-2); }
+#rio-teams .plan-batter .bat-number { font: 12px/16px var(--sans); color: var(--ink-2); }
 #rio-teams .plan-batter .bat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 #rio-teams .plan-batter .position-badge { color: var(--ink-2); background: var(--paper); border: 1px solid var(--rule); }
 #rio-teams .plan-batter .grip { text-align: right; color: var(--ink-2); }
@@ -260,7 +262,7 @@
 #rio-teams .pool-options button:has(.plan-portrait) { display: flex; align-items: center; gap: 7px; }
 #rio-teams .pool-options .plan-portrait { flex: none; width: 28px; height: 28px; }
 #rio-teams .pool-name { min-width: 0; }
-#rio-teams .pool-name small { display: block; font: 10px/1.35 var(--mono); color: var(--ink-2); }
+#rio-teams .pool-name small { display: block; font: 12px/16px var(--sans); color: var(--ink-2); }
 #rio-teams .team-actions { justify-content: flex-end; }
 #rio-teams .team-actions > button:last-child { background: var(--ice-2); color: var(--on-accent); border-color: transparent; font-weight: 600; }
 #rio-teams [role="status"]:not(:empty) {

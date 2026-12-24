@@ -2,8 +2,8 @@
 
 The desktop window for the Rust core in `../core`. It started as a port of `tools/modding/clone_gui.py`
 (same texts, defaults and error messages); since 0.4.0 it has its own layout: a slim dock of clones
-on the left, a stage with the selected clone's 3D model in the middle, and the clone and character
-tabs on the right. It talks to the core only through the commands and events in
+on the left, a stage with the selected clone's 3D model in the middle, and the selected clone's choices
+on the right. Before a game is open there is only one screen with one button. It talks to the core only through the commands and events in
 [`../API.md`](../API.md).
 
 - `src/main.rs`: one `api::Core` kept as Tauri state; the API.md commands map one to one onto it.
@@ -11,10 +11,12 @@ tabs on the right. It talks to the core only through the commands and events in
   each core `Event` (`{event, payload}`) as the Tauri event of that name.
 - `src/selftest.rs`: the `--selftest` mode and the screenshot hook.
 - `ui/`: plain HTML/CSS/JS, no framework and no npm (`withGlobalTauri`). `theme.css` holds the
-  palette as custom properties, with five themes as `<html data-theme>` overrides (night, the
-  default, honey, ballpark, light, strawberry; picked in Advanced options and kept in
-  `localStorage` with the dock state and whether the tour was seen); the fonts are bundled with `@font-face` (OFL texts in
-  `ui/fonts/`).
+  colors as roles, with five themes as `<html data-theme>` overrides (night, the
+  default, honey, ballpark, light, strawberry; picked in the ⋯ menu and kept in
+  `localStorage` with the list's state and whether the tour was seen); the fonts are bundled with `@font-face` (OFL texts in
+  `ui/fonts/`). [`DESIGN.md`](DESIGN.md) has the rules behind it: read it before changing how something looks or reads.
+- `ui/character-picker.mjs`: the window with every character's face (who to clone, whose place), and the faces
+  themselves, read from the opened game.
 - `ui/stage.js`: the stage's 3D model (three.js r186, `three@0.186.1` from npm, vendored in
   `ui/vendor/` with its MIT `LICENSE`: `build/three.core.js`, `build/three.module.js` and
   `examples/jsm/` `GLTFLoader.js`, `BufferGeometryUtils.js`, `SkeletonUtils.js`, whose `'three'` and
@@ -42,15 +44,15 @@ checks the window only: every widget, bundled fonts, the dialog API, inputs wait
 narrow (stacked) and wide (dock, stage and editor) layouts, an unusable game's core message and a timed resize
 (fails if any median is 100 ms or more; the metric is set-size to next painted frame, so about 16 ms
 means the next frame, and it is not comparable with Tk's "busy time per step"). With `--game` it also
-loads previews, checks the "Animations" dropdown (Mario's own first, Luigi and the Toads offered
+loads previews, checks the "Moves like" dropdown (Mario's own first, Luigi and the Toads offered
 once, Donkey Kong left out; the caption names the animations; a source switch resets a choice equal
 to the new source), switches sources and colours, adds and removes rows, exports Mario's textures,
 breaks one (the "not a PNG" error), paints another (`selftest_edit_png`) and sets it on the first
-row ("My textures…", the folder name and its clear button), answers the Replace and error dialogs,
+row (the folder name, its clear button, and the switch between a color and own textures), answers the Replace and error dialogs,
 and runs and cancels a real create in a temporary folder (the log must show the painted texture and
 Luigi's animations on the first clone). It also times the 3D stage for a dozen characters, drags and
-turns the model (Front, Side, Back), opens the dock and its checks, switches to Textures, opens the
-stage's right-click menu, walks and skips the tour, opens the character tab and screenshots every
+turns the model (Front, Side, Back), opens the face window and searches in it, hides and shows the names in the list, switches to Textures, opens the
+stage's right-click menu, walks and skips the tour, opens "Files and options" and screenshots every
 theme. With `MSSB_SHOT_CMD` set, the
 page runs that program with a state name at each step (screenshots; scripts in `selftest/windows/`).
 
