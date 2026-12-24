@@ -26,6 +26,9 @@ Choose your own clean USA copy of the game: an .iso file, or a folder
 extracted by Dolphin. The program only reads it. The first time takes a
 moment, because it prepares the characters.
 
+At the first start it offers a guided tour of about two minutes. You find it
+again in the menu with three dots, top right: "Show me how".
+
 YOUR IMAGE
 Drop a PNG, JPEG or Photoshop file on the page. All characters put it on.
 "Use it as" decides whether it covers everything, sits on the front, or is

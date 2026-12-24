@@ -75,3 +75,19 @@ the picture below it (filters, other blend modes, masks, see-through paint in a 
 - Engine: same pictures as the Python tool for all 54 characters in the three sample patterns, near and far, one run (say the allowed difference and the largest seen). Python stays the reference.
 - App: one browser run through steps 1 to 7 with the real disc, and the same with an invented game where possible for GitHub.
 - No emulator without the coordinator. CPU limit 84/80 °C, four build jobs at most. No repeated full runs.
+
+## Measured in the window, 23 December
+Real game, the program limited to two processor threads (`taskset -c 0-1`), browser on the same Ryzen 3900X with an RTX 2070.
+
+| | Chromium | Firefox |
+|---|---|---|
+| Click to a pressed button | 3 ms | 4 ms |
+| "On the front": first character, visible ones, all 54 | 0.10 s, 0.50 s, 0.91 s | 0.10 s, 0.53 s, 0.97 s |
+| Dragging a color: page, characters a second | 60 frames, 57 | 59 frames, 52 |
+| Open a character: small picture, model | 6 ms, 93 ms | 8 ms, 101 ms |
+| Turning model | 60 frames | 56 frames |
+| Scrolling the wall | 60 frames | 59 frames |
+
+First wall: 14 s when the image is dropped at once, 10 s after 5 s of waiting, 2.5 s after 20 s, because the characters are prepared in the background as soon as the game is open.
+Memory of the program: 0.8 to 1.1 GB at the peak. The prepared characters need 350 MB of it.
+Changed in the engine for this: ready designs keep the color numbers of every pixel (same bytes as before, compared for all 12), `paint_near`, `warm`, and the last two pictures stay decoded.
