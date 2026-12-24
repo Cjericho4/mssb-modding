@@ -5,7 +5,7 @@ use super::cover::Cover;
 use super::design::{Design, Enlarge, TouchUp};
 use super::export::{everyone, parts, png};
 use super::game::{Game, Picture};
-use super::img::{Filter, resize};
+use super::img::{Filter, blur, luma, resize};
 use super::read::Tex;
 use super::shirt::{Actor, stock};
 use super::spec::ROWS;
@@ -351,6 +351,8 @@ pub fn read(g: &Game, id: usize, d: &Design, bytes: &[u8]) -> Result<Vec<TouchUp
     let under = base(g, id, d, &a, w, h, &places)?;
     // the artist's own layers, when they are simple enough to be read one by one: that keeps soft edges soft
     let own = psd::paint_above(bytes, "Team design (locked)", "Frame and maps (locked)");
+    // a PSD that needs more than plain layers: filters, masks or blend modes may have mixed the picture below into the paint
+    let mixed = own.is_none() && bytes.starts_with(b"8BPS");
     let off = |j: usize| {
         (0..3)
             .map(|c| i.px[j * 4 + c].abs_diff(under[j * 4 + c]))
@@ -375,9 +377,14 @@ pub fn read(g: &Game, id: usize, d: &Design, bytes: &[u8]) -> Result<Vec<TouchUp
             }
         }
         if any > 8 {
+            let below: Vec<u8> = (0..p.h)
+                .flat_map(|y| &under[((p.y + y) * w + p.x) * 4..][..p.w * 4])
+                .copied()
+                .collect();
             out.push(TouchUp {
                 texture: p.texture,
                 far: p.far,
+                unsure: mixed || follows(&px, &below, p.w, p.h),
                 png: Arc::new(png(p.w, p.h, &px)?),
                 ..TouchUp::default()
             });
@@ -399,6 +406,44 @@ pub fn read(g: &Game, id: usize, d: &Design, bytes: &[u8]) -> Result<Vec<TouchUp
         );
     }
     Ok(out)
+}
+/// Does the paint repeat the fine detail of the picture below it? Then it is that picture, made darker, tinted or blurred, and not new paint.
+fn follows(paint: &[u8], below: &[u8], w: usize, h: usize) -> bool {
+    let on: Vec<f32> = paint
+        .iter()
+        .skip(3)
+        .step_by(4)
+        .map(|a| (*a > 200) as u8 as f32)
+        .collect();
+    if on.iter().sum::<f32>() < 200. {
+        return false;
+    }
+    // brightness against the average around it, looking only at painted spots
+    let near = blur(&on, w, h, 6.);
+    let detail = |px: &[u8]| -> Vec<f32> {
+        let l: Vec<f32> = px
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(&on)
+            .map(|(p, o)| luma([p[0], p[1], p[2]].map(f32::from)) * o)
+            .collect();
+        let around = blur(&l, w, h, 6.);
+        (0..w * h)
+            .map(|i| {
+                if on[i] > 0. {
+                    l[i] - around[i] / near[i].max(1e-3)
+                } else {
+                    0.
+                }
+            })
+            .collect()
+    };
+    let (a, b) = (detail(paint), detail(below));
+    let sum = |x: &[f32], y: &[f32]| x.iter().zip(y).map(|(x, y)| (x * y) as f64).sum::<f64>();
+    let (aa, bb, n) = (sum(&a, &a), sum(&b, &b), on.iter().sum::<f32>() as f64);
+    // flat paint, or nothing to see below: no way to tell, and nothing to give away
+    aa > 0.5 * n && bb > 0.5 * n && sum(&a, &b) > 0.5 * (aa * bb).sqrt()
 }
 /// Put the artist's paint on the finished pictures. Every picture with the same bytes in the game gets it. Finished pictures come first, so
 /// that later paint lies on them.
@@ -627,4 +672,35 @@ pub fn read_named(
             )
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::follows;
+    /// A picture of 64 x 64 from a brightness for each spot; `None` is not painted.
+    fn picture(f: impl Fn(usize, usize) -> Option<f32>) -> Vec<u8> {
+        (0..64 * 64)
+            .flat_map(|i| {
+                f(i % 64, i / 64)
+                    .map_or([0; 4], |v| [v as u8, (v * 0.8) as u8, (v * 0.6) as u8, 255])
+            })
+            .collect()
+    }
+    #[test]
+    fn a_filter_is_told_from_new_paint() {
+        let old = |x: usize, y: usize| 120. + 60. * ((x as f32 / 5.).sin() * (y as f32 / 7.).cos());
+        let below = picture(|x, y| Some(old(x, y)));
+        let part = |x: usize| (10..50).contains(&x);
+        let check = |f: &dyn Fn(usize, usize) -> f32| {
+            follows(&picture(|x, y| part(x).then(|| f(x, y))), &below, 64, 64)
+        };
+        assert!(check(&|x, y| old(x, y) * 0.6)); // darker
+        assert!(check(&|x, y| old(x, y) * 0.5 + 90.)); // half-transparent color over it
+        assert!(!check(&|_, _| 200.)); // flat paint
+        assert!(!check(&|x, y| if (x / 4 + y / 4) % 2 == 0 {
+            220.
+        } else {
+            60.
+        })); // a new pattern
+    }
 }

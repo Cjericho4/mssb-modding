@@ -89,7 +89,8 @@ pub struct TouchUp {
     /// Some: from a finished picture (`Game::read_named`). It goes on the original picture, enlarged like this, and not on the uniform.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_original: Option<Enlarge>,
-    /// The original could not be told apart from the paint, so parts of the game's picture may be in here.
+    /// The original could not be told apart from the paint, so parts of the game's picture may be in here: a finished picture enlarged in an
+    /// unknown way, or a touch-up made with filters, masks, blend modes or see-through paint.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unsure: bool,
     /// PNG with transparency. Base64 text in JSON.
@@ -165,7 +166,7 @@ impl Design {
         }
         Ok(d)
     }
-    /// Some finished picture could not be separated from the game's own one. Say so before the design is saved or passed on.
+    /// Some finished picture or touch-up could not be separated from the game's own one. Say so before the design is saved or passed on.
     pub fn may_hold_game_art(&self) -> bool {
         self.own
             .values()

@@ -99,9 +99,16 @@ pub fn rio_pack(g: &Game, d: &Design, out: &Path) -> Result<Report> {
             };
             if *first != data && !said.contains(owner) && !alike(first, &data)? {
                 said.push(*owner);
+                let a = g.actor(id)?;
+                let place = [(false, &a.near), (true, &a.far)]
+                    .into_iter()
+                    .find_map(|(far, m)| {
+                        Some((far, m.pics.iter().find(|t| t.name == name)?.index))
+                    });
+                let part = place.map_or(String::new(), |(far, i)| parts(&a, far, i));
                 notes.push(format!(
-                    "{} and {} share a picture in the game, so both show the one of {}.",
-                    ROWS[id].name, ROWS[*owner].name, ROWS[*owner].name
+                    "{} and {} share one picture in the game ({part}), so there {} looks like {}.",
+                    ROWS[id].name, ROWS[*owner].name, ROWS[id].name, ROWS[*owner].name
                 ));
             }
         }
