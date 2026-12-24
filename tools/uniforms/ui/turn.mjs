@@ -106,6 +106,8 @@ export class Turner {
     this.tall=Math.max(size.y/.7,wide/this.camera.aspect/.9);
     this.middle=this.now.box.min.y+size.y/2-this.tall*.03;
     this.away=(this.tall/2/Math.tan(THREE.MathUtils.degToRad(12))+wide/2);
+    // The floor line runs under the feet.
+    this.canvas.parentElement.style.setProperty("--feet",(50+100*(this.middle-this.now.box.min.y)/this.tall-3).toFixed(1)+"%");
     this.camera.near=this.away/50;this.camera.far=this.away*4;this.draw();
   }
   draw() {

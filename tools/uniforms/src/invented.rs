@@ -255,6 +255,9 @@ impl Source for Invented {
             })
             .into()
     }
+    fn advice(&self, d: &Design) -> Result<Vec<String>> {
+        Ok(d.logo.iter().map(|_| "This logo is one-sided.".into()).collect())
+    }
     fn flat(&self, d: &Design) -> Result<(u32, u32, Vec<u8>)> {
         Ok((SIDE, SIDE, shirt(0, Some(d))))
     }

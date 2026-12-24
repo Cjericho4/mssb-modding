@@ -113,15 +113,18 @@ section.near, .about > .near { background: var(--ice-soft); box-shadow: 0 0 0 10
 .watch.on.problem::before { background: var(--warn); }
 .watch .problem { color: var(--warn); }
 .watch button { justify-self: start; }
-.colors { display: grid; gap: 7px; }
+.colors { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 10px; font-size: 13px; line-height: 1.25; }
+.colors > .link, .colors > p { grid-column: 1 / -1; justify-self: start; }
 .colors label { display: flex; align-items: center; gap: 10px; }
-.colors input[type="color"] { width: 44px; height: 30px; padding: 0; border: 1px solid var(--rule); border-radius: 5px; background: none; cursor: pointer; }
+.colors input[type="color"] { width: 38px; height: 30px; flex: none; padding: 0; border: 1px solid var(--rule); border-radius: 5px; background: none; cursor: pointer; }
 .colors input::-webkit-color-swatch-wrapper { padding: 0; }
 .colors input::-webkit-color-swatch { border: 0; border-radius: 4px; }
 .colors input::-moz-color-swatch { border: 0; }
 .check { display: flex; gap: 10px; align-items: flex-start; }
 .check input { width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--ice); flex: none; }
 .check small { display: block; font-size: 12.5px; color: var(--ink-2); }
+
+.advice { padding: 10px 18px; background: #fff4d6; border-bottom: 1px solid #e6d29a; }
 
 /* the wall: a team picture, not a grid of cards */
 .hall, .one { grid-column: 2; grid-row: 1; min-height: 0; display: flex; flex-direction: column; background: var(--wall); }
@@ -152,7 +155,7 @@ section.near, .about > .near { background: var(--ice-soft); box-shadow: 0 0 0 10
 .one { z-index: 2; }
 .one .arrow { padding: 2px 12px 4px; font-size: 20px; line-height: 1; }
 .one h1 { min-width: 170px; text-align: center; }
-.stage { position: relative; flex: 1; min-height: 200px; background: linear-gradient(var(--wall) 0 74%, var(--floor) 0); }
+.stage { position: relative; flex: 1; min-height: 200px; background: linear-gradient(var(--wall) 0 var(--feet, 74%), var(--floor) 0); }
 .stage::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; border-left: 1px solid var(--line); }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 .stage canvas:active { cursor: grabbing; }

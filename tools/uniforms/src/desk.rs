@@ -442,10 +442,10 @@ impl Table {
     }
 }
 
-type Look<'a> = (Option<&'a Art>, Option<&'a Art>, Option<&'a Chosen>, Option<[u8; 3]>);
+type Look<'a> = (Option<&'a Art>, Option<&'a Art>, Option<&'a Chosen>, Option<[u8; 3]>, bool);
 /// The parts of a design that show on every character.
 fn look(d: &Design) -> Look<'_> {
-    (d.art.as_ref(), d.logo.as_ref(), d.starter.as_ref(), d.cloth)
+    (d.art.as_ref(), d.logo.as_ref(), d.starter.as_ref(), d.cloth, d.mirrored_logo)
 }
 
 #[cfg(test)]

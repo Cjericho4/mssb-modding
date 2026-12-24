@@ -4,7 +4,7 @@ import {pick,question} from "./pick.mjs";
 import {send} from "./send.mjs";
 
 let state={rev:0,stamps:[],own:{},watched:[]},people=[],starters=[],one=null,far=false,turner=null,played=null;
-const wall=new Wall(id=>open(id)),screen=s=>document.body.dataset.screen=s;
+const wall=new Wall(id=>open(id),id=>{if (id===one) about();}),screen=s=>document.body.dataset.screen=s;
 const hex=c=>"#"+c.map(v=>v.toString(16).padStart(2,"0")).join(""),rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 const change=act(d=>ask("change",d)),watchOf=slot=>state.watched.find(w=>JSON.stringify(w.slot)===JSON.stringify(slot));
 const started=()=>!!(state.art || state.logo || state.starter || state.cloth);
@@ -24,7 +24,7 @@ async function news(s) {
   if (s.game && s.game!==played) {
     played=s.game;
     ({characters:people,starters}=await ask("characters"));
-    wall.people(people);shirts();
+    wall.people(people);shirts().catch(trouble);
   }
   screen(!s.game ? "game" : started() ? "room" : "drop");
   $("tools").hidden=$("named").hidden=!s.game;
@@ -35,12 +35,16 @@ async function news(s) {
   if (wall.enabled) wall.update(s);
   if (!started() && one!==null) shut();
   side(old);
+  if (old.flat!==s.flat && started()) advise();
   if (one!==null) {about();if (old.stamps[one]!==s.stamps[one]) show();}
   for (const w of s.watched) {
     const b=old.watched.find(o=>o.path===w.path);
     if (b && w.updates>b.updates) say(`${w.file} was saved. Updated.`);
   }
 }
+
+/** What to know about the whole design, such as letters that would come out mirrored. */
+const advise=act(async()=>{const list=await ask("advice");$("advice").textContent=list.join(" ");$("advice").hidden=$("mirror-box").hidden=!list.length;});
 
 /* ---- left side ---- */
 const drawing=use=>{
@@ -55,7 +59,10 @@ const NAMES={template:"Full template",fabric:"All over",front:"On the front",log
 function side(old) {
   if (!state.game) return;
   holder("art",old);holder("logo",old);
-  $("keep").checked=state.keepOnePart;
+  $("keep").checked=state.keepOnePart;$("mirror").checked=state.mirroredLogo;
+  const whole=state.art?.use==="template";
+  $("shirts").hidden=$("colors").hidden=whole;$("under").hidden=!state.art;
+  $("under").textContent=whole ? "Your template covers everything." : state.art?.use==="fabric" ? "Lies under your image. It shows only where the image is transparent." : "Lies under your image.";
   for (const b of document.querySelectorAll(".shirt")) b.setAttribute("aria-pressed",String((b.dataset.id || null)===(state.starter?.id ?? null)));
   if (JSON.stringify([old.starter?.id,!!old.cloth,!!old.art])!==JSON.stringify([state.starter?.id,!!state.cloth,!!state.art]) || !$("colors").children.length) colors();
   else for (const i of $("colors").querySelectorAll("input")) if (document.activeElement!==i) i.value=hex(i.read());
@@ -132,18 +139,21 @@ function jersey(canvas,flat) {
   cut([[30,12],[42,17],[50,18.5],[58,17],[70,12],[72,40],[72,92],[28,92],[28,40]],()=>c.drawImage(flat,100*s,0,824*s,960*s,27,11,46,82));
   c.strokeStyle="rgb(20 30 45 / .35)";c.lineWidth=.8;c.stroke(new Path2D("M30 12 3 34l11 20 14-10v48h44V44l14 10 11-20-27-22q-20 13-40 0z"));
 }
-async function mini(canvas,starter) {
-  const {head,data,from}=await parcel("preview",{starter,size:512}),flat=el("canvas");
-  paint(flat,head.width,head.height,data,from);jersey(canvas,flat);
-}
-function shirts() {
-  for (const [box,plain] of [[$("first-shirts"),false],[$("shirts"),true]]) {
-    const list=starters.map(s=>{
+async function shirts() {
+  const first=$("first-shirts"),small=$("shirts"),work=[];
+  first.replaceChildren();
+  small.replaceChildren(el("button",{type:"button",className:"shirt",onclick:()=>change({starter:null})},el("span",{className:"plain",textContent:"×"}),"None"));
+  for (const s of starters) {
+    const pair=[first,small].map(box=>{
       const c=el("canvas"),b=el("button",{type:"button",className:"shirt",onclick:()=>change({starter:{id:s.id,colors:s.colors.map(x=>x[1])}})},c,s.name);
-      b.dataset.id=s.id;mini(c,{id:s.id,colors:[]}).catch(trouble);return b;
+      b.dataset.id=s.id;box.append(b);return c;
     });
-    if (plain) list.unshift(el("button",{type:"button",className:"shirt",onclick:()=>change({starter:null})},el("span",{className:"plain",textContent:"×"}),"None"));
-    box.replaceChildren(...list);
+    work.push([s,pair]);
+  }
+  // One after the other, so that the characters are not kept waiting.
+  for (const [s,pair] of work) {
+    const {head,data,from}=await parcel("preview",{starter:{id:s.id,colors:[]},size:512}),flat=el("canvas");
+    paint(flat,head.width,head.height,data,from);for (const c of pair) jersey(c,flat);
   }
 }
 function colors() {
@@ -162,10 +172,10 @@ function colors() {
   if (s) {
     const read=n=>state.starter?.colors[n] ?? s.colors[n][1];
     box.replaceChildren(...s.colors.map(([name],n)=>field(name,()=>read(n),c=>({starter:{id:s.id,colors:s.colors.map((_,j)=>j===n ? c : read(j))}}))));
-  } else if (state.art?.use!=="template") {
-    box.replaceChildren(field("Cloth",()=>state.cloth ?? [255,255,255],c=>({cloth:c})),
+  } else {
+    box.replaceChildren(field(state.cloth || !state.art ? "Cloth" : "Cloth, now from your image",()=>state.cloth ?? [255,255,255],c=>({cloth:c})),
       ...(state.cloth ? [el("button",{type:"button",className:"link",textContent:"Take the color from my image",hidden:!state.art,onclick:()=>change({cloth:null})})] : []));
-  } else box.replaceChildren(el("p",{className:"quiet",textContent:"Your template covers everything."}));
+  }
 }
 
 /* ---- one character ---- */
@@ -186,7 +196,7 @@ const step=n=>{const i=people.findIndex(p=>p.id===one);open(people[(i+n+people.l
 function about() {
   const p=people.find(p=>p.id===one),own=state.own[one],slot={character:one},w=watchOf(slot),box=$("about");
   $("who").textContent=p.name;
-  const seen=JSON.stringify([one,own,w]);
+  const now=wall.cards.find(c=>c.info.id===one)?.notes ?? [],notes=[...new Set([...now,...p.notes])],seen=JSON.stringify([one,own,w,notes]);
   if (box.dataset.seen===seen) return;
   box.dataset.seen=seen;
   const parts=[];
@@ -194,7 +204,7 @@ function about() {
     const b=el("button",{type:"button",textContent:l.label,onclick:act(()=>ask("character",{id:one,look:i ? l.id : null}))});
     b.setAttribute("aria-pressed",String((own?.look ?? p.looks[0].id)===l.id));return b;
   }))));
-  if (p.notes.length || p.ownPart) parts.push(el("div",{},el("h2",{textContent:"Good to know"}),el("ul",{},...p.notes.map(n=>el("li",{textContent:n})),
+  if (notes.length || p.ownPart) parts.push(el("div",{},el("h2",{textContent:"Good to know"}),el("ul",{},...notes.map(n=>el("li",{textContent:n})),
     ...(p.ownPart ? [el("li",{textContent:`Keeps the original ${p.ownPart}, so the color variants stay apart. You can switch this off on the left.`})] : []))));
   const touch=act(async()=>{
     const r=await ask("touch-up",{id:one});await ask("show",{path:r.folder});
@@ -293,6 +303,7 @@ $("save").addEventListener("click",act(async()=>{save(await ask("save"),(state.n
 $("export").addEventListener("click",act(()=>send(state,name=>ask("change",{name}))));
 $("name").addEventListener("change",()=>change({name:$("name").value.trim()}));
 $("name").addEventListener("keydown",e=>{if (e.key==="Enter") e.target.blur();});
+$("mirror").addEventListener("change",()=>change({mirroredLogo:$("mirror").checked}));
 $("keep").addEventListener("change",()=>change({keepOnePart:$("keep").checked}));
 $("find").addEventListener("input",()=>wall.find($("find").value));
 const both=(a,b,first)=>{$(a).setAttribute("aria-pressed",String(first));$(b).setAttribute("aria-pressed",String(!first));};

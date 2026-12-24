@@ -110,7 +110,7 @@ fn state(t: &Table) -> Value {
         "rev": t.rev,
         "game": t.game.as_ref().map(|g| g.0.file_name().map_or_else(|| g.0.display().to_string(), |n| n.to_string_lossy().into_owned())),
         "name": d.name, "art": d.art.as_ref().map(art), "logo": d.logo.as_ref().map(art), "starter": d.starter, "cloth": d.cloth,
-        "keepOnePart": d.keep_one_part, "own": own, "stamps": t.stamps, "flat": t.flat, "canUndo": t.can_undo(),
+        "keepOnePart": d.keep_one_part, "mirroredLogo": d.mirrored_logo, "own": own, "stamps": t.stamps, "flat": t.flat, "canUndo": t.can_undo(),
         "unsaved": t.design != t.saved, "news": t.news,
         "watched": t.watched.iter().map(|w| json!({
             "slot": w.slot, "path": w.path, "file": w.path.file_name().map(|n| n.to_string_lossy().into_owned()),
@@ -292,6 +292,7 @@ impl Server {
                     starter: Option<Option<Chosen>>,
                     cloth: Option<Option<[u8; 3]>>,
                     keep_one_part: Option<bool>,
+                    mirrored_logo: Option<bool>,
                     /// Take the image or the logo away.
                     remove: Option<Slot>,
                     /// A color being dragged: not a step for Undo.
@@ -330,6 +331,9 @@ impl Server {
                     }
                     if let Some(k) = i.keep_one_part {
                         d.keep_one_part = k;
+                    }
+                    if let Some(m) = i.mirrored_logo {
+                        d.mirrored_logo = m;
                     }
                     match i.remove {
                         Some(Slot::Art) => d.art = None,
@@ -444,6 +448,10 @@ impl Server {
                 };
                 let (w, h, rgba) = smaller(w, h, rgba, i.size.clamp(16, 1024));
                 return Ok(packed(&json!({"width": w, "height": h}), &rgba));
+            }
+            "/api/advice" => {
+                let d = desk.table().design.clone();
+                json!(desk.game()?.advice(&d)?)
             }
             "/api/template" => {
                 #[derive(Deserialize)]

@@ -30,6 +30,9 @@ pub trait Source: Send + Sync {
     fn starters(&self) -> Vec<Starter> {
         engine::starters()
     }
+    fn advice(&self, d: &Design) -> Result<Vec<String>> {
+        engine::advice(d)
+    }
     fn flat(&self, d: &Design) -> Result<(u32, u32, Vec<u8>)> {
         engine::flat(d)
     }

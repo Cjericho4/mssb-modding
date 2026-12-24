@@ -4,7 +4,8 @@ import {$,Closed,el,paint,parcel,trouble} from "./talk.mjs";
 const AT_ONCE=4;
 
 export class Wall {
-  constructor(pick) {
+  constructor(pick,drawn) {
+    this.drawn=drawn;
     this.box=$("wall");this.cards=[];this.pick=pick;this.stamps=[];this.old=false;this.running=0;this.enabled=false;
     this.see=new IntersectionObserver(list=>{
       for (const e of list) e.target.card.visible=e.isIntersecting;
@@ -72,10 +73,16 @@ export class Wall {
       const {head,data,from}=await parcel("card",{id:c.info.id,size,original:old});
       if (old===this.old) {
         const one=head.width*head.height*4;
+        // Everybody stands on the floor, small ones too.
+        const px=new Uint8Array(data,from,one);let feet=one-1;
+        while (feet>0 && !px[feet]) feet-=4;
+        const lift=head.height-1-Math.floor(feet/4/head.width);
+        for (const p of c.pics) p.style.transform=`translateY(${(100*Math.min(lift,head.height*.4)/head.height).toFixed(1)}%)`;
         paint(c.pics[0],head.width,head.height,data,from);paint(c.pics[1],head.width,head.height,data,from+one);
         // Newer than what we know is fine: the news about it is on its way.
+        if (!old) c.notes=head.notes;
         c.shown=old ? 0 : head.stamp;c.wrong.hidden=true;
-        c.box.classList.remove("wait");c.box.classList.toggle("late",!this.good(c));
+        c.box.classList.remove("wait");c.box.classList.toggle("late",!this.good(c));this.drawn(c.info.id);
       }
     } catch (e) {
       if (e instanceof Closed) {this.enabled=false;trouble(e);}

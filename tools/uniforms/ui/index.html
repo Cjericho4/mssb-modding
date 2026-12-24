@@ -56,7 +56,7 @@
   </button>
   <p class="acts mid"><button id="choose-image" class="main big">Choose a file</button><button id="template-first" class="big">Get the template for Photoshop</button></p>
   <section class="start">
-    <h2>Or start from colors</h2>
+    <h2>Or start from a ready design</h2>
     <div class="shirts" id="first-shirts"></div>
   </section>
 </main>
@@ -68,13 +68,15 @@
       <div id="art"></div>
     </section>
     <section>
-      <h2>Design under it</h2>
-      <div class="shirts small" id="shirts"></div>
+      <h2>Ready designs</h2>
+      <p id="under" class="quiet" hidden></p>
       <div id="colors" class="colors"></div>
+      <div class="shirts small" id="shirts"></div>
     </section>
     <section>
       <h2>Logo</h2>
       <div id="logo"></div>
+      <label class="check" id="mirror-box" hidden><input type="checkbox" id="mirror"> <span>Show it on mirrored chests too<small>On most characters the game draws one half and mirrors it. Letters come out doubled there.</small></span></label>
     </section>
     <section>
       <label class="check"><input type="checkbox" id="keep"> <span>Color variants keep one original part<small>So the players can still tell a red and a blue Yoshi apart.</small></span></label>
@@ -88,6 +90,7 @@
       <label class="find"><span class="off">Find a character</span><input id="find" type="search" placeholder="Find a character" autocomplete="off"></label>
       <span class="pair" role="group" aria-label="Show"><button id="show-new" aria-pressed="true">Your uniform</button><button id="show-old" aria-pressed="false">Original</button></span>
     </div>
+    <p id="advice" class="advice" hidden></p>
     <div id="wall" class="wall"></div>
   </div>
   <div class="one" id="one" hidden>
