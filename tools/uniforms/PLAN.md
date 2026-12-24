@@ -57,6 +57,28 @@ impl Game {
   pub fn league_pictures(&self, d: &Design, out: &Path, overlay: bool) -> Result<Report>;
 }
 ```
+**Asked for by App (23 December, evening).** Engine may change names and details; write the final form here.
+```rust
+pub struct Design {            // Default = nothing chosen. serde. A file from another version is refused with a clear sentence.
+  pub version: u32, pub name: String,
+  pub art: Option<Art>,        // the artist's image
+  pub logo: Option<Art>,
+  pub starter: Option<Chosen>, // Chosen { id: String, colors: Vec<[u8; 3]> }. Either art or starter makes the uniform. Art as Fabric or Front lies on the starter, or on `cloth`
+  pub cloth: [u8; 3],          // plain color under everything
+  pub keep_one_part: bool,     // color variants keep one original part. Default true
+  pub own: BTreeMap<usize, Own>, // per character: look: Option<String>, touch_ups: Vec<TouchUp>
+}
+pub struct Art { pub name: String, pub bytes: Vec<u8> /* the file as it came: PNG, JPEG or PSD; base64 in serde */, pub r#use: ImageUse }
+impl Art { pub fn read(name: &str, bytes: Vec<u8>) -> Result<Art>; // checks it, guesses `use` (2048 x 2048 with our areas = Template). PSD: its flattened image
+           pub fn picture(&self) -> Result<(u32, u32, Vec<u8>)>; }  // RGBA, for the preview
+pub struct Starter { pub id: &'static str, pub name: &'static str, pub colors: Vec<(&'static str, [u8; 3])> } // "Body", "Stripes", "Trim": plain words
+pub fn starters() -> Vec<Starter>;                                  // 8 to 12
+pub fn flat(d: &Design) -> Result<(u32, u32, Vec<u8>)>;             // the whole design as a flat 2048 x 2048 template: gallery pictures and "Go on in Photoshop"
+pub fn template(psd: bool) -> Result<Vec<u8>>;                      // the empty labeled template
+// Game: Send + Sync. Game::open takes the .iso or the extracted folder. Mesh: Vec<Part { positions, normals, uvs: Vec<f32>, texture: usize, wrap: (Wrap, Wrap), see_through: bool }>
+```
+`thumbnail` returns RGBA with a transparent background, `size` high and `size * 3 / 4` wide, the character upright and centered, the same scale for front and back.
+
 All calls are safe from several threads. `paint` for one prepared character should feel instant (goal: under 0.3 s). The full wall should fill in under 30 s the first time and
 a few seconds after a changed image. Measure and write the real numbers down.
 
