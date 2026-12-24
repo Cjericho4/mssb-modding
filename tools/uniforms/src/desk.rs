@@ -574,9 +574,9 @@ impl Table {
         } else {
             vec![]
         };
-        for id in 0..CHARACTERS {
+        for (id, stamp) in self.stamps.iter_mut().enumerate() {
             if all || keeps.contains(&id) || old.own.get(&id) != new.own.get(&id) {
-                self.stamps[id] = rev;
+                *stamp = rev;
             }
         }
         if step != Step::None {
