@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Park Editor</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/layout.css">
+<link rel="stylesheet" href="/walls.css">
+<script type="module" src="/app.mjs"></script>
+</head>
+<body>
+<header>
+  <h1>Park Editor</h1>
+  <div class="modes" role="group" aria-label="What to change">
+    <button id="picturesMode" aria-pressed="true">Pictures</button>
+    <button id="wallsMode" aria-pressed="false">Walls</button>
+  </div>
+  <label class="name"><span>Design name</span><input id="name" maxlength="60" autocomplete="off" spellcheck="false"></label>
+  <span id="saved" role="status"></span>
+  <button id="layout" disabled hidden>Hazard study</button>
+  <button id="league" disabled>League</button>
+  <button id="open">Open design</button>
+  <button id="samples" disabled>Sample parks</button>
+  <button id="originals" disabled>Original pictures</button>
+  <button id="save">Save design</button>
+  <button id="visit" disabled>See it in the game</button>
+  <button id="export" class="main">Export pack</button>
+  <button id="saveWall" hidden>Save wall</button>
+  <button id="compareCopies" hidden>Compare copies</button>
+  <button id="buildWall" class="main" hidden>Build private copy</button>
+</header>
+<nav aria-label="Parks" id="parks"></nav>
+<main>
+  <canvas id="view" tabindex="0" aria-label="3D view of the park. Drag to turn, scroll to zoom, or use the arrow, plus and minus keys."></canvas>
+  <div class="views" id="views" hidden>
+    <button id="closer">Look at it</button>
+    <select id="spot" aria-label="Camera"></select>
+    <button id="night" aria-pressed="false" hidden>Night</button>
+    <button id="compare" aria-pressed="false">Show original</button>
+  </div>
+  <p class="no3d" id="no3d" hidden>This browser cannot show the park in 3D. Everything else works.</p>
+  <section id="plans" class="plans" aria-label="Wall drawings" hidden></section>
+  <p class="busy" id="busy" hidden></p>
+</main>
+<aside id="panel" aria-label="Surface"></aside>
+<p id="message" role="alert" hidden></p>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<dialog id="fieldDialog" aria-labelledby="fieldTitle">
+  <div class="fieldHeading"><h2 id="fieldTitle">Field layout</h2>
+    <div class="end"><button id="closeLayout" type="button">Done</button>
+      <button id="toWalls" type="button" hidden>Continue in Walls</button>
+      <button id="saveLayout" type="button" class="main">Save release</button></div>
+  </div>
+  <div id="fieldHost"></div>
+</dialog>
+<input id="picture" type="file" accept="image/png,.png" hidden>
+<input id="edited" type="file" accept="image/png,.png" multiple hidden>
+<input id="project" type="file" accept=".json,application/json" hidden>
+</body>
+</html>

@@ -1,0 +1,50 @@
+MSSB PARK EDITOR, TEST VERSION
+
+Repaint the parks in Mario Superstar Baseball and move their outfield walls.
+
+START
+1. Unzip this folder. Open mssb-park-editor.exe. There is nothing to install.
+2. Windows may warn you, because the program is not signed.
+   Choose "More info", then "Run anyway".
+3. The editor opens in your web browser. It works offline.
+   A small black window stays open too. Closing it closes the editor.
+4. Pick your own clean USA copy of the game (an .iso, or a folder extracted by Dolphin).
+   The editor only reads it.
+5. Press "Sample parks" to look around.
+
+PICTURES
+Pick a park and a spot, then drop in a PNG or choose one color.
+"Export pack" makes a folder. Put it in Project Rio's texture packs folder,
+then add it in Rio's Texture Pack Manager.
+Everyone who should see the new art needs the same pack.
+
+EDIT THE ORIGINAL ART
+"Save original" saves the game's own picture of a spot as a PNG.
+"Original pictures" at the top saves all of a park's pictures into a new folder.
+Edit a file, keep its shape and name, and drop it back on its spot.
+The originals are the game's art and are for your own use. A pack made from
+them has the game's art in it, so please don't share that pack.
+A pack of your own art is yours to share.
+
+WALLS
+Press "Walls" at the top. Pick a point and change its height or distance.
+"Build private copy" saves a separate copy of your game with the new wall.
+It needs about 1.4 GB of free space. Your original game is never changed.
+A Mario Stadium wall also applies with Rio's Night Mario Stadium option.
+It changes the Bob-omb Derby minigame too, which uses the same park.
+Start night games from the game's menus.
+Use changed walls for offline games only, not NetPlay, league or ranked games.
+
+SAVE YOUR WORK
+Use "Save design" and "Save wall". Closing the browser tab loses unsaved changes.
+
+USING AN AI AGENT, SUCH AS CLAUDE?
+Give it "For AI agents.md" from this folder. It explains how to connect the
+editor and use it. The same guide: mssb-park-editor.exe agent-guide
+
+SOMETHING BROKE?
+https://github.com/Cjericho4/mssb-modding/issues/new/choose
+Tell us what you did, what you saw, and your Windows version. A screenshot helps.
+Please never attach your game or files from it.
+
+Fan-made. Not affiliated with Nintendo.
