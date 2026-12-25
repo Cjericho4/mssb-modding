@@ -56,6 +56,40 @@ pub fn images(data: &[u8], base: usize) -> Result<Vec<Image>> {
         .collect()
 }
 
+/// Block-compressed pixels as the console and Rio show them: the two middle colours are mixed 5 to 3, and a clear
+/// pixel keeps the mean colour of its block, which smoothing needs at an edge.
+fn blocks(data: &[u8], w: usize, h: usize) -> Result<Vec<u8>> {
+    let mut out = vec![0; w * h * 4];
+    let mut o = 0;
+    for ty in (0..h).step_by(8) {
+        for tx in (0..w).step_by(8) {
+            for (by, bx) in [(0, 0), (0, 4), (4, 0), (4, 4)] {
+                let (c0, c1, picks) =
+                    (u16_at(data, o)?, u16_at(data, o + 2)?, u32_at(data, o + 4)?);
+                o += 8;
+                let (a, b) = (rgb565(c0), rgb565(c1));
+                let mix = |x: u16, y: u16| {
+                    [0, 1, 2].map(|k| ((a[k] as u16 * x + b[k] as u16 * y) / 8) as u8)
+                };
+                let (third, fourth, clear) = if c0 > c1 {
+                    (mix(5, 3), mix(3, 5), 255)
+                } else {
+                    (mix(4, 4), mix(4, 4), 0)
+                };
+                let colours = [(a, 255), (b, 255), (third, 255), (fourth, clear)];
+                for i in 0..16 {
+                    let (x, y) = (tx + bx + i % 4, ty + by + i / 4);
+                    if x < w && y < h {
+                        let ([r, g, b], alpha) = colours[(picks >> (30 - 2 * i) & 3) as usize];
+                        out[4 * (y * w + x)..][..4].copy_from_slice(&[r, g, b, alpha]);
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 impl Image {
     /// The file name Rio 2.3.0 looks up for these untouched bytes (`TextureInfo.cpp`).
     pub fn name(&self, data: &[u8]) -> Result<String> {
@@ -108,12 +142,50 @@ impl Image {
                 }
                 Ok(out)
             }
-            8 | 9 | 14 => decode_texture_rgba(&bytes, t),
+            14 => blocks(&bytes, t.w, t.h),
+            8 | 9 => {
+                let mut px = decode_texture_rgba(&bytes, t)?;
+                if t.tlut_fmt == 2 {
+                    // Three bits of transparency, filled up by repeating them as the console does.
+                    for p in px.as_chunks_mut::<4>().0 {
+                        let a = (p[3] as u16 * 7 + 127) / 255;
+                        p[3] = (a << 5 | a << 2 | a >> 1) as u8;
+                    }
+                }
+                Ok(px)
+            }
             f => err(format!(
                 "Texture {} has format {f}, which has no preview.",
                 t.index
             )),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::blocks;
+
+    #[test]
+    fn blocks_are_mixed_like_the_console() {
+        let block = |c0: u16, c1: u16| {
+            let mut b = [c0.to_be_bytes(), c1.to_be_bytes()].concat();
+            b.extend([0x1b; 4]); // every row uses the four colours in order
+            b.repeat(4)
+        };
+        let row = |b: &[u8]| blocks(b, 8, 8).unwrap()[..16].to_vec();
+        // Red to blue: 5 to 3 and 3 to 5.
+        assert_eq!(
+            row(&block(0xf800, 0x001f)),
+            [
+                255, 0, 0, 255, 0, 0, 255, 255, 159, 0, 95, 255, 95, 0, 159, 255
+            ]
+        );
+        // The other order has one mixed colour, and a clear one with the same colour.
+        assert_eq!(
+            row(&block(0x001f, 0xf800))[8..],
+            [127, 0, 127, 255, 127, 0, 127, 0]
+        );
     }
 }
 

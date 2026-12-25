@@ -3,9 +3,10 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use mssb_clone_core::custom_textures::{decode_png, rgba_png};
 use park_editor::{
     catalog::{Draw, FILES, Facing, Fill, PARKS, Park, Surface, park},
-    design::{Design, Ink, Project, chain, clean, edge},
-    export::{RECORD, conflicts, folder_name, write},
-    game::Game,
+    design::{Design, Ink, Layout, Project, chain, clean, edge},
+    draw::{Cache, Scenery, approach, draw},
+    export::{RECORD, build, conflicts, folder_name, save_pictures, write},
+    game::{Game, about_original, file_name, layout_of},
     live::views,
 };
 use std::{collections::BTreeMap, fs, io::Read, path::PathBuf};
@@ -38,6 +39,7 @@ fn design(s: &Surface, image: &[u8]) -> Design {
         ink: (s.draw == Draw::Stencil).then_some(Ink::Shape),
         repeat: (s.fill == Fill::Tile).then_some(1),
         recolour: None,
+        layout: None,
     }
 }
 
@@ -547,6 +549,65 @@ fn finds_competing_packs() {
     );
 }
 
+#[test]
+fn saved_originals_go_back_pixel_for_pixel() {
+    let noise = |w: usize, h: usize| {
+        png(w, h, |x, y| {
+            let v = (x * 31 + y * 17 + x * y) as u8;
+            [v, v.wrapping_mul(7), v.wrapping_mul(13), 255]
+        })
+    };
+    for (p, s) in all().filter(|(_, s)| s.draw != Draw::Stencil) {
+        let mut d = design(s, &noise(64, 32));
+        d.layout = Some(Layout::Original);
+        let (_, _, px) = decode_png(&noise(64, 32), "").unwrap();
+        let out = d.compose(s, 64, 32).unwrap();
+        for y in 0..32 {
+            for x in 0..64 {
+                let from = if s.facing == Facing::Mirrored {
+                    63 - x
+                } else {
+                    x
+                };
+                // The foul lines on the wall keep their colour here too.
+                let (u, v) = ((x as f32 + 0.5) / 64.0, (y as f32 + 0.5) / 32.0);
+                let [l, t, r, b] = s.cues.first().map_or([2.0; 4], |c| c.area);
+                if s.cues.len() > 1 || (l..r).contains(&u) && (t..b).contains(&v) {
+                    continue;
+                }
+                let (a, b) = (4 * (y * 64 + x), 4 * (y * 64 + from));
+                assert_eq!(out[a..a + 4], px[b..b + 4], "{} {} {x} {y}", p.id, s.id);
+            }
+        }
+        // It lies where the original lies, so nothing may move it.
+        d.x = 5;
+        assert!(d.check(s).is_err(), "{}", s.id);
+        assert_eq!(layout_of(s, &file_name(s, None)), Some(Layout::Original));
+        assert_eq!(
+            layout_of(s, &file_name(s, Some(&d))),
+            Some(Layout::Original)
+        );
+        d.layout = Some(Layout::Finished);
+        assert_eq!(
+            layout_of(s, &file_name(s, Some(&d))),
+            Some(Layout::Finished)
+        );
+        assert_eq!(
+            layout_of(s, &format!("{}.original (1).png", s.id)),
+            Some(Layout::Original)
+        );
+        assert_eq!(layout_of(s, &format!("{}.png", s.id)), None);
+    }
+    // No surface may take the file of another one, like mario-wall and mario-wall-top.
+    for (p, s) in all() {
+        let takers = p
+            .surfaces
+            .iter()
+            .filter(|o| layout_of(o, &file_name(s, None)).is_some());
+        assert_eq!(takers.count(), 1, "{}", s.id);
+    }
+}
+
 // ---- With the user's own disc -------------------------------------------------------------------
 
 fn disc() -> PathBuf {
@@ -789,4 +850,140 @@ fn other_revisions_and_patched_games_are_refused() {
 fn unknown_parks_do_not_exist() {
     assert!(park("moon-field").is_none() && park("").is_none());
     assert!(PARKS.iter().all(|p| p.minigame == (p.id == "toy-field")));
+}
+
+/// What a drawing program does to a clear pixel: the shape stays, the colour is thrown away.
+fn resaved(px: &[u8]) -> Vec<u8> {
+    let mut px = px.to_vec();
+    for p in px.as_chunks_mut::<4>().0.iter_mut().filter(|p| p[3] == 0) {
+        *p = [255, 255, 255, 0];
+    }
+    px
+}
+
+#[test]
+#[ignore = "needs MSSB_DISC"]
+fn every_original_comes_back_exactly() {
+    let game = Game::open(&disc()).unwrap();
+    let cache = Cache::default();
+    let (mut exact, mut near) = (0, Vec::new());
+    for p in &PARKS {
+        let loaded = game.park(p).unwrap();
+        let mut whole = project(p, []);
+        for s in p.surfaces {
+            let own = loaded.original(s, s.texture).unwrap();
+            let saved = loaded.to_edit(s, None).unwrap();
+            let back = |px: &[u8]| {
+                let mut d = design(s, &clean(&rgba_png(saved.w, saved.h, px).unwrap()).unwrap());
+                d.layout = layout_of(s, &file_name(s, None));
+                d
+            };
+            for d in [back(&saved.px), back(&resaved(&saved.px))] {
+                // Compared here without the shortcut that leaves an unchanged original alone.
+                let made = loaded.finished(s, &d, s.texture, s.size).unwrap();
+                assert!(
+                    (made.w, made.h) == (own.w, own.h) && made.px == own.px,
+                    "{}",
+                    s.id
+                );
+                assert!(loaded.untouched(s, &d).unwrap(), "{}", s.id);
+            }
+            whole.designs.insert(s.id.into(), back(&saved.px));
+
+            // The user's own art, saved finished, comes back the same too.
+            let art = design(s, &halves());
+            let made = loaded.finished(s, &art, s.texture, s.size).unwrap();
+            let file = loaded.to_edit(s, Some(&art)).unwrap().png().unwrap();
+            let mut again = design(s, &file);
+            again.layout = layout_of(s, &file_name(s, Some(&art)));
+            let again = loaded.finished(s, &again, s.texture, s.size).unwrap();
+            assert_eq!((made.w, made.h), (again.w, again.h), "{}", s.id);
+            let far = made
+                .px
+                .iter()
+                .zip(&again.px)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max();
+            assert!(far <= Some(1), "{} {far:?}", s.id);
+
+            // The park with it, from the surface's own camera.
+            let night = s.variant == 1;
+            let batches = &loaded.version(s.variant).unwrap().batches;
+            let camera = match views(p)
+                .into_iter()
+                .find(|v| v.id == s.look)
+                .and_then(|v| v.camera)
+            {
+                Some(c) => c,
+                None => approach(s, batches),
+            };
+            let seen = |project: Option<&Project>| {
+                let scenery = Scenery::new(&loaded, night, batches, project, &cache).unwrap();
+                draw(&scenery, &camera, 640, 480, &[]).px
+            };
+            let before = seen(None);
+            assert!(
+                before == seen(Some(&project(p, [(s.id, back(&saved.px))]))),
+                "{}",
+                s.id
+            );
+            exact += 1;
+
+            // One pixel changed by one step: now it counts as edited. Only what `about_original` names may look different.
+            let mut px = saved.px.clone();
+            let k = px
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .enumerate()
+                .position(|(i, p)| {
+                    let (u, v) = (
+                        (i % saved.w) as f32 / saved.w as f32,
+                        (i / saved.w) as f32 / saved.h as f32,
+                    );
+                    let free = s
+                        .keep_clear
+                        .iter()
+                        .all(|&[l, t, r, b]| u < l || u > r || v < t || v > b);
+                    free && p[3] > 100 && p[..3].iter().any(|&c| c > 0)
+                })
+                .unwrap();
+            let lit = (0..3).find(|c| px[4 * k + c] > 0).unwrap();
+            let spot = 4 * k + if s.draw == Draw::Stencil { 3 } else { lit };
+            px[spot] -= 1;
+            let edited = back(&px);
+            assert!(!loaded.untouched(s, &edited).unwrap(), "{}", s.id);
+            let after = seen(Some(&project(p, [(s.id, edited)])));
+            let far = before
+                .iter()
+                .zip(&after)
+                .map(|(a, b)| (0..3).map(|k| a[k].abs_diff(b[k])).max().unwrap());
+            let changed = far.filter(|d| *d > 2).count();
+            if changed > 0 {
+                near.push((s.id, changed));
+                assert!(
+                    !s.twins.is_empty()
+                        || p.edge.is_some_and(|e| [e.grass, e.dirt].contains(&s.id)),
+                    "{} {changed}",
+                    s.id
+                );
+                assert!(!about_original(p, s).is_empty(), "{}", s.id);
+            }
+        }
+        // A design of nothing but originals has nothing to write.
+        assert!(
+            build(&game, &whole)
+                .unwrap_err()
+                .message
+                .contains("unchanged original")
+        );
+        let out = tempfile::tempdir().unwrap();
+        let all: Vec<_> = p.surfaces.iter().collect();
+        let done = save_pictures(&game, &loaded, &all, None, out.path(), "All").unwrap();
+        assert_eq!(done.pictures.len(), p.surfaces.len());
+        assert!(save_pictures(&game, &loaded, &all, None, out.path(), "All").is_err());
+    }
+    eprintln!(
+        "{exact} unchanged originals look the same. With one pixel edited, these change elsewhere too: {near:?}"
+    );
 }

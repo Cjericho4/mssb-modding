@@ -1,6 +1,6 @@
 # Stadium editor: status
 
-Updated 2026-12-23. Tested on Linux. GitHub builds and starts the Windows version, but nobody has used it with a game yet.
+Updated 2026-12-25. Tested on Linux. GitHub builds and starts the Windows version, but nobody has used it with a game yet.
 
 ## Works
 - 114 surfaces across the six parks and Toy Field, with a 3D preview made from the user's own disc. A marked test design on all of them
@@ -10,6 +10,8 @@ Updated 2026-12-23. Tested on Linux. GitHub builds and starts the Windows versio
 - **See it in the game:** an optional private, offline Rio run that brings back real pictures from set cameras
 - **Sample parks:** Moonlight Park (Mario Stadium) and Ivy Lane Grounds (Peach Garden), built into the program from `samples/` (24 MB).
   All of the art was drawn by code, without game pictures
+- **Original pictures:** save the game's own picture of one surface, or of a whole park, edit it and bring it back. All 114 come back exactly when unchanged.
+  Edited, five surfaces reach further than their own picture: `mario-grass`, `mario-dirt`, `mario-wall`, `yoshi-grass` and `peach-edging`. The window says so there
 - PNG import, placement, save and reopen, conflict check, all-or-nothing export to a new folder
 - Every surface is proven again on the user's disc before each export
 
@@ -24,7 +26,7 @@ Updated 2026-12-23. Tested on Linux. GitHub builds and starts the Windows versio
   first Mario Stadium wall studies. See [docs/GEOMETRY_WRITER.md](docs/GEOMETRY_WRITER.md).
 
 ## Agents
-- 16 tools from one list (`src/tools.rs`), over MCP (`mssb-park-editor mcp`) and as commands (`mssb-park-editor call`). Guide: [AGENTS.md](AGENTS.md).
+- 17 tools from one list (`src/tools.rs`), over MCP (`mssb-park-editor mcp`) and as commands (`mssb-park-editor call`). Guide: [AGENTS.md](AGENTS.md).
 - MCP revision 2026-07-28, and 2025-11-25, 2025-06-18 and 2024-11-05 for older clients. Written by hand, no new dependency.
 - `look` draws the park in software (`src/draw.rs`). Compared with the window from 70 cameras and with Project Rio from 10: see [Verification](docs/PARK_TESTS.md).
 - Not possible yet: an agent that cannot write files can only use plain colours and pictures it is given.
@@ -32,8 +34,8 @@ Updated 2026-12-23. Tested on Linux. GitHub builds and starts the Windows versio
 ## Tested on Linux, USA revision 0
 | Command, from `tools/stadium` | Result |
 |---|---|
-| `cargo test --locked` without a game | 72 passed. The protocol, the agent tools, the wall checks and a whole copy run without a game |
-| `MSSB_DISC=FOLDER WALL_CASES=NEW.json cargo test -- --include-ignored` | 84 tests. One needs an extracted folder, one needs an ISO, so each way 83 can run. All pass |
+| `cargo test --locked` without a game | 77 passed. The protocol, the agent tools, the wall checks and a whole copy run without a game |
+| `MSSB_DISC=FOLDER WALL_CASES=NEW.json cargo test -- --include-ignored` | 92 tests. Run for the original pictures: all but the Python wall answers and the 1.5 GB copy, which did not change. One needs an extracted folder |
 | Python against the program | two runs of 2,086 cases (most walls are in both) and one full copy per park, all identical |
 | `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` | clean |
 | `node --test tests/*.test.mjs` | 21 passed |
@@ -49,7 +51,12 @@ same input gives the same bytes, only chosen files written, and the whole disc u
 
 A second tester ran earlier snapshots on a Mac with an ISO. The outputs then matched Linux byte for byte.
 
+Saved originals were compared with the textures Project Rio 2.3.0 decodes itself, in one offline demo in Peach Garden: 15 pictures, all the same colours. One had
+its half-clear pixels one step (of 255) off, which is fixed. A pack made from three edited originals showed them in the right places in the same demo.
+
 ## Limits
+- A design with original pictures in it does not open in test 3 or older.
+- An edited original has one picture for the whole surface, also where the game mixes several. The other source pictures are not saved.
 - The preview leaves out moving props, players, effects, the score digits and Wario Palace's drifting haze.
 - "See it in the game" was tested on Linux with the program unpacked from the official 2.3.0 AppImage, in a container.
   The AppImage file itself, Windows and Mac were not tested.

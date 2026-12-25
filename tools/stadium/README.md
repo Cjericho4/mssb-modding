@@ -5,17 +5,28 @@ game. It is one program, works offline, needs nothing else installed, and only r
 
 The two buttons at the top choose what you work on:
 
-- **Pictures** makes a texture pack for Project Rio 2.3.0. It is safe to share and can be approved for league games.
+- **Pictures** makes a texture pack for Project Rio 2.3.0. A pack of your own art is safe to share and can be approved for league games.
 - **Walls** makes a private second copy of your game with a different outfield wall. It is for offline games only.
 
 ## Pictures
 
 1. Start `mssb-park-editor` and choose your clean USA ISO or extracted disc folder.
 2. Pick a park and a surface, then drop in a PNG. Adjust its size and position.
-3. **Save design** keeps a small `.park.json` you can share. It holds your pictures and no game data.
+3. **Save design** keeps a small `.park.json` with your pictures. With your own art in it, you can share it.
    **Sample parks** opens a finished design to start from: Moonlight Park (Mario Stadium) or Ivy Lane Grounds (Peach Garden).
 4. **Export pack** creates a new folder. Put it in Rio's texture packs and turn it on in the Texture
    Pack Manager, above any stadium theme. Turn it off to get the original park back.
+
+### Edit the original pictures
+
+- **Save original** saves the game's own picture of a surface as a PNG: its real size, colours and transparency, the way round you see it in the
+  park. **Original pictures** at the top saves every surface of the park into a new folder. The files are named after their surface, like `dk-grass.original.png`.
+- Edit a file in Photoshop or any other program, keep its shape, and drop it on its surface. **Bring edited files back** takes many at once and
+  skips the unchanged ones. The name tells the editor to lay it exactly where the original lies. With another name, tick **Same layout as the original**.
+- A larger version gives more detail, up to 2, 4 or 8 times the original, depending on the surface.
+- An unchanged original comes back exactly, on all 114 surfaces. It is left out of the pack. An edited one can reach further where the game has more than one picture, and
+  the window says so there: Mario Stadium's dirt and wall, Yoshi Park's grass and Peach Garden's path edging use one picture for all, and an edited grass or dirt in Mario Stadium redraws the ragged edge.
+- **The originals are the game's art, for your own use.** A design or pack made from them holds the game's art too, so it is not one to share. The export says which pictures that concerns.
 
 ## Walls
 
@@ -71,7 +82,7 @@ A changed wall and changed pictures can go together: [how](docs/WALLS_AND_PICTUR
 ## Let an agent do it
 
 An AI agent such as Claude can use Park Editor for you. It draws the pictures, sees the park from every camera without an emulator, checks the design and
-exports the pack. In Claude Code, on Windows:
+exports the pack. It can also save the original pictures for you. In Claude Code, on Windows:
 
 ```
 claude mcp add park-editor -- "C:\Tools\mssb-park-editor.exe" mcp --game "D:\Games\your game.iso"

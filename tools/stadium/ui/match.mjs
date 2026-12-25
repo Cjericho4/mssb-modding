@@ -76,7 +76,9 @@ export function leagueTools({$,el,dialog,call,browser,download,layout,changed,cu
       if (!study) form.append(el("label",{},"Find the club in Matchup.json",match,clubs),
         note("Choose the stadium owner. The host or home team can be different."));
       form.append(el("label",{},study ? "Study ID" : "Club ID",input));
-      if (Object.keys(project.designs).length) form.append(el("label",{className:"checkline"},rights,"I can share these original pictures."));
+      if (Object.values(project.designs).some(d=>d.layout==="original"))
+        form.append(el("p",{textContent:"Some of these pictures are made from the game's own art, which is for your own use."}));
+      if (Object.keys(project.designs).length) form.append(el("label",{className:"checkline"},rights,"I can share these pictures."));
       form.append(box,end(close,save));
     });
   }

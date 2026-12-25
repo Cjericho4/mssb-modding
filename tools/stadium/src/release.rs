@@ -417,6 +417,7 @@ mod tests {
                 ink: None,
                 repeat: None,
                 recolour: None,
+                layout: None,
             },
         );
         p

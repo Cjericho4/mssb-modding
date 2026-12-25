@@ -69,5 +69,5 @@ If the **whole** wall is raised by the same amount, prepare the art for the new 
 
 - It reads only the clean game. The pictures are checked against it, and the wall is changed afterwards in the private copy.
 - The 3D view draws the finished changed park file, so it shows the stretch and the bent lines.
-- A pack is safe to share. The private copy never is. League sharing stays closed while a wall is changed.
+- A pack of your own art is safe to share. A pack made from saved originals holds the game's art and is for your own use. The private copy is never shared. League sharing stays closed while a wall is changed.
 - It does not correct art for a taller wall. A correct fix for partial walls is new texture coordinates in the park file, which needs its own checks.

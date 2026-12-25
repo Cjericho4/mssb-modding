@@ -3,9 +3,11 @@ use crate::{
     agent::{Desk, Effect, Kept, Opened, Reply, Say, Tool, err, park_ids, read_file},
     catalog::{Draw, Facing, Fill, Park, Surface, park},
     copy,
-    design::{Design, Ink, MAX_PICTURE, Project, clean, picture},
+    design::{Design, Ink, Layout, MAX_PICTURE, Project, clean, picture},
     draw::{self, Pixels, Scenery},
-    export, live, paths, wallcheck,
+    export,
+    game::{about_original, layout_of},
+    live, paths, wallcheck,
     walls::{self, Changes, Wall},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -14,6 +16,7 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     io::{BufRead, BufReader},
+    path::Path,
     process::{Command, Stdio},
 };
 
@@ -192,10 +195,27 @@ pub(crate) const ALL: &[Tool] = &[
                 "repeat": {"type": "integer", "minimum": 1, "maximum": 8, "description": "Repeating surfaces: copies from top to bottom of one original repeat. More copies make the pattern smaller."},
                 "board_colour": {"type": "string", "maxLength": 7, "description": "Solid boards: the colour behind and around the picture, #rrggbb. A new picture starts with the mean colour of its own edge."},
                 "shape_from": {"type": "string", "enum": ["shape", "dark", "light"], "description": "Grass marks: use everything visible, only the dark parts, or only the light parts of the picture."},
+                "layout": {"type": "string", "enum": ["original", "fit"], "description": "original: the picture is an original from save_pictures, unchanged or edited, so it goes back exactly where it was, without size, x, y or repeat. fit: the usual placing. Files that keep the name save_pictures gave them are recognized by themselves."},
                 "keep_foul_lines": {"type": "boolean", "description": "Surfaces that also colour the foul lines: false lets the picture colour them too. Default true."},
             }})
         },
         run: set_surface,
+    },
+    Tool {
+        name: "save_pictures",
+        title: "Save pictures to edit",
+        about: "Save the park's original pictures as PNG files, to edit them and bring them back with set_surface. Each file has the original's size, colours and transparency and its surface id as its name. With design instead of park: that design's finished pictures. The originals are the game's art, for the person's own use. An existing folder is never replaced.",
+        effect: Effect::Adds,
+        game: true,
+        input: || {
+            json!({"properties": {
+                "park": {"type": "string", "enum": park_ids(), "description": "Save the originals of this park. Leave out with design."},
+                "design": design_field(),
+                "surface": {"type": "string", "maxLength": 60, "description": "Only this surface. Without it: every surface of the park, or every changed surface of the design."},
+                "folder_name": {"type": "string", "maxLength": 60, "description": "Name of the new folder, inside originals or finished in the work folder. Default: the name of the park or design."},
+            }})
+        },
+        run: save_pictures,
     },
     Tool {
         name: "remove_surface",
@@ -282,7 +302,7 @@ pub(crate) const ALL: &[Tool] = &[
     Tool {
         name: "export_pack",
         title: "Export the texture pack",
-        about: "Write the design's pictures as a new texture pack folder for Project Rio, in packs inside the work folder. It holds no game data and never the changed wall. An existing folder is never replaced.",
+        about: "Write the design's pictures as a new texture pack folder for Project Rio, in packs inside the work folder. It never holds the changed wall. An existing folder is never replaced.",
         effect: Effect::Adds,
         game: true,
         input: || json!({"required": ["design"], "properties": {"design": design_field(), "folder_name": folder_field(), "for_league": league_field()}}),
@@ -454,7 +474,7 @@ fn list_parks(_: &Desk, _: &Value, _: Say) -> Result<Reply> {
         .collect();
     Ok(json!({
         "parks": rows, "samples": SAMPLES.each_ref().map(|(n, _)| *n),
-        "note": "Pictures are safe to share and can be used in a league. A changed wall is for private offline games only.",
+        "note": "Your own pictures are safe to share and can be used in a league. Pictures made from saved originals are the game's art and for your own use. A changed wall is for private offline games only.",
     })
     .into())
 }
@@ -550,6 +570,7 @@ fn explained(p: &Park, s: &Surface) -> Value {
     if !s.cues.is_empty() {
         settings.push("keep_foul_lines");
     }
+    settings.push("layout");
     let percent = |v: f32| (v * 100.0).round();
     let mut out = json!({
         "id": s.id, "name": s.name, "where": s.place, "note": s.note,
@@ -572,6 +593,10 @@ fn explained(p: &Park, s: &Surface) -> Value {
         },
         "seen": s.copies, "settings": settings,
     });
+    let about = about_original(p, s);
+    if !about.is_empty() {
+        out["when_you_edit_the_original"] = json!(about);
+    }
     if s.fill != Fill::Place {
         out["edges_that_must_meet"] = match meets(s) {
             [true, true] => "left with right, and top with bottom",
@@ -671,6 +696,7 @@ fn new_picture(s: &Surface, png: &[u8]) -> Design {
         ink: (s.draw == Draw::Stencil).then_some(Ink::Shape),
         repeat: (s.fill == Fill::Tile).then_some(1),
         recolour: None,
+        layout: None,
     }
 }
 
@@ -797,6 +823,10 @@ fn summary(desk: &Desk, name: &str, kept: &Kept) -> Result<Value> {
 /// A surface's settings, without the picture itself.
 fn placed(s: &Surface, d: &Design) -> Value {
     let mut out = json!({"surface": s.id});
+    if let Some(l) = d.layout {
+        out["layout"] = json!(l);
+        return out;
+    }
     if s.fill != Fill::Sky {
         (out["x"], out["y"]) = (d.x.into(), d.y.into());
     }
@@ -927,6 +957,9 @@ fn set_surface(desk: &Desk, input: &Value, _: Say) -> Result<Reply> {
         (None, None) => None,
     };
     let fresh = old.is_none();
+    let named = text(input, "file")
+        .and_then(|f| Path::new(f).file_name()?.to_str())
+        .and_then(|f| layout_of(s, f));
     let mut d = old.unwrap_or_else(|| new_picture(s, &[]));
     if let Some(png) = png {
         if fresh
@@ -936,9 +969,22 @@ fn set_surface(desk: &Desk, input: &Value, _: Say) -> Result<Reply> {
             d.background = Some(c);
         }
         d.image = STANDARD.encode(png);
+        // An edited original may have a new name. It still has the original's shape.
+        let ((w, h), (tw, th)) = (d.pixels()?, exported(s));
+        d.layout = named.or(d
+            .layout
+            .filter(|_| w * th == h * tw && text(input, "file").is_some()));
         if let Some(c) = text(input, "colour").filter(|_| d.background.is_some()) {
             d.background = Some(c.to_lowercase());
         }
+    }
+    match text(input, "layout") {
+        Some("original") => d.layout = named.or(d.layout).or(Some(Layout::Original)),
+        Some(_) => d.layout = None,
+        None => {}
+    }
+    if d.layout.is_some() {
+        (d.size, d.x, d.y, d.repeat) = (100, 0, 0, d.repeat.map(|_| 1));
     }
     if let Some(v) = whole(&input["size"]) {
         d.size = v as u16;
@@ -979,6 +1025,47 @@ fn set_surface(desk: &Desk, input: &Value, _: Say) -> Result<Reply> {
     Ok(out.into())
 }
 
+fn save_pictures(desk: &Desk, input: &Value, say: Say) -> Result<Reply> {
+    let kept = match (text(input, "design"), text(input, "park")) {
+        (Some(_), None) => Some(named_design(desk, input)?),
+        (None, Some(_)) => None,
+        _ => return err("Give park for the originals, or design for its finished pictures."),
+    };
+    let p = match &kept {
+        Some((_, k)) => k.park()?,
+        None => named_park(input)?,
+    };
+    let chosen: Vec<_> = match text(input, "surface") {
+        Some(id) => vec![surface_called(p, id)?],
+        None => p.surfaces.iter().collect(),
+    };
+    say("Reading the park", 0.1)?;
+    let opened = desk.open()?;
+    let loaded = opened.park(p)?;
+    let name = kept.as_ref().map_or(p.name, |(n, _)| *n);
+    let done = export::save_pictures(
+        &opened.game,
+        &loaded,
+        &chosen,
+        kept.as_ref().map(|(_, k)| &k.project),
+        &desk.folder(if kept.is_none() {
+            "originals"
+        } else {
+            "finished"
+        })?,
+        text(input, "folder_name").unwrap_or(name),
+    )?;
+    let mut out = json!({
+        "folder": done.folder, "files": done.pictures,
+        "use": "Edit a file, keep its shape, and give it to set_surface. A larger picture of the same shape is fine and gives more detail.",
+    });
+    if kept.is_none() {
+        out["sharing"] =
+            "These are the game's own pictures. They are for the person's own use.".into();
+    }
+    Ok(out.into())
+}
+
 fn remove_surface(desk: &Desk, input: &Value, _: Say) -> Result<Reply> {
     let _held = desk.hold()?;
     let (name, mut kept) = named_design(desk, input)?;
@@ -998,6 +1085,13 @@ fn tips(s: &Surface, d: &Design) -> Result<Vec<String>> {
     let (w, h, px) = picture(&bytes)?;
     let px = px.as_chunks::<4>().0;
     let mut out = Vec::new();
+    if d.layout.is_some() {
+        let (tw, th) = exported(s);
+        if w * th != h * tw {
+            out.push(format!("The picture is {w} by {h}, which is not the shape of the original, so it is stretched. Use layout fit to place it instead."));
+        }
+        return Ok(out);
+    }
     let differ =
         |a: [u8; 4], b: [u8; 4]| (0..3).map(|k| a[k].abs_diff(b[k]) as f64).sum::<f64>() / 3.0;
     let plain = px.iter().all(|p| *p == px[0]);
@@ -1595,6 +1689,11 @@ fn export_pack(desk: &Desk, input: &Value, say: Say) -> Result<Reply> {
         "folder": done.folder, "pictures": done.pictures.len(),
         "use": "Copy the folder into Project Rio's texture packs and turn it on in the Texture Pack Manager. Each player needs the same pack to see it.",
     });
+    let ours = export::from_originals(&kept.project)?;
+    if !ours.is_empty() {
+        out["made_from_originals"] = json!(ours);
+        out["sharing"] = "These pictures are made from the game's own art, so the pack is for the person's own use.".into();
+    }
     if !kept.changes.is_empty() {
         out["note"] = "The changed wall is not in the pack. It needs build_private_copy.".into();
     }

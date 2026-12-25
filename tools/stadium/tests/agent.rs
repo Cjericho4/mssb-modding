@@ -104,7 +104,7 @@ fn every_tool_is_described() {
         }
         assert_eq!(listed["annotations"]["destructiveHint"], false);
     }
-    assert!((12..=16).contains(&names.len()), "{names:?}");
+    assert!((12..=17).contains(&names.len()), "{names:?}");
     // Clients ask the person about these.
     let hints = |n: &str| agent::tool(n).unwrap().listing()["annotations"].clone();
     for n in [
@@ -1073,6 +1073,88 @@ fn looking_checking_and_exporting() {
 }
 
 /// Stopping a copy half way keeps nothing, and the finished copy is where the answer says.
+#[test]
+#[ignore = "needs MSSB_DISC"]
+fn originals_are_saved_edited_and_brought_back() {
+    let b = Bench::with(Some(disc()));
+    let saved = b.ok("save_pictures", json!({"park": "mario-stadium"}));
+    assert_eq!(saved["files"].as_array().unwrap().len(), 31);
+    assert!(saved["sharing"].as_str().unwrap().contains("own use"));
+    assert!(
+        b.no("save_pictures", json!({"park": "mario-stadium"}))
+            .contains("already exists")
+    );
+    assert!(b.no("save_pictures", json!({})).contains("Give park"));
+    let file =
+        |id: &str| Path::new(saved["folder"].as_str().unwrap()).join(format!("{id}.original.png"));
+
+    b.ok(
+        "start_design",
+        json!({"design": "Same", "park": "mario-stadium"}),
+    );
+    let set = b.ok(
+        "set_surface",
+        json!({"design": "Same", "surface": "mario-emblem", "file": file("mario-emblem")}),
+    );
+    assert!(
+        set["layout"] == "original" && set["tips"].is_null() && set["size"].is_null(),
+        "{set}"
+    );
+    assert!(
+        b.no("export_pack", json!({"design": "Same"}))
+            .contains("unchanged original")
+    );
+    assert!(
+        b.no(
+            "set_surface",
+            json!({"design": "Same", "surface": "mario-emblem", "size": 50})
+        )
+        .contains("cannot be moved")
+    );
+
+    // An edited copy under another name.
+    let bytes = fs::read(file("mario-emblem")).unwrap();
+    let (w, h, mut px) = mssb_clone_core::custom_textures::decode_png(&bytes, "").unwrap();
+    px[..4 * w * h / 2]
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .for_each(|p| *p = [40, 90, 60, 255]);
+    let own = b.temp.path().join("badge.png");
+    fs::write(
+        &own,
+        mssb_clone_core::custom_textures::rgba_png(w, h, &px).unwrap(),
+    )
+    .unwrap();
+    let fresh =
+        json!({"design": "New", "surface": "mario-emblem", "file": own, "layout": "original"});
+    b.ok(
+        "start_design",
+        json!({"design": "New", "park": "mario-stadium"}),
+    );
+    assert_eq!(b.ok("set_surface", fresh)["layout"], "original");
+    let pack = b.ok("export_pack", json!({"design": "New"}));
+    assert_eq!(pack["made_from_originals"], json!(["Scoreboard emblem"]));
+    assert_eq!(pack["pictures"], 1);
+    let done = b.ok("save_pictures", json!({"design": "New"}));
+    assert_eq!(done["files"], json!(["mario-emblem.original-edited.png"]));
+    // Back to the usual placing, and a plain colour never keeps the layout.
+    let fit = b.ok(
+        "set_surface",
+        json!({"design": "New", "surface": "mario-emblem", "layout": "fit", "size": 80}),
+    );
+    assert!(fit["layout"].is_null() && fit["size"] == 80);
+    b.ok(
+        "set_surface",
+        json!({"design": "New", "surface": "mario-grass", "file": file("mario-grass")}),
+    );
+    let plain = b.ok(
+        "set_surface",
+        json!({"design": "New", "surface": "mario-grass", "colour": "#305020"}),
+    );
+    assert!(plain["layout"].is_null(), "{plain}");
+}
+
 #[test]
 #[ignore = "needs MSSB_DISC as an ISO and 3 GB"]
 fn a_private_copy_can_be_stopped_and_made() {

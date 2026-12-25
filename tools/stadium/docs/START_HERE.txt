@@ -18,6 +18,14 @@ Pick a park and a spot, then drop in a PNG or choose one color.
 then add it in Rio's Texture Pack Manager.
 Everyone who should see the new art needs the same pack.
 
+EDIT THE ORIGINAL ART
+"Save original" saves the game's own picture of a spot as a PNG.
+"Original pictures" at the top saves all of a park's pictures into a new folder.
+Edit a file, keep its shape and name, and drop it back on its spot.
+The originals are the game's art and are for your own use. A pack made from
+them has the game's art in it, so please don't share that pack.
+A pack of your own art is yours to share.
+
 WALLS
 Press "Walls" at the top. Pick a point and change its height or distance.
 "Build private copy" saves a separate copy of your game with the new wall.

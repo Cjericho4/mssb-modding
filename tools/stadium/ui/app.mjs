@@ -30,8 +30,10 @@ async function call(name,input,raw=false) {
 }
 
 let timer;
-function say(text) {
+/** A problem, or good news: that is not red and leaves the buttons under the park free. */
+function say(text,good=false) {
   clearTimeout(timer);
+  $("message").classList.toggle("good",good);
   $("message").textContent=text;$("message").hidden=!text;
   if (text) timer=setTimeout(()=>say(""),9000);
 }
@@ -50,7 +52,7 @@ function changed(yes=true) {
   const experimental=!!project && league.experimental(),wall=walls.changed();
   $("saved").textContent=[wall && "Offline wall",experimental && "Offline layout",(dirty || walls.unsaved()) && "Unsaved"].filter(Boolean).join(" · ");
   // Each mode has its own files, so only its own buttons show.
-  for (const id of ["league","samples","save","visit","export"]) $(id).hidden=walling;
+  for (const id of ["league","samples","save","visit","export","originals"]) $(id).hidden=walling;
   for (const id of ["saveWall","buildWall","compareCopies"]) $(id).hidden=!walling;
   $("picturesMode").setAttribute("aria-pressed",String(!walling));$("wallsMode").setAttribute("aria-pressed",String(walling));
   // The name belongs to what is being changed: the pictures or the wall.
@@ -58,7 +60,7 @@ function changed(yes=true) {
   if (document.activeElement!==$("name") && project) $("name").value=walling ? walls.name : project.name;
   $("name").disabled=walling && !wall;
   $("wallsMode").disabled=!project;$("saveWall").disabled=$("buildWall").disabled=!wall;
-  $("samples").disabled=!parks.length;
+  $("samples").disabled=!parks.length;$("originals").disabled=!project;
   // The old layout window holds hazard studies, and wall studies only when an old file brings one in. Walls has everything else.
   $("layout").hidden=walling || !(experimental || Object.hasOwn(HAZARDS,park?.park ?? ""));
   $("layout").disabled=$("league").disabled=!project || !!park?.minigame;
@@ -140,7 +142,7 @@ function draw() {
     const groups=[...new Set(park.surfaces.map(s=>s.group))];
     return [head,...groups.flatMap(g=>[groups.length>1 && el("h3",{textContent:g}),
       ...park.surfaces.filter(s=>s.group===g).map(s=>el("button",{className:"surface",aria:{current:String(s===surface)},onclick:()=>select(s)},
-        s.name,el("small",{textContent:project.designs[s.id] ? "Your picture" : "Original"})))].filter(Boolean))];
+        s.name,el("small",{textContent:project.designs[s.id] && !untouched.has(s.id) ? "Your picture" : "Original"})))].filter(Boolean))];
   }));
 }
 
@@ -162,7 +164,7 @@ async function openPark(id,next=null,release=null,wall=null) {
     if (mine!==opening) return;
     await walls.load(id,wall?.points,wall?.name);
     if (mine!==opening) return;
-    previews.clear();showOriginal(false);
+    previews.clear();untouched.clear();showOriginal(false);
     park=loaded;project=next ?? {...blank(id),name:project?.name ?? "My club"};
     layout.set(id,release?.rules);
     league.setTeam(release?.team ?? "");
@@ -193,18 +195,22 @@ function select(s) {
   view.focus(s);
 }
 
-const previews=new Map(),latest=new Map();
+const previews=new Map(),latest=new Map(),untouched=new Set();
+/** Unchanged originals show the park's own pictures. */
+const shown=s=>untouched.has(s.id) ? null : previews.get(s.id) ?? null;
+const show=(s,png)=>view.show(s,png,!!project.designs[s.id]?.layout);
 async function render(s) {
   const mine=(latest.get(s.id) ?? 0)+1,from=project,design=project.designs[s.id];
   latest.set(s.id,mine);
-  if (!design) {previews.delete(s.id);await view.show(s,null);await trim(s);return;}
-  const {png}=await call("render",{park:from.park,surface:s.id,design});
+  if (!design) {previews.delete(s.id);untouched.delete(s.id);await view.show(s,null);await trim(s);return;}
+  const {png,untouched:same}=await call("render",{park:from.park,surface:s.id,design});
   // A newer change, another park or another design has taken over.
   if (latest.get(s.id)!==mine || project!==from) return;
   previews.set(s.id,png);
+  if (same) untouched.add(s.id); else untouched.delete(s.id);
   const img=$("result");
   if (img && s===surface && s.fill!=="sky") img.src="data:image/png;base64,"+png;
-  if (!original) await view.show(s,png);
+  if (!original) await show(s,shown(s));
   await trim(s);
 }
 /** The strip where grass meets dirt follows the user's own grass and dirt. */
@@ -218,23 +224,31 @@ async function trim(s) {
 }
 const update=safely(async()=>{changed();await render(surface);});
 
+/** A file saved from here keeps its surface's ID in its name, so it goes back exactly where it was. */
+const savedAs=(s,name="")=>name.startsWith(s.id+".original") ? "original" : name.startsWith(s.id+".finished") ? "finished" : null;
+
 const take=safely(async file=>{
-  if (!file) return;
-  const s=surface,from=project;
-  if (!s) return;
-  const {image}=await call("picture",file,true);
+  if (!file || !surface) return;
+  await put(surface,file);
+  rail();panel();
+});
+async function put(s,file) {
+  const from=project;
+  const {image,width,height}=await call("picture",file,true);
   if (project!==from) return;
   const old=from.designs[s.id];
   const tile=s.fill==="tile";
+  // An edited original may have a new name. It still has the original's shape.
+  const layout=savedAs(s,file.name) ?? (file.name && width*s.pixels[1]===height*s.pixels[0] ? old?.layout : null);
   project.designs[s.id]={key:s.key,image,size:s.fill!=="place" ? 100 : old?.size ?? 90,x:old?.x ?? 0,y:old?.y ?? 0,
     ...(tile ? {repeat:old?.repeat ?? 1} : {}),...(old?.recolour ? {recolour:true} : {}),
     ...(s.draw==="solid" ? {background:old?.background ?? "#17325c"} : {}),
     ...(s.draw==="stencil" ? {ink:old?.ink ?? "shape"} : {})};
-  setOriginal(false);changed();
+  if (layout) lay(project.designs[s.id],layout);
+  say("");setOriginal(false);changed();
   await render(s);
-  if (project!==from) return;
-  rail();panel();
-});
+}
+function lay(d,layout) {Object.assign(d,{size:100,x:0,y:0,layout},d.repeat ? {repeat:1} : {});}
 
 /** A small picture of one colour, for painting a wall or the grass without drawing anything. */
 async function plain(colour) {
@@ -242,6 +256,14 @@ async function plain(colour) {
   g.fillStyle=colour;g.fillRect(0,0,16,16);
   await take(await c.convertToBlob({type:"image/png"}));
 }
+
+/** Keep a picture on this computer. The browser never replaces a file in the downloads folder. */
+const keep=safely(async design=>{
+  const s=surface,{png,name}=await call("art",{park:park.park,surface:s.id,design});
+  const a=el("a",{href:"data:image/png;base64,"+png,download:name});
+  a.click();
+  say(design ? "Saved "+name+" to your downloads." : "Saved "+name+" to your downloads. It is the game's art, for your own use. Edit it, then drop it here again.",true);
+});
 
 function slider(label,name,min,max,unit) {
   const d=project.designs[surface.id],out=el("span",{className:"value",textContent:d[name]+unit});
@@ -268,12 +290,18 @@ function panel() {
     d && el("button",{textContent:"Remove",onclick:safely(async()=>{delete project.designs[s.id];await update();rail();panel();})})));
   if (tile || sky) drop.append(el("label",{className:"plain"},"or one colour",
     el("input",{type:"color",value:d?.background ?? "#2d5a8c",onchange:e=>plain(e.target.value)})));
+  drop.append(el("div",{className:"row"},el("button",{textContent:"Save original",onclick:()=>keep()}),
+    d && !untouched.has(s.id) && el("button",{textContent:"Save yours",title:"The finished picture as it goes into the pack",onclick:()=>keep(d)})));
   drop.addEventListener("dragover",e=>{e.preventDefault();drop.classList.add("over");});
   drop.addEventListener("dragleave",()=>drop.classList.remove("over"));
   drop.addEventListener("drop",e=>{e.preventDefault();drop.classList.remove("over");take(e.dataTransfer.files[0]);});
 
   const controls=el("div",{className:"controls"});
-  if (d && !sky) {
+  if (d) controls.append(el("label",{className:"checkline"},el("input",{type:"checkbox",checked:!!d.layout,
+    onchange:e=>{if (e.target.checked) lay(d,"original"); else delete d.layout;update();panel();}}),"Same layout as the original"));
+  if (d?.layout) controls.append(el("small",{textContent:untouched.has(s.id) ? "This is the unchanged original. It is left out of the pack, so nothing changes here." :
+    "It lies exactly where the original lies. For your own art, turn this off to place it freely."}));
+  if (d && !d.layout && !sky) {
     controls.append(tile ? slider("Copies, top to bottom","repeat",1,8,"") : slider("Size","size",10,400,"%"),
       slider("Left and right","x",-100,100,"%"),slider("Up and down","y",-100,100,"%"));
     if (s.draw==="solid") controls.append(el("label",{className:"field"},el("span",{textContent:"Board colour"}),
@@ -299,6 +327,8 @@ function panel() {
       el("p",{},el("b",{textContent:"Seen: "}),s.copies),
       tile && el("p",{className:"warn"},el("b",{textContent:"Repeats. "}),
         "Use a picture whose edges meet, like brick or leaves. "+(s.facing==="straight" ? "" : "Some copies are mirrored, so avoid words.")),
+      s.original.length>0 && el("p",{className:d?.layout==="original" ? "warn" : ""},el("b",{textContent:"Editing the original: "}),
+        s.original.join(" ")+" Unchanged, it comes back exactly."),
       others.length>0 && el("p",{className:"warn"},el("b",{textContent:"Shared. "}),
         "The game uses the same picture in "+others.join(", ")+", so it changes there too."),
       s.idle.length>0 && el("p",{},el("b",{textContent:"Stored, never shown: "}),s.idle.join(", ")+". Nothing changes there."),
@@ -314,7 +344,7 @@ function showOriginal(on) {original=on;$("compare").setAttribute("aria-pressed",
 function setOriginal(on) {
   showOriginal(on);
   walls.original(on);
-  for (const s of [...park.surfaces,...park.edge ? [park.edge] : []]) safely(()=>view.show(s,on ? null : previews.get(s.id) ?? null))();
+  for (const s of [...park.surfaces,...park.edge ? [park.edge] : []]) safely(()=>show(s,on ? null : shown(s)))();
 }
 
 function download(text,name) {
@@ -439,11 +469,59 @@ const visit=safely(async()=>{
   });
 });
 
+/** Every picture of the park in a new folder, and edited ones back from it. */
+$("originals").addEventListener("click",()=>dialog("Original pictures",(form,close)=>{
+  let folder="";
+  const mine=()=>park.surfaces.filter(s=>project.designs[s.id] && !untouched.has(s.id)).length;
+  const name=el("input",{type:"text",value:park.name+" originals",maxLength:60}),status=el("div",{role:"status"});
+  const what=el("select",{onchange:()=>{name.value=what.value==="mine" ? fileName().slice(0,40)+" pictures" : park.name+" originals";}},
+    el("option",{value:"original",textContent:`The game's ${park.surfaces.length} original pictures`}),
+    mine()>0 && el("option",{value:"mine",textContent:"Your finished pictures"}));
+  const go=el("button",{type:"button",className:"main",textContent:"Save pictures",onclick:async()=>{
+    go.disabled=true;
+    try {
+      const r=await call("save-pictures",{project,mine:what.value==="mine",folder,name:name.value.trim()});
+      status.replaceChildren(el("p",{textContent:`Saved ${r.pictures.length} pictures:`}),el("p",{className:"path",textContent:r.folder}));
+    } catch (e) {status.textContent=e.message;}
+    go.disabled=false;
+  }});
+  form.append(el("p",{textContent:"Saves PNG files in the original size, to edit in Photoshop or any other drawing program. The originals are the game's art and for your own use. A pack made from them holds the game's art too."}),
+    el("label",{},"Pictures",what),el("label",{},"New folder name",name),
+    el("div",{},el("b",{textContent:"Put it in"}),browser(false,p=>{folder=p;status.replaceChildren();})),status,
+    el("p",{textContent:"Edited some? Choose the files here. Each one goes back to its own surface by its name. Unchanged ones are skipped."}),
+    el("div",{className:"end"},el("button",{type:"button",textContent:"Bring edited files back",onclick:()=>{close();$("edited").click();}}),
+      el("button",{type:"button",textContent:"Close",onclick:close}),go));
+}));
+$("edited").addEventListener("change",safely(async e=>{
+  const files=[...e.target.files];e.target.value="";
+  const from=project,done=[],same=[],other=[],bad=[];
+  let last=null;
+  busy("Opening your pictures…");
+  try {
+    for (const f of files) {
+      const s=park.surfaces.find(x=>savedAs(x,f.name));
+      if (!s) {other.push(f.name);continue;}
+      const old=project.designs[s.id];
+      try {await put(s,f);} catch (e) {bad.push(f.name+": "+e.message);continue;}
+      if (project!==from) return;
+      if (!untouched.has(s.id)) {done.push(s.name);last=s;continue;}
+      // An unchanged file says nothing about this surface, so what was there stays.
+      if (old) project.designs[s.id]=old; else delete project.designs[s.id];
+      await render(s);same.push(s.name);
+    }
+  } finally {busy();}
+  if (last) select(last); else {rail();panel();}
+  say([done.length ? `Opened ${done.length} edited ${done.length===1 ? "picture" : "pictures"}: ${done.join(", ")}.` : "No edited pictures found.",
+    same.length && `Skipped ${same.length} unchanged.`,
+    ...bad,other.length && `Not from ${park.name}: ${other.slice(0,3).join(", ")}${other.length>3 ? " and "+(other.length-3)+" more" : ""}.`].filter(Boolean).join(" "),!bad.length && !other.length && done.length>0);
+}));
+
 $("export").addEventListener("click",()=>dialog("Export texture pack",(form,close)=>{
   let folder="";
   const name=el("input",{type:"text",value:fileName().slice(0,50)+" "+park.name,maxLength:60});
   const status=el("div",{role:"status"});
-  const affected=park.surfaces.filter(s=>project.designs[s.id]);
+  const affected=park.surfaces.filter(s=>project.designs[s.id] && !untouched.has(s.id));
+  const ours=affected.filter(s=>project.designs[s.id].layout==="original");
   const check=el("button",{type:"button",textContent:"Check for other packs here",onclick:async()=>{
     try {
       const found=await call("conflicts",{project,folder});
@@ -467,8 +545,10 @@ $("export").addEventListener("click",()=>dialog("Export texture pack",(form,clos
   }});
   
   form.append(el("p",{textContent:`This changes how ${park.name} looks. Play stays the same.`+(walls.changed() ? " The changed wall is not in the pack. Build a private copy for that." : "")}),
-    el("ul",{},...affected.map(s=>el("li",{},el("b",{textContent:s.name}),s.blank.length ? " (also clears the leftover original art under it)" : "",
+    el("ul",{},...affected.map(s=>el("li",{},el("b",{textContent:s.name}),s.blank.length && !project.designs[s.id].layout ? " (also clears the leftover original art under it)" : "",
       elsewhere(s).length ? ". The same picture is also used in "+elsewhere(s).join(", ")+", so it changes there too." : ". Not used anywhere else we found."))),
+    ...ours.length ? [el("p",{textContent:(ours.length===affected.length ? "These pictures are" : ours.map(s=>s.name).join(", ")+(ours.length===1 ? " is" : " are"))+
+      " made from the game's own art, so keep this pack for your own use."})] : [],
     el("label",{},"New folder name",name),el("div",{},el("b",{textContent:"Put it in"}),browser(false,p=>{folder=p;status.replaceChildren();})),
     status,el("div",{className:"end"},check,el("button",{type:"button",textContent:"Cancel",onclick:close}),go));
 }));

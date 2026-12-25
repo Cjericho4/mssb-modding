@@ -33,6 +33,16 @@ pub enum Ink {
     Light,
 }
 
+/// Pictures that already have the layout of the game's own texture. They go back pixel for pixel, without the usual fitting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Layout {
+    /// The game's own picture, unchanged or edited. It is the game's art.
+    Original,
+    /// A finished picture that this editor saved from the user's own art.
+    Finished,
+}
+
 /// One picture placed on one surface.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,9 +70,12 @@ pub struct Design {
     /// their original colour. Only for surfaces with such spots.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recolour: Option<bool>,
+    /// Set for a picture saved from the game or from this editor. Left out, the picture is fitted to the surface.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<Layout>,
 }
 
-/// A saved design for one park. It holds no paths and no game data.
+/// A saved design for one park. It holds the user's pictures, and no paths.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Project {
@@ -220,6 +233,11 @@ impl Design {
         {
             return err("The repeat setting does not fit this surface.");
         }
+        if self.layout.is_some()
+            && (self.size, self.x, self.y, self.repeat.unwrap_or(1)) != (100, 0, 0, 1)
+        {
+            return err("A picture with the original's layout cannot be moved, sized or repeated.");
+        }
         if s.fill == Fill::Sky && (self.size, self.x, self.y) != (100, 0, 0) {
             return err("A sky picture always covers the whole sky.");
         }
@@ -255,6 +273,15 @@ impl Design {
             return err("The saved picture is damaged.");
         };
         picture(&bytes)
+    }
+
+    /// Width and height of the picture, without unpacking it.
+    pub fn pixels(&self) -> Result<(usize, usize)> {
+        let bytes = STANDARD.decode(&self.image).unwrap_or_default();
+        match png::Decoder::new(std::io::Cursor::new(&bytes)).read_info() {
+            Ok(r) => Ok((r.info().width as usize, r.info().height as usize)),
+            Err(_) => err("The saved picture is damaged."),
+        }
     }
 
     /// Whole copies of the picture across and down one repeat of the surface, as close to its real
@@ -301,11 +328,14 @@ impl Design {
                 })
                 .collect(),
         };
-        let (tile, sky) = (s.fill == Fill::Tile, s.fill == Fill::Sky);
+        let laid = self.layout.is_some();
+        let (tile, sky) = (s.fill == Fill::Tile, s.fill == Fill::Sky && !laid);
         let [board_w, board_h] = board;
         let fit = (board_w / sw as f32).min(board_h / sh as f32) * self.size as f32 / 100.0;
         let (mut art_w, mut art_h) = (fit * sw as f32, fit * sh as f32);
-        if tile {
+        if laid {
+            (art_w, art_h) = (board_w, board_h);
+        } else if tile {
             let (across, down) = self.copies(s, board, sw, sh);
             (art_w, art_h) = (board_w / across as f32, board_h / down as f32);
         }
@@ -337,14 +367,24 @@ impl Design {
             .map(|c| c.map(|v| v as f32 / 255.0));
         let mut out = Vec::with_capacity(w * h * 4);
         let mut visible = false;
+        // The same size and the same layout: no pixel needs mixing.
+        let exact = laid && (source.w, source.h) == (w, h);
         for y in 0..h {
             for x in 0..w {
                 let mut p = [0.0; 4];
-                let inside = s.keep_clear.iter().all(|&[l, t, r, b]| {
-                    let (u, v) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
-                    u < l || u >= r || v < t || v >= b
-                });
-                if inside {
+                let inside = self.layout == Some(Layout::Original)
+                    || s.keep_clear.iter().all(|&[l, t, r, b]| {
+                        let (u, v) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+                        u < l || u >= r || v < t || v >= b
+                    });
+                if exact && inside {
+                    let column = if s.facing == Facing::Mirrored {
+                        w - 1 - x
+                    } else {
+                        x
+                    };
+                    p = source.px[y * w + column];
+                } else if inside {
                     for i in 0..4 {
                         let (dx, dy) = (0.25 + 0.5 * (i % 2) as f32, 0.25 + 0.5 * (i / 2) as f32);
                         let column = if s.facing == Facing::Mirrored {
@@ -360,7 +400,12 @@ impl Design {
                         } else {
                             v
                         };
-                        let q = source.sample(u, v, tile || sky);
+                        let q = if laid && !tile {
+                            let (a, b) = (0.5 / source.w as f32, 0.5 / source.h as f32);
+                            source.sample(u.clamp(a, 1.0 - a), v.clamp(b, 1.0 - b), false)
+                        } else {
+                            source.sample(u, v, tile || sky)
+                        };
                         (0..4).for_each(|k| p[k] += q[k] / 4.0);
                     }
                 }
@@ -389,7 +434,8 @@ impl Design {
                 });
             }
         }
-        if !visible {
+        // An original may be a faint light, or a shape that is nearly empty.
+        if !visible && !laid {
             return err(match s.draw {
                 Draw::Glow => format!(
                     "Nothing would show on {}. The game adds this picture's light to the grass, so black is invisible. Use bright colours, or move the picture back into view.",
@@ -423,19 +469,6 @@ impl Design {
     /// The exported PNG.
     pub fn png(&self, s: &Surface, w: usize, h: usize) -> Result<Vec<u8>> {
         rgba_png(w, h, &self.compose(s, w, h)?)
-    }
-
-    /// One of the surface's textures as exported, and for a picture the game also draws from smaller versions, each half-size
-    /// version down to one pixel. Without them the far grass would flicker.
-    pub fn levels(
-        &self,
-        s: &Surface,
-        board: [f32; 2],
-        w: usize,
-        h: usize,
-        smaller: bool,
-    ) -> Result<Vec<Vec<u8>>> {
-        chain(self.compose_on(s, board, w, h)?, w, h, smaller)
     }
 }
 
@@ -521,6 +554,34 @@ pub fn chain(px: Vec<u8>, w: usize, h: usize, smaller: bool) -> Result<Vec<Vec<u
         out.push(rgba_png(w, h, &px)?);
     }
     Ok(out)
+}
+
+/// A picture stretched to another size, smoothly. The same size gives the same pixels.
+pub(crate) fn stretch(px: &[u8], from: (usize, usize), (w, h): (usize, usize)) -> Vec<u8> {
+    if from == (w, h) {
+        return px.to_vec();
+    }
+    let source = Source {
+        w: from.0,
+        h: from.1,
+        px: px
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| p.map(f32::from))
+            .collect(),
+    };
+    (0..w * h)
+        .flat_map(|i| {
+            let at = |v: usize, n: usize, m: usize| {
+                let edge = 0.5 / m as f32;
+                ((v as f32 + 0.5) / n as f32).clamp(edge, 1.0 - edge)
+            };
+            source
+                .sample(at(i % w, w, from.0), at(i / w, h, from.1), false)
+                .map(|v| (v + 0.5) as u8)
+        })
+        .collect()
 }
 
 /// Average each two by two block, weighting colour by how solid it is.

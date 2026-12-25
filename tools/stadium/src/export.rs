@@ -1,8 +1,8 @@
 //! Writes a new texture-pack folder, all or nothing.
 use crate::{
-    catalog::Surface,
-    design::{self, Project},
-    game::{Game, Loaded},
+    catalog::{Edge, Surface},
+    design::{self, Design, Layout, Project},
+    game::{Game, Loaded, file_name},
     paths,
 };
 use mssb_clone_core::{Error, Result, custom_textures::rgba_png};
@@ -31,7 +31,7 @@ pub struct Conflict {
     pub file: String,
 }
 
-fn surfaces(project: &Project) -> Result<Vec<(&'static Surface, &crate::design::Design)>> {
+fn surfaces(project: &Project) -> Result<Vec<(&'static Surface, &Design)>> {
     let park = project.park()?;
     if project.designs.is_empty() {
         return err("Add a picture to at least one surface first.");
@@ -58,13 +58,26 @@ fn level_name(key: &str, level: usize) -> String {
 /// A texture name with its picture and smaller versions, largest first.
 pub type Levels = (&'static str, Vec<Vec<u8>>);
 
+/// A design and the surface it is on.
+pub type Side<'a> = Option<(&'a Design, &'static Surface)>;
+
+/// The user's grass and dirt beside the strip. An original without changes does not count.
+pub fn sides<'a>(loaded: &Loaded, project: &'a Project, e: Edge) -> Result<(Side<'a>, Side<'a>)> {
+    let side = |id: &str| -> Result<Side<'a>> {
+        match project.designs.get(id).zip(loaded.park.surface(id)) {
+            Some((d, s)) if !loaded.untouched(s, d)? => Ok(Some((d, s))),
+            _ => Ok(None),
+        }
+    };
+    Ok((side(e.grass)?, side(e.dirt)?))
+}
+
 /// The strip between grass and dirt, when either of them has changed.
 pub fn edge(loaded: &Loaded, project: &Project) -> Result<Option<Levels>> {
     let Some(e) = loaded.park.edge else {
         return Ok(None);
     };
-    let side = |id: &str| project.designs.get(id).zip(loaded.park.surface(id));
-    let (grass, dirt) = (side(e.grass), side(e.dirt));
+    let (grass, dirt) = sides(loaded, project, e)?;
     if grass.is_none() && dirt.is_none() {
         return Ok(None);
     }
@@ -85,22 +98,25 @@ pub fn build(game: &Game, project: &Project) -> Result<BTreeMap<String, Vec<u8>>
     let mut files = BTreeMap::new();
     let mut record = Vec::new();
     for (s, d) in chosen {
+        if loaded.untouched(s, d)? {
+            continue;
+        }
         let mut written = Vec::new();
         let main = std::iter::once((s.texture, s.key, s.size));
         for (texture, key, size) in main.chain(s.twins.iter().map(|t| (t.texture, t.key, t.size))) {
-            let (w, h) = loaded.pixels(s, texture)?;
-            for (i, png) in d
-                .levels(s, size, w, h, key.contains("_m_"))?
-                .into_iter()
-                .enumerate()
-            {
+            let p = loaded.finished(s, d, texture, size)?;
+            let levels = design::chain(p.px, p.w, p.h, key.contains("_m_"))?;
+            for (i, png) in levels.into_iter().enumerate() {
                 written.push((level_name(key, i), png));
             }
         }
+        // A second picture of the original art belongs to the original's layout.
+        let blank = if d.layout.is_some() { &[] } else { s.blank };
         record.push(serde_json::json!({
             "surface": s.id, "name": s.name, "file": written[0].0, "xxh64": format!("{:016x}", xxh64(&written[0].1, 0)),
             "alsoWrites": written[1..].iter().map(|(f, _)| f).collect::<Vec<_>>(),
-            "blanked": s.blank.iter().map(|b| format!("{}.png", b.key)).collect::<Vec<_>>(),
+            "blanked": blank.iter().map(|b| format!("{}.png", b.key)).collect::<Vec<_>>(),
+            "madeFromOriginal": d.layout == Some(Layout::Original),
             "alsoChanges": s.files.iter().filter(|f| **f != loaded.park.name).collect::<Vec<_>>(),
         }));
         for (file, png) in written {
@@ -108,7 +124,7 @@ pub fn build(game: &Game, project: &Project) -> Result<BTreeMap<String, Vec<u8>>
                 return err("Two designs would replace the same picture.");
             }
         }
-        for b in s.blank {
+        for b in blank {
             // Black adds no light, so the leftover original art disappears. Rio warns about
             // replacements whose size is not a whole multiple, so this one keeps the native size.
             let t = &loaded.version(s.variant)?.scene.images[b.texture].t;
@@ -117,6 +133,11 @@ pub fn build(game: &Game, project: &Project) -> Result<BTreeMap<String, Vec<u8>>
                 return err("Two designs would replace the same picture.");
             }
         }
+    }
+    if files.is_empty() {
+        return err(
+            "Every picture here is still the unchanged original, so there is nothing to export. Change one first.",
+        );
     }
     if let Some((key, levels)) = edge(&loaded, project)? {
         for (i, png) in levels.into_iter().enumerate() {
@@ -166,9 +187,15 @@ pub struct Written {
     pub pictures: Vec<String>,
 }
 
-/// Create `parent/name` with the finished pack. An existing name is never touched, and a failure
-/// leaves nothing behind.
-pub fn write(game: &Game, project: &Project, parent: &Path, name: &str) -> Result<Written> {
+fn taken<T>(target: &Path) -> Result<T> {
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    err(format!(
+        "\"{name}\" already exists there. Choose a new name. Nothing was changed."
+    ))
+}
+
+/// Check where a new folder should go, and that its name is free. The parent and the new folder.
+fn spot(game: &Game, parent: &Path, name: &str) -> Result<(PathBuf, PathBuf)> {
     folder_name(name)?;
     let Ok(parent) = paths::real(parent) else {
         return err("Choose an existing folder to export into.");
@@ -181,22 +208,78 @@ pub fn write(game: &Game, project: &Project, parent: &Path, name: &str) -> Resul
         return err("Choose a folder outside your game.");
     }
     let target = parent.join(name);
-    let taken = || {
-        err(format!(
-            "\"{name}\" already exists there. Choose a new name. Nothing was changed."
-        ))
-    };
     if fs::symlink_metadata(&target).is_ok() {
-        return taken();
+        return taken(&target);
     }
+    Ok((parent, target))
+}
+
+/// Names of the surfaces whose picture was made from the game's own art.
+pub fn from_originals(project: &Project) -> Result<Vec<&'static str>> {
+    let park = project.park()?;
+    let ours = project
+        .designs
+        .iter()
+        .filter(|(_, d)| d.layout == Some(Layout::Original));
+    Ok(ours
+        .filter_map(|(id, _)| Some(park.surface(id)?.name))
+        .collect())
+}
+
+/// Save pictures for editing into the new folder `parent/name`: the originals of the chosen surfaces, or with a design
+/// its finished pictures.
+pub fn save_pictures(
+    game: &Game,
+    loaded: &Loaded,
+    chosen: &[&Surface],
+    project: Option<&Project>,
+    parent: &Path,
+    name: &str,
+) -> Result<Written> {
+    let (parent, target) = spot(game, parent, name)?;
+    let mut files = BTreeMap::new();
+    for s in chosen {
+        let d = match project {
+            Some(p) => match p.designs.get(s.id) {
+                Some(d) => Some(d),
+                None => continue,
+            },
+            None => None,
+        };
+        files.insert(file_name(s, d), loaded.to_edit(s, d)?.png()?);
+    }
+    if files.is_empty() {
+        return err("There is no picture to save.");
+    }
+    place(&parent, &target, &files)?;
+    Ok(Written {
+        folder: target,
+        pictures: files.into_keys().collect(),
+    })
+}
+
+/// Create `parent/name` with the finished pack. An existing name is never touched, and a failure
+/// leaves nothing behind.
+pub fn write(game: &Game, project: &Project, parent: &Path, name: &str) -> Result<Written> {
+    let (parent, target) = spot(game, parent, name)?;
     let files = build(game, project)?;
+    place(&parent, &target, &files)?;
+    let pictures = files.into_keys().filter(|f| f != RECORD).collect();
+    Ok(Written {
+        folder: target,
+        pictures,
+    })
+}
+
+/// Put finished files into a new folder, all or nothing.
+fn place(parent: &Path, target: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<()> {
     // Removed automatically unless the rename below succeeds.
     let stage = tempfile::Builder::new()
         .prefix(".park-export-")
-        .tempdir_in(&parent)?;
+        .tempdir_in(parent)?;
     let inner = stage.path().join("pack");
     fs::create_dir(&inner)?;
-    for (file, bytes) in &files {
+    for (file, bytes) in files {
         let path = inner.join(file);
         let mut f = fs::File::create_new(&path)?;
         f.write_all(bytes)?;
@@ -206,20 +289,16 @@ pub fn write(game: &Game, project: &Project, parent: &Path, name: &str) -> Resul
         }
     }
     // Claim the name first: this fails if anything appeared there, even an empty folder.
-    if fs::create_dir(&target).is_err() {
-        return taken();
+    if fs::create_dir(target).is_err() {
+        return taken(target);
     }
     #[cfg(windows)]
-    fs::remove_dir(&target)?;
-    if let Err(e) = fs::rename(&inner, &target) {
-        let _ = fs::remove_dir(&target);
+    fs::remove_dir(target)?;
+    if let Err(e) = fs::rename(&inner, target) {
+        let _ = fs::remove_dir(target);
         return Err(e.into());
     }
-    let pictures = files.into_keys().filter(|f| f != RECORD).collect();
-    Ok(Written {
-        folder: target,
-        pictures,
-    })
+    Ok(())
 }
 
 /// Look through other packs for files that would compete with this design. Read-only.

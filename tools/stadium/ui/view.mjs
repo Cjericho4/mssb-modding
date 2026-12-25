@@ -186,18 +186,20 @@ export class ParkView {
     const swap=new Map(),gone=new Set();
     for (const [s,t] of this.own.values()) {
       for (const k of [s.key,...s.twins.map(x=>x.key)]) swap.set(k,t);
-      for (const x of s.blank) gone.add(x.key);
+      if (!t.userData.laid) for (const x of s.blank) gone.add(x.key);
     }
     for (const m of this.meshes) {
       m.material.uniforms.tex.value=[0,1,2].map(i=>{const k=m.userData.layers[i];return swap.get(k) ?? this.textures.get(k) ?? null;});
       m.visible=!m.userData.layers.some(k=>gone.has(k));
     }
   }
-  async show(surface,png) {
+  /** `laid`: the picture has the original's layout, so the original's second picture stays with it. */
+  async show(surface,png,laid=false) {
     const park=this.park,own=png ? await this.texture(png,surface.key.includes("_m_")) : null;
     // The park changed while the picture was being prepared.
     if (park!==this.park) {own?.dispose();return;}
     this.own.get(surface.id)?.[1].dispose();
+    if (own) own.userData.laid=laid;
     if (own) this.own.set(surface.id,[surface,own]); else this.own.delete(surface.id);
     this.dress();this.draw();
   }

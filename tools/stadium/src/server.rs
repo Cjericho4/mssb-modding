@@ -3,8 +3,8 @@ use crate::{
     catalog::{PARKS, Park, park},
     copy,
     design::{Design, MAX_PICTURE, Project, clean, picture},
-    export::{self, conflicts, write},
-    game::{Game, Loaded, Version},
+    export::{self, conflicts, save_pictures, write},
+    game::{Game, Loaded, Version, about_original, file_name},
     live,
     parkfile::ParkFile,
     paths, preflight, release,
@@ -189,6 +189,22 @@ struct CompareInput {
     check: String,
 }
 #[derive(Deserialize)]
+struct ArtInput {
+    park: String,
+    surface: String,
+    /// The finished picture of this design. Left out: the original.
+    design: Option<Design>,
+}
+#[derive(Deserialize)]
+struct SaveInput {
+    project: Project,
+    /// The design's finished pictures instead of the originals.
+    #[serde(default)]
+    mine: bool,
+    folder: String,
+    name: String,
+}
+#[derive(Deserialize)]
 struct ProjectInput {
     project: Project,
     #[serde(default)]
@@ -247,6 +263,7 @@ fn scene_json(l: &Loaded) -> Result<Value> {
             let mut v = json!(s);
             let (w, h) = l.pixels(s, s.texture)?;
             v["pixels"] = json!([w, h]);
+            v["original"] = json!(about_original(l.park, s));
             v["keys"] = json!(s.keys().collect::<Vec<_>>());
             Ok(v)
         })
@@ -744,8 +761,33 @@ impl Server {
                 let Some(s) = l.park.surface(&r.surface) else {
                     return err("Choose a surface.");
                 };
-                let (w, h) = l.pixels(s, s.texture)?;
-                Ok(json!({"png": STANDARD.encode(r.design.png(s, w, h)?)}))
+                r.design.check(s)?;
+                let png = l.finished(s, &r.design, s.texture, s.size)?.png()?;
+                Ok(json!({"png": STANDARD.encode(png), "untouched": l.untouched(s, &r.design)?}))
+            }
+            "/api/art" => {
+                let r: ArtInput = body(bytes)?;
+                let l = self.park(&r.park)?;
+                let Some(s) = l.park.surface(&r.surface) else {
+                    return err("Choose a surface.");
+                };
+                let d = r.design.as_ref();
+                d.map_or(Ok(()), |d| d.check(s))?;
+                Ok(
+                    json!({"png": STANDARD.encode(l.to_edit(s, d)?.png()?), "name": file_name(s, d)}),
+                )
+            }
+            "/api/save-pictures" => {
+                let r: SaveInput = body(bytes)?;
+                let l = self.park(r.project.park()?.id)?;
+                let state = lock(&self.state);
+                let Some(game) = &state.game else {
+                    return err("Choose your game first.");
+                };
+                let all: Vec<_> = l.park.surfaces.iter().collect();
+                let mine = r.mine.then_some(&r.project);
+                let done = save_pictures(game, &l, &all, mine, Path::new(&r.folder), &r.name)?;
+                Ok(json!(done))
             }
             "/api/edge" => {
                 let project = body::<ProjectInput>(bytes)?.project;

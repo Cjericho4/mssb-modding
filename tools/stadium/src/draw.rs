@@ -234,20 +234,6 @@ pub(crate) fn each<T: Sync, R: Send>(
     done.into_iter().map(|(_, r)| r).collect()
 }
 
-/// The user's picture on one texture of a surface, exactly as exported.
-fn made(
-    d: &Design,
-    s: &Surface,
-    key: &str,
-    board: [f32; 2],
-    (w, h): (usize, usize),
-) -> Result<Texture> {
-    Ok(Texture::new(
-        Pixels::new(w, h, &d.compose_on(s, board, w, h)?),
-        key.contains("_m_"),
-    ))
-}
-
 fn text(d: &Design) -> Result<String> {
     serde_json::to_string(d).map_err(|e| Error::new(e.to_string()))
 }
@@ -289,24 +275,33 @@ impl<'a> Scenery<'a> {
                     .park
                     .surface(id)
                     .ok_or_else(|| Error::new("Unknown surface.".into()))?;
-                parts.push((d, s, s.key, s.size, loaded.pixels(s, s.texture)?));
-                for t in s.twins {
-                    parts.push((d, s, t.key, t.size, loaded.pixels(s, t.texture)?));
+                if loaded.untouched(s, d)? {
+                    continue;
                 }
-                for b in s.blank {
+                parts.push((d, s, s.key, s.size, s.texture));
+                for t in s.twins {
+                    parts.push((d, s, t.key, t.size, t.texture));
+                }
+                for b in s.blank.iter().filter(|_| d.layout.is_none()) {
                     let id = xxh64(b"black", 0);
                     let make = || Ok(Texture::new(Pixels::plain(1, 1, [0, 0, 0, 255]), false));
                     own.insert(b.key, cache.get(id, make)?);
                 }
             }
-            let finished = each(&parts, |(d, s, key, board, size)| {
+            let finished = each(&parts, |(d, s, key, board, texture)| {
                 let id = xxh64(format!("{} {key} {}", s.id, text(d)?).as_bytes(), 1);
-                Ok((*key, cache.get(id, || made(d, s, key, *board, *size))?))
+                let make = || {
+                    let p = loaded.finished(s, d, *texture, *board)?;
+                    Ok(Texture::new(
+                        Pixels::new(p.w, p.h, &p.px),
+                        key.contains("_m_"),
+                    ))
+                };
+                Ok((*key, cache.get(id, make)?))
             })?;
             own.extend(finished);
             if let Some(e) = loaded.park.edge {
-                let side = |id: &str| project.designs.get(id).zip(loaded.park.surface(id));
-                let (grass, dirt) = (side(e.grass), side(e.dirt));
+                let (grass, dirt) = crate::export::sides(loaded, project, e)?;
                 if grass.is_some() || dirt.is_some() {
                     let part = |s: Option<(&Design, &Surface)>| {
                         s.map(|(d, _)| text(d))

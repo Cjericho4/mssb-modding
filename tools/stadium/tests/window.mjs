@@ -235,6 +235,46 @@ async function session(name,args,init) {
       await page.click("#night");
     } else await page.getByRole("button",{name:"Remove"}).click();
 
+    // An original comes back unchanged, edited, and in a folder with others.
+    await page.locator("nav .surface",{hasText:"Clouds"}).first().click();
+    const row=page.locator('nav .surface[aria-current="true"] small'),[own]=await Promise.all([page.waitForEvent("download"),page.click("text=Save original")]);
+    assert.equal(own.suggestedFilename(),"mario-clouds.original.png");
+    const stock=await readFile(await own.path());
+    await page.setInputFiles("#picture",{name:"mario-clouds.original (1).png",mimeType:"image/png",buffer:stock});
+    await page.getByText("This is the unchanged original.").waitFor();
+    assert.equal(await row.innerText(),"Original");
+    const edit=async()=>Buffer.from(await page.evaluate(async()=>{
+      const i=await createImageBitmap(document.getElementById("result")),x=new OffscreenCanvas(i.width,i.height),g=x.getContext("2d");
+      g.drawImage(i,0,0);g.fillStyle="#e040a0";g.fillRect(40,100,200,60);
+      return [...new Uint8Array(await (await x.convertToBlob({type:"image/png"})).arrayBuffer())];}));
+    const edited=await edit();
+    await page.setInputFiles("#picture",{name:"my clouds.png",mimeType:"image/png",buffer:edited});
+    await page.getByText("It lies exactly where the original lies.").waitFor();
+    assert.equal(await row.innerText(),"Your picture");
+    assert.ok(await page.getByLabel("Same layout as the original").isChecked());assert.equal(await page.getByRole("slider").count(),0);
+    if (name==="3D") assert.ok(await page.evaluate(()=>window.parkEditor.view.own.has("mario-clouds")));
+    await page.getByLabel("Same layout as the original").uncheck();await page.getByRole("slider",{name:"Copies"}).waitFor();
+    await page.getByRole("button",{name:"Remove"}).click();await page.getByText("Drop a PNG here").waitFor();
+    const all="All pictures "+name;
+    await page.route("**/api/save-pictures",r=>r.continue({postData:JSON.stringify({...r.request().postDataJSON(),folder:work})}));
+    await page.click("#originals");await page.getByLabel("New folder name").fill(all);
+    assert.doesNotMatch(await page.locator("#dialog").innerText(),/^(false|null|undefined)$/m);
+    await page.getByRole("button",{name:"Save pictures"}).click();await page.getByText("Saved 31 pictures:").waitFor();
+    await page.getByRole("button",{name:"Save pictures"}).click();await page.getByText("already exists there").waitFor();
+    await page.getByRole("button",{name:"Close",exact:true}).click();
+    const names=await readdir(join(work,all));assert.equal(names.length,31);
+    assert.deepEqual(await readFile(join(work,all,"mario-clouds.original.png")),stock);
+    const png=(name,buffer)=>({name,mimeType:"image/png",buffer}),saved31=n=>readFile(join(work,all,n));
+    await page.setInputFiles("#edited",[png("mario-grass.original.png",await saved31("mario-grass.original.png")),
+      png("mario-dirt.original.png",await saved31("mario-dirt.original.png")),png("mario-clouds.original.png",edited),png("dk-grass.original.png",stock)]);
+    await page.waitForFunction(()=>document.getElementById("message").textContent.includes("Opened 1 edited picture: "));
+    assert.match(await message(),/Skipped 2 unchanged\. Not from Mario Stadium: dk-grass/);
+    await page.click("#export");
+    assert.match(await page.locator("#dialog").innerText(),/made from the game's own art/);
+    assert.doesNotMatch(await page.locator("#dialog").innerText(),/^(false|null|undefined)$/m);
+    await page.getByRole("button",{name:"Cancel"}).click();
+    await page.getByRole("button",{name:"Remove"}).click();await page.getByText("Drop a PNG here").waitFor();
+
     // Save and reopen gives the same file.
     const save=async()=>{const [d]=await Promise.all([page.waitForEvent("download"),page.click("#save")]);return readFile(await d.path(),"utf8");};
     await page.locator("nav .surface",{hasText:"turf"}).click();

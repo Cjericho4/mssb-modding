@@ -1,9 +1,10 @@
 //! Opens the user's own disc read-only and proves each surface before it can be used.
 use crate::{
-    catalog::{DOL, FILES, Facing, PARKS, Park, STADIUM_FILES, Surface},
+    catalog::{DOL, Draw, FILES, Facing, PARKS, Park, STADIUM_FILES, Surface},
+    design::{Design, Layout, stretch},
     scene::{Batch, Scene},
 };
-use mssb_clone_core::{Error, Result, binary::Dol, disc::Disc};
+use mssb_clone_core::{Error, Result, binary::Dol, custom_textures::rgba_png, disc::Disc};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -256,6 +257,88 @@ pub struct Version {
     pub batches: Vec<Batch>,
 }
 
+/// Finished pixels, four bytes each.
+pub struct Picture {
+    /// Width.
+    pub w: usize,
+    /// Height.
+    pub h: usize,
+    /// Red, green, blue and alpha.
+    pub px: Vec<u8>,
+}
+
+impl Picture {
+    /// As a PNG file.
+    pub fn png(&self) -> Result<Vec<u8>> {
+        rgba_png(self.w, self.h, &self.px)
+    }
+}
+
+/// File name of a saved picture. `layout_of` reads it back.
+pub fn file_name(s: &Surface, d: Option<&Design>) -> String {
+    let kind = match d.map(|d| d.layout) {
+        None => "original",
+        Some(Some(Layout::Original)) => "original-edited",
+        Some(_) => "finished",
+    };
+    format!("{}.{kind}.png", s.id)
+}
+
+/// What a file name says about a picture for this surface. Copies like `dk-grass.original (1).png` count too.
+pub fn layout_of(s: &Surface, file: &str) -> Option<Layout> {
+    let rest = file.strip_prefix(s.id)?;
+    if rest.starts_with(".original") {
+        Some(Layout::Original)
+    } else {
+        rest.starts_with(".finished").then_some(Layout::Finished)
+    }
+}
+
+/// What to know before editing the original of a surface and bringing it back.
+pub fn about_original(p: &Park, s: &Surface) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut say = |yes: bool, text: String| {
+        if yes {
+            out.push(text);
+        }
+    };
+    say(
+        !s.twins.is_empty(),
+        format!(
+            "The game has {} different pictures here, and the main one is saved. When you edit it, it replaces all of them.",
+            1 + s.twins.len()
+        ),
+    );
+    say(
+        !s.blank.is_empty(),
+        match s.draw {
+            Draw::Stencil => {
+                "The game also lays a soft tint over this mark. The tint keeps its original shape."
+            }
+            _ => "The game also draws a shadow behind it. The shadow keeps its original shape.",
+        }
+        .into(),
+    );
+    say(
+        !s.keep_clear.is_empty(),
+        "The game uses the parts named above in another place too, so they always stay original."
+            .into(),
+    );
+    say(
+        p.edge.is_some_and(|e| [e.grass, e.dirt].contains(&s.id)),
+        "When you edit it, the ragged edge between grass and dirt is drawn again from your picture.".into(),
+    );
+    say(
+        s.draw == Draw::Stencil,
+        "Only the shape is saved, in white. The game has no colours in it.".into(),
+    );
+    say(
+        s.draw == Draw::Glow,
+        "The game adds this picture's light to the grass, so the file looks dark or strange on its own.".into(),
+    );
+    out
+}
+
 /// A verified park.
 pub struct Loaded {
     /// Catalog entry.
@@ -274,6 +357,91 @@ impl Loaded {
             (1, Some(night)) => Ok(night),
             _ => err("This park has no night version."),
         }
+    }
+
+    /// The game's own pixels of one of a surface's textures. A grass mark is white, because only its shape is used.
+    pub fn original(&self, s: &Surface, texture: usize) -> Result<Picture> {
+        let scene = &self.version(s.variant)?.scene;
+        let image = &scene.images[texture];
+        let mut px = image.rgba(&scene.data)?;
+        if s.draw == Draw::Stencil {
+            for p in px.as_chunks_mut::<4>().0 {
+                p[..3].fill(255);
+            }
+        }
+        Ok(Picture {
+            w: image.t.w,
+            h: image.t.h,
+            px,
+        })
+    }
+
+    /// Whether this is the game's own picture without any change. Then nothing is replaced at all, so the surface, its
+    /// other pictures and the grass edge stay exactly as they are.
+    pub fn untouched(&self, s: &Surface, d: &Design) -> Result<bool> {
+        if d.layout.is_none() {
+            return Ok(false);
+        }
+        let own = self.original(s, s.texture)?;
+        Ok(d.pixels()? == (own.w, own.h) && self.finished(s, d, s.texture, s.size)?.px == own.px)
+    }
+
+    /// The exact picture that is exported for one of a surface's textures. `board` is the size of one repeat of it.
+    pub fn finished(
+        &self,
+        s: &Surface,
+        d: &Design,
+        texture: usize,
+        board: [f32; 2],
+    ) -> Result<Picture> {
+        let (w, h) = self.pixels(s, texture)?;
+        if d.layout.is_none() {
+            let px = d.compose_on(s, board, w, h)?;
+            return Ok(Picture { w, h, px });
+        }
+        // As many pixels as the picture has, in whole steps of the original, up to the usual size.
+        let own = self.original(s, texture)?;
+        let (sw, sh) = d.pixels()?;
+        let k = (1..s.scale)
+            .find(|k| own.w * k >= sw && own.h * k >= sh)
+            .unwrap_or(s.scale);
+        let (w, h) = (own.w * k, own.h * k);
+        let mut px = d.compose_on(s, board, w, h)?;
+        if d.layout == Some(Layout::Finished) {
+            return Ok(Picture { w, h, px });
+        }
+        let base = stretch(&own.px, (own.w, own.h), (w, h));
+        for (i, (p, own)) in (px.as_chunks_mut::<4>().0.iter_mut())
+            .zip(base.as_chunks::<4>().0)
+            .enumerate()
+        {
+            let (u, v) = (
+                ((i % w) as f32 + 0.5) / w as f32,
+                ((i / w) as f32 + 0.5) / h as f32,
+            );
+            // The game uses these spots somewhere else, so they always stay as they are. And a clear pixel has a
+            // colour too, which most drawing programs throw away.
+            let reused = |[l, t, r, b]: &[f32; 4]| (*l..*r).contains(&u) && (*t..*b).contains(&v);
+            if s.keep_clear.iter().any(reused) || p[3] == 0 && own[3] == 0 {
+                *p = *own;
+            }
+        }
+        Ok(Picture { w, h, px })
+    }
+
+    /// A picture to save for editing: the original, or the finished picture of a design. It has the size of the texture
+    /// and is turned the way it is seen in the park.
+    pub fn to_edit(&self, s: &Surface, d: Option<&Design>) -> Result<Picture> {
+        let mut p = match d {
+            Some(d) => self.finished(s, d, s.texture, s.size)?,
+            None => self.original(s, s.texture)?,
+        };
+        if s.facing == Facing::Mirrored {
+            for row in p.px.chunks_exact_mut(4 * p.w) {
+                row.as_chunks_mut::<4>().0.reverse();
+            }
+        }
+        Ok(p)
     }
 
     /// Exported size in pixels of one of a surface's textures.

@@ -15,6 +15,8 @@ What each picture covers, whether Park Editor can change it, what else shares it
 A surface can cover several pictures. For example, the outfield wall of Mario Stadium has two, and changing the grass also redraws the ragged
 edge around the dirt.
 
+Saving a surface's original gives its main picture, one file for each of the 114 surfaces. These are the game's art, for your own use.
+
 ## How it was checked in the game
 
 1. Every picture of a park was replaced by a test picture with its own number, an F for direction and a red left edge. A private, offline Rio run
