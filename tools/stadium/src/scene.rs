@@ -162,33 +162,6 @@ impl Image {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::blocks;
-
-    #[test]
-    fn blocks_are_mixed_like_the_console() {
-        let block = |c0: u16, c1: u16| {
-            let mut b = [c0.to_be_bytes(), c1.to_be_bytes()].concat();
-            b.extend([0x1b; 4]); // every row uses the four colours in order
-            b.repeat(4)
-        };
-        let row = |b: &[u8]| blocks(b, 8, 8).unwrap()[..16].to_vec();
-        // Red to blue: 5 to 3 and 3 to 5.
-        assert_eq!(
-            row(&block(0xf800, 0x001f)),
-            [
-                255, 0, 0, 255, 0, 0, 255, 255, 159, 0, 95, 255, 95, 0, 159, 255
-            ]
-        );
-        // The other order has one mixed colour, and a clear one with the same colour.
-        assert_eq!(
-            row(&block(0x001f, 0xf800))[8..],
-            [127, 0, 127, 255, 127, 0, 127, 0]
-        );
-    }
-}
-
 /// A texture layer of a batch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Layer {
@@ -592,5 +565,32 @@ impl Scene {
             .chain(&effects)
             .map(|i| i.name(&self.data))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::blocks;
+
+    #[test]
+    fn blocks_are_mixed_like_the_console() {
+        let block = |c0: u16, c1: u16| {
+            let mut b = [c0.to_be_bytes(), c1.to_be_bytes()].concat();
+            b.extend([0x1b; 4]); // every row uses the four colours in order
+            b.repeat(4)
+        };
+        let row = |b: &[u8]| blocks(b, 8, 8).unwrap()[..16].to_vec();
+        // Red to blue: 5 to 3 and 3 to 5.
+        assert_eq!(
+            row(&block(0xf800, 0x001f)),
+            [
+                255, 0, 0, 255, 0, 0, 255, 255, 159, 0, 95, 255, 95, 0, 159, 255
+            ]
+        );
+        // The other order has one mixed colour, and a clear one with the same colour.
+        assert_eq!(
+            row(&block(0x001f, 0xf800))[8..],
+            [127, 0, 127, 255, 127, 0, 127, 0]
+        );
     }
 }
