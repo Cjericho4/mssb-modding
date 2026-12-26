@@ -74,7 +74,7 @@ async function check(which) {
 // ---- choosing folders and files ----
 const titles = {
   sluggers: ['Mario Super Sluggers: disc image or unpacked folder', 'Use this folder'],
-  tool: ['DolphinTool (Windows: beside Dolphin.exe or Rio's program. Mac: the Dolphin app, 2612 or newer)', ''],
+  tool: ["DolphinTool (Windows: beside Dolphin.exe or Rio's program. Mac: the Dolphin app, 2612 or newer)", ''],
   baseball: ['Disc image of Mario Superstar Baseball', ''],
   exports: ['Folder for the Blender files', 'Use this folder'],
   mod: ['Folder for the mod', 'Use this folder'],

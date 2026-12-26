@@ -105,6 +105,17 @@ fn clear_refusals() {
         let e = v["error"].as_str().unwrap();
         assert!(got == *code && e.contains(text), "{args:?}: {got} {e}");
     }
+    // a Wii image of the right game: fine with a DolphinTool, of no use without one
+    let (code, v) = json(&["check", &p("sluggers.iso"), "--dolphin-tool", &p("tool")]);
+    assert!(code == 0 && v["ok"] == true && v["sluggers"]["complete"] == false && v["sluggers"]["dolphin_tool"].is_string(), "{v}");
+    let empty = d.join("empty home");
+    std::fs::create_dir(&empty).unwrap();
+    let mut c = Command::new(env!("CARGO_BIN_EXE_sluggers-characters"));
+    c.args(["check", &p("sluggers.iso"), "--json"]).env("HOME", &empty).env("USERPROFILE", &empty).env("PATH", &empty);
+    let v: Value = serde_json::from_slice(&c.output().unwrap().stdout).unwrap();
+    if v["sluggers"]["dolphin_tool"].is_null() {
+        assert!(v["exit_code"] == 3 && v["ok"] == false && v["error"].as_str().unwrap().contains("DolphinTool"), "{v}");
+    }
     let (code, v) = json(&["verify", &p("mine.txt")]);
     assert_eq!((code, &v["ok"]), (1, &Value::Bool(false)));
     assert!(!d.join("o").exists(), "nothing stays behind after a refusal");
@@ -172,10 +183,10 @@ fn nothing_from_a_game_inside() {
         }
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for d in ["src", "data", "ui"] {
+    for d in ["src", "data", "ui", "../loader"] {
         walk(&root.join(d), &mut |p| {
             let kind = p.extension().unwrap_or_default().to_str().unwrap();
-            assert!(["rs", "json", "html", "css", "js", "ttf", "txt"].contains(&kind), "{}", p.display());
+            assert!(["rs", "json", "html", "css", "js", "ttf", "txt", "c", "h", "s", "py", "md", ""].contains(&kind), "{}", p.display());
             if kind == "ttf" || p.ends_with("loader.json") {
                 return;
             }

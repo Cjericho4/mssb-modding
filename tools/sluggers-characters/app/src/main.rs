@@ -34,7 +34,7 @@ Both discs are only read. The program never uses the internet.
 
 MSSB, SLUGGERS = your disc images (.iso, .rvz and the others that Dolphin reads). SLUGGERS can also be the folder of the unpacked disc.
 A Wii disc is locked. Only your own Dolphin can open it: its DolphinTool copies the image to .rvz inside the --out folder, 1.3 GB for a
-short time. The program finds the tool itself, or: --dolphin-tool PATH with \"export\" and \"build\". An .rvz with Zstandard needs no tool.
+short time. The program finds the tool itself, or: --dolphin-tool PATH with \"check\", \"export\" and \"build\". An .rvz with Zstandard needs no tool.
 --json with any command: one JSON object instead of text.
 Exit codes: 0 done, 1 finished but something does not match, 2 wrong command line, 3 a disc, folder or name is not right,
 4 cannot write, 5 a fault in this program.
@@ -107,8 +107,20 @@ impl Steps {
 }
 const KEEP: &str = "It contains Nintendo's work and is for you alone: do not share or upload it.";
 
+/// An image that only Dolphin can open: with which tool? Without one it cannot be used, however right it looks.
+fn later(l: &Line, game: &str, v: &mut Value) -> Res<bool> {
+    let tool = dolphin::find(l.get("--dolphin-tool").map(Path::new))?.map(|t| t.to_string());
+    l.say(match &tool {
+        Some(t) => format!("{game:<26} looks right. It is checked completely when it is used, with DolphinTool: {t}"),
+        None => format!("{game:<26} looks right, but it cannot be opened yet: DolphinTool is missing"),
+    });
+    let found = tool.is_some();
+    v["dolphin_tool"] = tool.into();
+    v["ok"] = found.into();
+    Ok(found)
+}
 fn check(l: &Line) -> Res<(i32, Value)> {
-    let (mut ok, mut out) = (true, json!({}));
+    let (mut ok, mut openable, mut out) = (true, true, json!({}));
     for d in &l.words {
         let p = Path::new(d);
         let wii = if p.is_file() {
@@ -116,21 +128,18 @@ fn check(l: &Line) -> Res<(i32, Value)> {
         } else {
             ![".iso", ".gcm", ".rvz"].iter().any(|e| d.to_lowercase().ends_with(e))
         };
-        let later = "looks right. It needs your DolphinTool, so it is only checked completely when it is used";
         if !wii {
-            let v = make::check_baseball(p)?;
-            l.say(format!("Mario Superstar Baseball   {}", if v["complete"] == true { "OK, clean USA disc (GYQE01)" } else { later }));
+            let mut v = make::check_baseball(p)?;
+            if v["complete"] == false {
+                openable &= later(l, "Mario Superstar Baseball", &mut v)?;
+            } else {
+                l.say("Mario Superstar Baseball   OK, clean USA disc (GYQE01)");
+            }
             out["baseball"] = v;
         } else {
             let (good, mut v) = make::check_sluggers(p)?;
             if v["complete"] == false {
-                l.say(format!("Mario Super Sluggers       {later}"));
-                let tool = dolphin::find(None)?.map(|t| t.to_string());
-                l.say(match &tool {
-                    Some(t) => format!("DolphinTool: {t}"),
-                    None => format!("DolphinTool was not found. {}", dolphin::BY_HAND),
-                });
-                v["dolphin_tool"] = tool.into();
+                openable &= later(l, "Mario Super Sluggers", &mut v)?;
                 out["sluggers"] = v;
                 continue;
             }
@@ -150,7 +159,15 @@ fn check(l: &Line) -> Res<(i32, Value)> {
             out["sluggers"] = v;
         }
     }
-    out["ok"] = ok.into();
+    out["ok"] = (ok && openable).into();
+    if !openable {
+        let why = dolphin::missing().to_string();
+        if !l.json {
+            eprintln!("STOP: {why}");
+        }
+        out["error"] = why.into();
+        return Ok((3, out));
+    }
     Ok((if ok { 0 } else { 1 }, out))
 }
 fn list(l: &Line) -> Res<(i32, Value)> {
@@ -322,7 +339,7 @@ fn numbers(l: &Line) -> Res<(i32, Value)> {
 
 type Command = (&'static str, usize, usize, &'static [&'static str], &'static [&'static str], fn(&Line) -> Res<(i32, Value)>);
 const COMMANDS: [Command; 8] = [
-    ("check", 1, 2, &[], &[], check),
+    ("check", 1, 2, &["--dolphin-tool"], &[], check),
     ("list", 0, 1, &[], &[], list),
     ("export", 2, 99, &["--out", "--clips", "--fps", "--bat", "--glove", "--dolphin-tool"], &[], export_),
     ("build", 2, 2, &["--out", "--characters", "--numbers", "--jobs", "--dolphin-tool"], &["--stock-hitboxes"], build),

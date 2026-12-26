@@ -16,10 +16,15 @@ A Wii disc is encrypted. The program does not contain what unlocks it: your own 
 | `DEVELOPING.md` | for people who want to work on the program |
 | `checksums` | SHA-256 of everything that comes out, to compare two computers. No game files |
 | `app` | the source code, in Rust. `cargo build --release` makes the program |
+| `loader` | the source of the code that runs inside the game, in C and assembler |
 
 The program contains no game data. You need your own copy of each disc. What it writes contains Nintendo's work and is for your own use: do not share or upload it.
 
 Not connected with Nintendo. Much of the file format was worked out before us by the people behind the [format notes](https://thatsrightigame.com/sluggers/format_docs/), [Sluggies-dat-tools](https://github.com/Jaws-git/Sluggies-dat-tools) and [MSSB-Export-Models](https://github.com/roeming/MSSB-Export-Models). Thank you.
+
+## Tested
+
+With real discs on Linux (window, command line and games in Project Rio 2.3.0) and on a Mac with Apple's chip (command line only). Both gave exactly the same mod. On Windows only the automatic tests have run so far. The details are in part 10 of the guide and in `DEVELOPING.md`.
 
 ## Credits
 

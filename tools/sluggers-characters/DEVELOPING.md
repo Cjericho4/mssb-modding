@@ -55,6 +55,8 @@ All in `app/src`.
 | `codes` | warns about Gecko codes in Rio that change the same places |
 | `make` | puts it all together: build, check, verify, remove |
 
+The code that runs inside the game is separate, in `loader/`. See `loader/README.md`.
+
 `make::character` is the best place to start reading: it is the whole way of one character in thirty lines.
 
 ## File formats
@@ -142,7 +144,7 @@ sluggers-characters build ... --out MOD        # then: checksums/mod.sha256, and
 sluggers-characters export ... all --out OUT   # then: checksums/exports.sha256
 ```
 
-Also raise the version in `Cargo.toml`: players compare it.
+Also raise the version in `Cargo.toml`: players compare it. The version itself is in no file that is compared, so a new version alone does not change the lists.
 
 ## Opening discs
 
@@ -168,7 +170,7 @@ The idea comes from Park Editor in the same repository.
 
 ## Build and release
 
-You need Rust (edition 2024). No other tool, no game.
+You need Rust (edition 2024). For the test of the window also Node 22 or newer and Chrome, Chromium or Edge. No game.
 
 ```
 cd app
@@ -176,6 +178,8 @@ cargo test --release
 cargo build --release            # target/release/sluggers-characters
 cargo fmt --check
 cargo clippy --release --all-targets -- -D warnings
+node --check ui/app.js
+node tests/window.mjs target/release/sluggers-characters    # the window in a real browser
 python3 third_party.py           # after a change to Cargo.toml: writes THIRD-PARTY.md
 ```
 
@@ -196,19 +200,21 @@ Never commit or upload what `export` or `build` write. `.gitignore` names the us
 | What | Where | Why it is there |
 |---|---|---|
 | Stats and a part of the chemistry | `data/character_numbers.json` | by clutch, used with permission |
-| 78 original instructions of Superstar Baseball, 4 bytes each, 42 different ones | `data/loader.json` | the loader compares them before it changes a place, and puts them back. Every Gecko code holds the same kind of data |
+| Single original instructions of Superstar Baseball, 4 bytes each: 118 places, 58 different ones | `data/loader.json`, `loader/` | the loader compares them before it changes a place, and does the replaced ones itself. Every Gecko code holds the same kind of data |
 | Addresses and offsets in both games | `loader.json`, `sluggers`, `baseball`, `pack` | to find things on the player's disc |
 | Joint numbers, clip numbers, material words, two play sizes, 13 short lengths at the hands, places in the Yoshi pictures | recipes, `table.rs`, `names.rs` | facts about the games that a converter needs |
 | Libraries | `Cargo.toml`, `THIRD-PARTY.md` | compression, checksums, JSON, `libm`, Ctrl+C, free space |
 | Two fonts, Inter and Rajdhani | `ui/` | Open Font License |
 
-The loader's machine code, the small letters it shows and its message are ours. Its source, in C and assembler, is not in this folder; `loader.json` is the finished result.
+The loader's machine code, the small letters it shows and its message are ours. Its source, in C and assembler, is in `loader/`, with a README of its own. It gives exactly the `loader.json` that the program uses.
 
 Nintendo's models, pictures, animations, sounds and program code are not in here and must never be.
 
 ## Tests so far
 
-Only what was really done. "Real discs" means both USA discs.
+Only what was really done. "Real discs" means both USA discs. A row without a version was done with 2.0.0. Version 2.0.2 still makes the same mod files, see the last row for Linux with real discs.
+
+The window of 2.0.0 and 2.0.1 did not work: a typing mistake in `app.js`, made after the window had been tested. Nothing was published with it. Since 2.0.2, `tests/window.mjs` opens the window in a browser on every system. If you change anything in `ui/`, run it, and go through the whole window once by hand.
 
 | System | What | Result | When, how often |
 |---|---|---|---|
@@ -219,19 +225,29 @@ Only what was really done. "Real discs" means both USA discs.
 | | The same in two folders, with 1 and 8 threads, and as the musl build | identical files | once each |
 | | DolphinTool of Dolphin 2503 (from a Linux package) and 2609b (from Flatpak, found by the program itself) | `convert` works, nothing left in Dolphin's own folder | 2503: every image above that needs it. 2609b: one export |
 | | Project Rio 2.3.0, offline: menus, a 3-inning game with five new characters, then a normal game in the same sitting. All players' files, stats, hitboxes and the loader were compared in memory during the game | right. The normal game uses only the original files | twice, with ten different new characters, once with the `.rvz` as the game. In the first run the test list had more decimals for the strike zone of King K. Rool than the program (difference below 0.000001) and reported that |
-| | The window in Firefox and Chromium: wrong folder, no DolphinTool, stop, build, export, remove, quit | right | twice each |
+| | Version 2.0.2: the window in Firefox and Chromium, with both disc images. Discs mixed up; no DolphinTool, then one chosen; export of one; stop; build of all 17; match code and *Copy*; remove; quit | right, no script error, nothing left behind. The export and the mod match `checksums/` | once in each browser, 26 Dec 2026. *Show the folder* was not tried |
 | | Cut off, changed and wrong discs, wrong numbers, too little space, Ctrl+C, SIGTERM and SIGHUP while the disc is being opened | refused or stopped, nothing left behind | once each |
-| Linux x64, no disc | All automatic tests, and the workflow's Linux steps run by hand | pass | several times |
+| | Version 2.0.2: the mod with all 17, with and without the new hitboxes; the export of all 77 | E8FF8FE2 and BDFE6324, mod files as in 2.0.0. Exports as in 2.0.0, except that the `.glb` files no longer name the version of the program | once |
+| Linux x64, no disc | The loader built from its source, with freshly fetched tools | exactly `loader.json` | 26 Dec 2026, several times |
+| | All automatic tests, and the workflow's Linux steps run by hand | pass | several times |
 | Windows x64, macOS (Apple chip, and Intel through Rosetta), Linux x64, on GitHub's computers, no disc | The workflow: all automatic tests with the calculation checksums, and a first use of the program | pass on all | once, 26 Dec 2026, version 2.0.0 |
-| Windows, macOS, real discs | | | not done yet |
+| macOS 27.2.1, Apple M5 Max, real discs (the other game's `.iso`, the unpacked Wii folder), version 2.0.0 from the workflow, command line | All 17 characters, in two folders, one with accents in its name; and once with `--stock-hitboxes` | E8FF8FE2 twice, BDFE6324. All mod files match `checksums/` | 26 Dec 2026, once |
+| | Export of 74 and 84 | 15 of 15 files match the `checksums/` of 2.0.0 | once |
+| | 74 opened in Blender 5.3.1, without a window | 95 joints, 145 clips, 3 pictures | once |
+| | Wrong disc, missing file, a text file named `.iso`, no DolphinTool, a folder without write access; the Wii `.iso` without DolphinTool | clear messages, right exit codes | once |
+| | `remove` | nothing left, both discs unchanged | once |
+| Linux x64, real discs, version 2.0.0 from the workflow | The mod from both disc images, then `remove` | E8FF8FE2, discs unchanged, nothing left | once |
+| Windows, real discs | | | not done yet |
 
 The older Python export (1.0) was used with real discs on a Mac with Apple's chip and on Windows 11, by others. The content was the same as on Linux, but the files were not: other last digits. That is why the rules above exist.
 
-What the automatic tests cover: messages and exit codes, the window's protection, `remove`, RVZ files in 24 forms that the test writes itself, 400 damaged ones, the calculation checksums, and a search for long runs of data in the source files.
+What the automatic tests cover: messages and exit codes; the window in a real browser (77 characters, both folders, every button that chooses something, a refused file, *Quit*, no script error); its protection; `remove`; RVZ files in 24 forms that the test writes itself, and 400 damaged ones; the calculation checksums; and a search for long runs of data in the source files.
 
 ## Open points
 
-- Windows and macOS: only the automatic tests ran there, nothing with real discs.
+- Windows: only the automatic tests ran there, nothing with real discs.
+- The new test of the window has only run on Linux so far. It is in the workflow for all three systems.
+- macOS: not tried are the window, the system's warning at the first start, DolphinTool with a Wii image, a game in Rio, and a real Intel Mac.
 - The search for DolphinTool on Windows and macOS: written after reading Dolphin's source, not tried.
 - In Rio itself, fielding and dives with the new hitboxes were not tested.
 - Rio saves the base character in its statistics. That is why the mod is only for "No Game Mode".

@@ -43,13 +43,13 @@ sluggers-characters check "MSSB.iso" "SLUGGERS.iso" --json
 Each disc alone works too. `SLUGGERS` is a disc image or the folder of an unpacked disc; `MSSB` is a disc image. The answer has one part per disc, `baseball` and `sluggers`:
 
 - `"complete": true`: the checksums of everything the program uses are right. That is `main.dol` and `dt_na.dat` of the Wii disc; the program code, `aaaa.dat` and `ZZZZ.dat` of the other. A change elsewhere on the disc, such as in the music, is not noticed.
-- `"complete": false`: the image looks right from outside, but only Dolphin can open it. It is checked completely by `export` and `build`. `dolphin_tool` says which tool will be used; `null` means that none was found: see step 2.
+- `"complete": false`: the image looks right from outside, but only Dolphin can open it. `dolphin_tool` says which tool will be used, and the image is checked completely by `export` and `build`. If `dolphin_tool` is `null`, none was found: `ok` is false, `error` says why, and the exit code is 3. Then see step 2.
 
 Go on only with `"ok": true`. If a disc is refused, do not try to get round that.
 
 **2. Only if `dolphin_tool` is null**
 
-A Wii disc is encrypted. The program does not contain what unlocks it and uses the DolphinTool of your human's own Dolphin: `DolphinTool.exe` beside `Dolphin.exe` or in Project Rio's folder on Windows; inside `Dolphin.app` on a Mac, from version 2612 (Rio for Mac has none); `dolphin-tool` on Linux. If you know where it is, add `--dolphin-tool "PATH"` to `export` and `build`; the path of the tool, of its folder or of the Mac app all work.
+A Wii disc is encrypted. The program does not contain what unlocks it and uses the DolphinTool of your human's own Dolphin: `DolphinTool.exe` beside `Dolphin.exe` or in Project Rio's folder on Windows; inside `Dolphin.app` on a Mac, from version 2612 (Rio for Mac has none); `dolphin-tool` on Linux. If you know where it is, add `--dolphin-tool "PATH"` to `check`, `export` and `build`; the path of the tool, of its folder or of the Mac app all work.
 
 If there is no Dolphin, ask your human for one of these:
 

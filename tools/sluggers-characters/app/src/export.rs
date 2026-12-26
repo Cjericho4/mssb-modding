@@ -85,7 +85,8 @@ impl Glb {
     }
     fn finish(mut self, scene: Value) -> Vec<u8> {
         self.data.resize(self.data.len().div_ceil(4) * 4, 0);
-        let mut doc = json!({"asset": {"version": "2.0", "generator": concat!("sluggers-characters ", env!("CARGO_PKG_VERSION"))}, "scene": 0});
+        // without our version number: the same content gives the same file, and the lists in checksums/ stay valid
+        let mut doc = json!({"asset": {"version": "2.0", "generator": "Sluggers Characters"}, "scene": 0});
         for (k, v) in [
             ("nodes", self.nodes),
             ("meshes", self.meshes),

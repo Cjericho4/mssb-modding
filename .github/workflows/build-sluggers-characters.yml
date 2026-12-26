@@ -47,9 +47,16 @@ jobs:
           components: rustfmt, clippy
           targets: ${{ matrix.target }}
 
+      - name: Set up Node.js, only for the test of the window
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
       - name: Format and lints
         run: |
           cargo fmt --check
+          node --check ui/app.js
+          node --check tests/window.mjs
           cargo clippy --release --locked --all-targets --target ${{ matrix.target }} -- -D warnings
 
       - name: Tests
@@ -85,6 +92,12 @@ jobs:
           tr -d '\r' < AGENTS.md | diff - ../guide.md
           code=0; ./$exe check nowhere.iso --json || code=$?
           test "$code" = 3
+
+      # the finished program in the browser that is on this computer
+      - name: Open the window and use it
+        run: |
+          exe=sluggers-characters; [ "$RUNNER_OS" = Windows ] && exe=$exe.exe
+          node tests/window.mjs download/$exe
 
       # a plain artifact would lose the mark that makes the program startable
       - name: Pack it for macOS and Linux

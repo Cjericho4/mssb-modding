@@ -29,7 +29,7 @@ Start `sluggers-characters`. Its window opens in your browser. A small text wind
 
 Windows and macOS may warn that they do not know the program, because it is not signed. On Windows: *More info*, *Run anyway*. On a Mac: right-click it, *Open*; if that is refused, *System Settings, Privacy & Security, Open Anyway*.
 
-1. **Choose your discs.** The files that the program uses from them are checked byte by byte. If they were changed, or it is another version, it refuses and says why.
+1. **Choose your discs.** The files that the program uses from them are checked byte by byte. If they were changed, or it is another version, it refuses and says why. A Wii disc image that only Dolphin can open is an exception: "Looks right" means only that it is the right game. Whether DolphinTool can open it, and whether its files are unchanged, shows when you export or build. The same is true for `check` in a terminal. If there is no DolphinTool at all, both say so at once.
 2. **Choose characters.** The 17 for the mod are ticked at the start.
 3. Press **Export for Blender** or **Build the mod**.
 
@@ -162,8 +162,10 @@ How the mod works inside: https://mssb.coltonjbradshaw.com/custom-characters/tec
 
 ## 10. What was tested
 
-**On Linux, with real discs:** the export of all 77 characters; the mod with all 17, from disc images and from an unpacked folder; the window in Firefox and Chromium; damaged and wrong discs; and removing the mod. In Project Rio 2.3.0, offline: two short games with ten different new characters, each followed by a normal game that was as it always is.
+**On Linux, with real discs:** the export of all 77 characters; the mod with all 17, from disc images and from an unpacked folder; the whole window in Firefox and Chromium (version 2.0.2); damaged and wrong discs; and removing the mod. In Project Rio 2.3.0, offline: two short games with ten different new characters, each followed by a normal game that was as it always is.
 
-**On Windows and macOS** only the automatic tests have run so far, and they pass, as on Linux. They need no disc and check that every system calculates exactly the same digits. Nobody has used the program there with real discs yet.
+**On a Mac with Apple's chip, with real discs** (version 2.0.0, macOS 27.2.1, in a terminal, with the unpacked Wii disc): the mod with all 17 characters and the export of two came out byte for byte as on Linux. One export was opened in Blender 5.3.1. Wrong and missing discs were refused with a clear message, and removing the mod left nothing behind.
 
-**Not tested:** online games with files from this program, and discs other than the two USA versions.
+**On Windows** only the automatic tests have run so far, and they pass, as on Linux and macOS. They need no disc and check that every system calculates exactly the same digits. Nobody has used the program there with real discs yet.
+
+**Not tested:** on a Mac the window, the warning at the first start, opening a Wii disc image with DolphinTool, a game in Rio, and Macs with Intel chips. On every system: online games with files from this program, and discs other than the two USA versions.
