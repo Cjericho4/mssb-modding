@@ -7,13 +7,25 @@
   "baby_dk": "70b4c56ea904f2ad",
   "baby_daisy": "b80627d265b92b79",
   "baby_peach": "a44f6736014dba30",
-  "tiny_kong": "ece7958b31c31d0a",
+  "tiny_kong": "c9352fabf46de4f4",
   "king_k_rool": "d0cdb4978a315f0a",
   "blooper": "32b26ec8188447a3",
-  "wiggler": "db6d55c3f5c979b8",
+  "wiggler": "e4993eb7798ea7fd",
   "red_yoshi": "9ef380c6c931ed97",
   "blue_yoshi": "437b7f4f8e3c6113",
   "yellow_yoshi": "d2523b8be0a10b1b",
   "light_blue_yoshi": "3917f47f6c6755d9",
-  "pink_yoshi": "34aec22c64e2c5fd"
+  "pink_yoshi": "34aec22c64e2c5fd",
+  "voices": {
+    "Kk": "d2de395e74171763",
+    "babyda": "8bc0c77cb774e02a",
+    "babydk": "80e1e2b093a1f109",
+    "babype": "48d14a1e975c6616",
+    "funky": "e77f3ead03dbb920",
+    "ges": "38eb413feb4dbb22",
+    "kurittar": "07250666b393f201",
+    "tiny": "9774aa31c150d8e8",
+    "wiggler": "963698fe5e534099",
+    "yossy": "18aa40168b2b0c04"
+  }
 }

@@ -108,7 +108,20 @@ pub struct Drawn {
     pub mesh: usize,
     pub corners: Vec<[(usize, usize, usize); 3]>,
 }
-/// Everything a body or hand file draws.
+/// Does the console draw exactly these triangles, given as numbers of points? A mistake in a drawing list gives holes that nobody sees in the file.
+pub fn complete(shape: &gpc::Shape, wanted: impl Iterator<Item = [u32; 3]>) -> Res<()> {
+    let first_lowest = |t: [u32; 3]| (0..3).map(|k| [t[k], t[(k + 1) % 3], t[(k + 2) % 3]]).min().unwrap();
+    let drawn = drawn(std::slice::from_ref(shape))?;
+    let mut seen: Vec<[u32; 3]> = drawn.iter().flat_map(|d| &d.corners).map(|t| first_lowest(t.map(|c| c.0 as u32))).collect();
+    let mut wanted: Vec<[u32; 3]> = wanted.map(first_lowest).collect();
+    // strips bring triangles without a surface with them
+    seen.retain(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]);
+    wanted.retain(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]);
+    seen.sort_unstable();
+    wanted.sort_unstable();
+    if seen != wanted { fault(format!("the mesh {} would have holes: {} of {} triangles are drawn", shape.name, seen.len(), wanted.len())) } else { Ok(()) }
+}
+/// Everything a body or hand file draws, as the console sees it.
 pub fn drawn(shapes: &[gpc::Shape]) -> Res<Vec<Drawn>> {
     let mut out = vec![];
     for (mesh, s) in shapes.iter().enumerate() {
@@ -128,6 +141,9 @@ pub fn drawn(shapes: &[gpc::Shape]) -> Res<Vec<Drawn>> {
                 match c {
                     gpc::Cmd::Bp(v) if v >> 24 == 0 => cull = v >> 14 & 3,
                     gpc::Cmd::Draw(op, v) => {
+                        // with numbers of 8 bits, 255 means: leave this point out
+                        let short = vcd >> 2 & 3 == 2;
+                        let v: Vec<&Vec<u32>> = v.iter().filter(|c| !(short && p.is_some_and(|p| c[p] == 255))).collect();
                         let one = |i: usize| -> (usize, usize, usize) {
                             let g = |k: Option<usize>| k.map_or(0, |k| v[i][k] as usize);
                             (g(p), if s.points.width == 6 { g(p) } else { g(n) }, g(t))

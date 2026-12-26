@@ -5,6 +5,7 @@ use crate::names::{self, NO_TRACK};
 use crate::num::*;
 use crate::pictures::png;
 use crate::sluggers::{Disc, Mesh, Model, Picture};
+use crate::sounds::Archive;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
@@ -432,8 +433,25 @@ pub fn make(disc: &Disc, folder: usize, near: bool, o: &Options) -> Res<Made> {
 pub fn key(folder: usize) -> String {
     format!("{folder:02}_{}", names::name(folder).to_lowercase().replace([' ', '-'], "_"))
 }
-/// One character into `out`: near model with clips, far model, pictures, report. -> summary with `faults`
-pub fn write(disc: &Disc, folder: usize, out: &Path, o: &Options) -> Res<Value> {
+/// The sounds of one character: `out`/74_funky_kong/sounds/happy.wav and so on, the same place and names with and without the models.
+/// A file that is there already with other contents is somebody's own work and stays. -> the list for the report, names of files that stayed
+pub fn sounds(disc: &Disc, archive: &Archive, folder: usize, out: &Path) -> Res<(Value, Vec<String>)> {
+    let (list, files) = disc.voices(archive, folder)?.export();
+    let to = out.join(key(folder)).join("sounds");
+    let cannot = |e: std::io::Error| Fail::Write(format!("Cannot write to {}: {e}", to.display()));
+    std::fs::create_dir_all(&to).map_err(cannot)?;
+    let mut kept = vec![];
+    for (name, b) in files {
+        match std::fs::read(to.join(&name)) {
+            Ok(old) if old == b => {}
+            Ok(_) => kept.push(name),
+            Err(_) => std::fs::write(to.join(name), b).map_err(cannot)?,
+        }
+    }
+    Ok((list, kept))
+}
+/// One character into `out`: near model with clips, far model, pictures, sounds if there is an archive, report. -> summary with `faults`
+pub fn write(disc: &Disc, archive: Option<&Archive>, folder: usize, out: &Path, o: &Options) -> Res<Value> {
     let key = key(folder);
     let to = out.join(&key);
     let near = make(disc, folder, true, o)?;
@@ -448,9 +466,13 @@ pub fn write(disc: &Disc, folder: usize, out: &Path, o: &Options) -> Res<Value> 
     for (name, b) in &near.pictures {
         std::fs::write(to.join("textures").join(name), b).map_err(cannot)?;
     }
+    let mut kept = vec![];
+    if let Some(a) = archive {
+        (report["sounds"], kept) = sounds(disc, a, folder, out)?;
+    }
     std::fs::write(to.join(format!("{key}.json")), format!("{report:#}\n")).map_err(cannot)?;
     let (faults, facts) = verify(&near.glb);
-    let mut v = json!({"number": folder, "name": names::name(folder), "folder": to, "glb": glb, "faults": faults});
+    let mut v = json!({"number": folder, "name": names::name(folder), "folder": to, "glb": glb, "faults": faults, "sounds": report["sounds"].as_array().map_or(0, |s| s.len()), "kept_sounds": kept});
     v.as_object_mut().unwrap().extend(facts.as_object().unwrap().clone());
     Ok(v)
 }

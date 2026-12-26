@@ -102,6 +102,14 @@ impl Disc {
     pub fn hand_entry(&self, c: usize, k: usize) -> Entry {
         self.words(0x800F5D98 + (c * 6 + k) as u32 * 16)
     }
+    /// Sizes of the sound files of the 32 stock character families.
+    pub fn voice_sizes(&self) -> Vec<usize> {
+        (5..37).map(|i| (self.words(0x800EF508 + 16 * i)[1] & 0xFFFFFFF) as usize).collect()
+    }
+    /// The sound file of the menus: voices of the team screen, and more.
+    pub fn menu_sounds(&self) -> Res<Vec<u8>> {
+        self.file(self.words(0x800EF508 + 16 * 37))
+    }
     fn unpack(&self, base: u64, e: Entry) -> Res<Vec<u8>> {
         let b = self.image.read(base + e[2] as u64, align(e[3] as usize, 4)).map_err(|_| cut())?;
         let size = (e[1] & 0xFFFFFFF) as usize;

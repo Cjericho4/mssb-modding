@@ -40,12 +40,23 @@ fn help_and_wrong_words() {
         let text = String::from_utf8_lossy(&o.stdout);
         assert!(o.status.success() && text.starts_with("  build") && text.contains("--stock-hitboxes") && text.contains("Exit codes") && !text.contains("agent-guide"), "{text}");
     }
+    let text = String::from_utf8(run(&["sounds", "--help"]).stdout).unwrap();
+    assert!(text.starts_with("  sounds") && text.contains(".wav") && !text.contains("--clips"), "{text}");
     assert_eq!(String::from_utf8_lossy(&run(&["--version"]).stdout).trim(), env!("CARGO_PKG_VERSION"));
     let guide = String::from_utf8(run(&["agent-guide"]).stdout).unwrap();
     for word in ["Do not upload", "Exit codes", "match_code", "sluggers-characters build"] {
         assert!(guide.contains(word), "{word}");
     }
-    for bad in [&["fly"][..], &["build", "x"], &["export"], &["export", "x", "74", "--colour", "red"], &["list", "--out"]] {
+    for bad in [
+        &["fly"][..],
+        &["build", "x"],
+        &["export"],
+        &["export", "x", "74", "--colour", "red"],
+        &["sounds", "x"],
+        &["sounds", "x", "74", "--no-sounds"],
+        &["sounds", "x", "74", "--clips", "all"],
+        &["list", "--out"],
+    ] {
         assert_eq!(run(bad).status.code(), Some(2), "{bad:?}");
     }
 }
@@ -92,9 +103,14 @@ fn clear_refusals() {
         (&["check", d.to_str().unwrap()], 3, "main.dol is missing"),
         (&["check", &p("nowhere")], 3, "There is no folder"),
         (&["export", &p("nowhere"), "Bowserr"], 3, "There is no character"),
+        (&["sounds", &p("nowhere"), "Bowserr"], 3, "There is no character"),
+        (&["sounds", &p("nowhere"), "74", "--out", &p("o")], 3, "There is no folder"),
+        (&["sounds", &p("wii.iso"), "all", "--out", &p("o")], 3, "This is another game (RSBE01)"),
         (&["export", &p("nowhere"), "kong"], 3, "fits several"),
         (&["export", &p("nowhere"), "74", "--clips", "bat,foo"], 3, "no group"),
         (&["export", &p("nowhere"), "74", "--bat", "up"], 3, "left or right"),
+        (&["build", &p("short.iso"), &p("nowhere"), "--edited-sounds", d.to_str().unwrap(), "--no-sounds", "--out", &p("o")], 3, "Leave out one of the two"),
+        (&["build", &p("short.iso"), &p("nowhere"), "--edited-sounds", &p("none"), "--out", &p("o")], 3, "with edited sounds"),
         (&["build", &p("short.iso"), &p("nowhere"), "--characters", "mario", "--out", &p("o")], 3, "cannot be added"),
         (&["build", &p("short.iso"), &p("nowhere"), "--out", d.to_str().unwrap()], 4, "not empty"),
         (&["verify", d.to_str().unwrap()], 3, "not a mod folder"),
@@ -120,6 +136,91 @@ fn clear_refusals() {
     assert_eq!((code, &v["ok"]), (1, &Value::Bool(false)));
     assert!(!d.join("o").exists(), "nothing stays behind after a refusal");
     assert_eq!(std::fs::read(d.join("mine.txt")).unwrap(), b"keep");
+}
+/// A made-up folder with the two files that the models need: enough to be opened, nothing from a game.
+fn small_disc(d: &Path) {
+    let mut dol = vec![0; 0xC0100];
+    let mut put = |o: usize, v: usize| dol[o..o + 4].copy_from_slice(&(v as u32).to_be_bytes());
+    let place = |address: usize| address - 0x80600000 + 0x100;
+    [(0, 0x100), (0x48, 0x80600000), (0x90, 0xC0000)].iter().for_each(|(o, v)| put(*o, *v));
+    for i in 0..172 {
+        put(place(0x806A0728) + 4 * i, 0x80610000 + if i == 18 { 0 } else { 0x1000 });
+    }
+    (0..15).for_each(|i| put(place(0x80610000) + 48 * i, 0x8067F658));
+    std::fs::write(d.join("main.dol"), dol).unwrap();
+    std::fs::write(d.join("dt_na.dat"), "models").unwrap();
+}
+#[test]
+fn the_models_open_without_the_file_of_the_sounds() {
+    let d = folder("no sounds");
+    small_disc(&d);
+    let disc = sluggers::sluggers::Disc::open(&d).unwrap();
+    assert_eq!(disc.sums().unwrap().len(), 2);
+    let why = disc.archive().err().unwrap();
+    assert_eq!(why.code(), 3);
+    for word in ["MY2.brsar is missing", "disc image", "unpack the whole disc again", "leave the sounds out"] {
+        assert!(why.to_string().contains(word), "{why}");
+    }
+    // there, but empty or something else: that is a changed disc, not a missing file
+    for text in ["", "other sounds"] {
+        std::fs::write(d.join("MY2.brsar"), text).unwrap();
+        let disc = sluggers::sluggers::Disc::open(&d).unwrap();
+        assert_eq!((disc.sums().unwrap().len(), disc.archive().is_err()), (3, true));
+        let (code, v) = json(&["check", d.to_str().unwrap()]);
+        assert_eq!((code, &v["sluggers"]["sounds"], &v["sluggers"]["files"][2]["known"]), (1, &Value::Bool(true), &Value::Bool(false)), "{v}");
+    }
+    // the models are needed in every case
+    std::fs::remove_file(d.join("dt_na.dat")).unwrap();
+    assert!(json(&["check", d.to_str().unwrap()]).1["error"].as_str().unwrap().contains("dt_na.dat is missing"));
+}
+/// Your own discs, for the tests that need them: SLUGGERS_FOLDER = the unpacked Wii disc, SLUGGERS = its image, MSSB = the other game.
+/// Then: cargo test --release -- --ignored
+#[cfg(unix)]
+fn own(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| panic!("this test needs a disc: set {name}"))
+}
+/// The unpacked disc once more, as links, without the file of the sounds.
+#[cfg(unix)]
+fn without_sounds(d: &Path) -> std::path::PathBuf {
+    let files = sluggers::sluggers::find_files(own("SLUGGERS_FOLDER").as_ref()).unwrap();
+    let to = d.join("disc");
+    std::fs::create_dir(&to).unwrap();
+    for f in &files[..2] {
+        std::os::unix::fs::symlink(f.canonicalize().unwrap(), to.join(f.file_name().unwrap())).unwrap();
+    }
+    to
+}
+#[cfg(unix)]
+#[test]
+#[ignore = "needs your own discs"]
+fn a_real_disc_without_the_file_of_the_sounds() {
+    let d = folder("real, no sounds");
+    let disc = without_sounds(&d);
+    let (disc_, out, sound) = (disc.to_str().unwrap(), d.join("out"), disc.join("MY2.brsar"));
+    let o = out.to_str().unwrap();
+    let (code, v) = json(&["check", disc_]);
+    assert_eq!((code, &v["ok"], &v["sluggers"]["sounds"]), (0, &Value::Bool(true), &Value::Bool(false)), "{v}");
+    let text = String::from_utf8(run(&["check", disc_]).stdout).unwrap();
+    assert!(text.contains("models complete, SOUNDS MISSING") && !text.contains("sounds complete"), "{text}");
+    let text = String::from_utf8(run(&["check", &own("SLUGGERS_FOLDER")]).stdout).unwrap();
+    assert!(text.contains("models complete, sounds complete"), "{text}");
+    let refused = |args: &[&str], text: &str| {
+        let (code, v) = json(args);
+        assert!(code == 3 && v["error"].as_str().unwrap().contains(text), "{args:?}: {v}");
+        assert_eq!(std::fs::read_dir(&out).map_or(0, |l| l.count()), 0, "{args:?}: nothing half done stays");
+    };
+    refused(&["export", disc_, "84", "--out", o], "leave the sounds out");
+    refused(&["sounds", disc_, "84", "--out", o], "leave the sounds out");
+    refused(&["build", &own("MSSB"), disc_, "--characters", "red yoshi", "--out", o], "leave the sounds out");
+    let (code, v) = json(&["build", &own("MSSB"), disc_, "--characters", "red yoshi", "--no-sounds", "--out", d.join("mod").to_str().unwrap()]);
+    assert_eq!((code, &v["own_voices"]), (0, &Value::Bool(false)), "{v}");
+    // changed sounds are a changed disc, also if nobody asks for them
+    std::fs::write(&sound, "other").unwrap();
+    refused(&["export", disc_, "84", "--out", o, "--no-sounds"], "MY2.brsar: it has 5 bytes");
+    std::fs::remove_file(&sound).unwrap();
+    let (code, v) = json(&["export", disc_, "84", "--clips", "none", "--out", o, "--no-sounds"]);
+    assert_eq!((code, &v["exported"][0]["sounds"]), (0, &Value::from(0)), "{v}");
+    assert!(out.join("84_red_yoshi/84_red_yoshi.glb").is_file() && !out.join("84_red_yoshi/sounds").exists());
 }
 #[test]
 fn remove_deletes_only_its_own() {
@@ -147,6 +248,144 @@ fn numbers_file() {
     assert_eq!(json(&["numbers", p.to_str().unwrap()]).0, 4, "never overwrites");
 }
 
+/// All files below a folder, with their contents.
+#[cfg(unix)]
+fn files(d: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let (mut all, mut todo) = (std::collections::BTreeMap::new(), vec![d.to_path_buf()]);
+    while let Some(f) = todo.pop() {
+        for e in std::fs::read_dir(f).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                todo.push(p);
+            } else {
+                all.insert(p.strip_prefix(d).unwrap().to_str().unwrap().into(), std::fs::read(&p).unwrap());
+            }
+        }
+    }
+    all
+}
+#[cfg(unix)]
+#[test]
+#[ignore = "needs your own discs"]
+fn sounds_come_along_and_alone_from_folder_and_image() {
+    let d = folder("sounds");
+    let p = |n: &str| d.join(n).to_str().unwrap().to_string();
+    let (folder_, image) = (own("SLUGGERS_FOLDER"), own("SLUGGERS"));
+    // Kritter has an iron bat, Red Yoshi the voice of all Yoshis
+    let get = |args: &[&str], out: &str, sounds: [usize; 2]| {
+        let (code, v) = json(&[args, &["76", "Red Yoshi", "--out", &p(out)]].concat());
+        assert_eq!(code, 0, "{v}");
+        let n = |i: usize| v["exported"][i]["sounds"].as_array().map_or_else(|| v["exported"][i]["sounds"].as_u64().unwrap() as usize, Vec::len);
+        assert_eq!([n(0), n(1)], sounds, "{v}");
+        files(&d.join(out))
+    };
+    let all = get(&["export", &folder_], "all", [15, 12]);
+    assert!(all == get(&["export", &image], "image", [15, 12]), "the image gives other files than the folder");
+    let none = get(&["export", &folder_, "--no-sounds"], "none", [0, 0]);
+    let sounds: Vec<&String> = all.keys().filter(|n| n.contains("/sounds/")).collect();
+    assert_eq!((sounds.len(), all.len() - none.len(), none.keys().any(|n| n.ends_with(".wav"))), (27, 27, false));
+    let glb = "76_kritter/76_kritter.glb";
+    assert!(all[glb] == none[glb]);
+    let alone = get(&["sounds", &folder_], "alone", [15, 12]);
+    assert!(alone.keys().eq(sounds.iter().copied()) && alone.iter().all(|(n, b)| all[n] == *b), "the sounds alone are other files");
+    assert!(alone == get(&["sounds", &image], "alone image", [15, 12]));
+    // every file: 32,000 Hz, one channel, 16 bits, and as long as it says. The list tells whose it is
+    for (dir, word) in [("76_kritter", "kurittar_v"), ("84_red_yoshi", "yossy_v")] {
+        let v: Value = serde_json::from_slice(&all[&format!("{dir}/{dir}.json")]).unwrap();
+        for s in v["sounds"].as_array().unwrap() {
+            let b = &all[&format!("{dir}/{}", s["file"].as_str().unwrap())];
+            let le = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) as usize;
+            assert_eq!((&b[..4], le(4) + 8, le(20), le(24), le(32), le(40) + 44), (&b"RIFF"[..], b.len(), 0x10001, 32000, 0x100002, b.len()), "{s}");
+            let name = s["name_in_game"].as_str().unwrap();
+            assert!(le(40) == 2 * s["samples"].as_u64().unwrap() as usize && (name.starts_with(word) || name.starts_with("bb_hit_iron_")), "{s}");
+        }
+    }
+    // an edited sound is never overwritten, a missing one comes back
+    let (mine, gone) = (d.join("all/76_kritter/sounds/win.wav"), d.join("all/76_kritter/sounds/lose.wav"));
+    for command in ["export", "sounds"] {
+        std::fs::write(&mine, "edited").unwrap();
+        std::fs::remove_file(&gone).unwrap();
+        let (code, v) = json(&[command, &folder_, "76", "--out", &p("all")]);
+        assert_eq!((code, &v["exported"][0]["kept_sounds"]), (0, &serde_json::json!(["win.wav"])), "{command}");
+        assert!(std::fs::read(&mine).unwrap() == b"edited" && std::fs::read(&gone).unwrap() == all["76_kritter/sounds/lose.wav"], "{command}");
+    }
+}
+
+/// The match code with two made-up sounds for Funky Kong: the same on every computer.
+#[cfg(unix)]
+const EDITED: &str = "033CE232";
+/// The fixed rule: without changed sounds the match codes of this version stay, whatever way the sounds go. Then changed ones.
+#[cfg(unix)]
+#[test]
+#[ignore = "needs your own discs"]
+fn edited_sounds_go_into_the_mod() {
+    let d = folder("edited");
+    let p = |n: &str| d.join(n).to_str().unwrap().to_string();
+    let (mssb, wii, dir, out) = (own("MSSB"), own("SLUGGERS_FOLDER"), p("sounds"), p("mod"));
+    let build = |more: &[&str]| json(&[&["build", &mssb, &wii, "--out", &out], more].concat());
+    let good = |more: &[&str], changed: Value| {
+        let (code, v) = build(more);
+        assert_eq!((code, &v["ok"], &v["differs_from_reference"], &v["edited_sounds"]), (0, &Value::Bool(true), &serde_json::json!([]), &changed), "{v}");
+        v["match_code"].as_str().unwrap().to_string()
+    };
+    let refused = |more: &[&str], text: &str| {
+        let _ = std::fs::remove_dir_all(&out);
+        let (code, v) = build(more);
+        assert!(code == 3 && v["error"].as_str().unwrap().contains(text), "{more:?}: {v}");
+        assert!(!Path::new(&out).join("sluggers-characters.json").exists(), "{more:?}: no half mod stays");
+    };
+    let none = || serde_json::json!([]);
+    for (more, code) in [(&[][..], "0F338AAC"), (&["--stock-hitboxes"], "646E89FF"), (&["--no-sounds"], "E8586004")] {
+        assert_eq!(good(more, none()), code, "{more:?}");
+    }
+    let sounds = || assert_eq!(json(&["sounds", &wii, "all", "--out", &dir]).0, 0);
+    sounds();
+    let with = ["--edited-sounds", &dir];
+    assert_eq!(good(&with, none()), "0F338AAC", "exported and built again");
+
+    // a made-up sound: a tone that jumps between two heights
+    let wav = |seconds_tenths: usize, height: i16| {
+        let x: Vec<u8> = (0..3200 * seconds_tenths).flat_map(|i| (if i / 40 % 2 == 0 { height } else { -height }).to_le_bytes()).collect();
+        let n = |v: usize| (v as u32).to_le_bytes();
+        [&b"RIFF"[..], &n(36 + x.len()), b"WAVEfmt ", &n(16), &[1, 0, 1, 0], &n(32000), &n(64000), &[2, 0, 16, 0], b"data", &n(x.len()), &x].concat()
+    };
+    let put = |name: &str, b: &[u8]| std::fs::write(d.join("sounds").join(name), b).unwrap();
+    let back = |names: &[&str]| {
+        names.iter().for_each(|n| std::fs::remove_file(d.join("sounds").join(n)).unwrap());
+        sounds();
+    };
+    put("74_funky_kong/sounds/happy.wav", &wav(8, 9000));
+    put("74_funky_kong/sounds/picked.wav", &wav(9, 9000));
+    let funky = serde_json::json!(["Funky Kong: happy, picked"]);
+    assert_eq!(good(&with, funky.clone()), EDITED, "this computer packs the changed sounds differently");
+    assert_eq!(json(&["verify", &out]).1["edited_sounds"], funky);
+    let text = String::from_utf8(run(&["verify", &out]).stdout).unwrap();
+    assert!(text.contains("Changed by you: Funky Kong: happy, picked") && text.contains("same edited files"), "{text}");
+    // for others than the changed one nothing is different
+    let (code, v) = build(&["--characters", "wiggler", "--edited-sounds", &dir]);
+    assert!(code == 0 && v["edited_sounds"] == none() && v["notes"][0].as_str().unwrap().contains("not in the mod"), "{v}");
+    back(&["74_funky_kong/sounds/happy.wav", "74_funky_kong/sounds/picked.wav"]);
+    assert_eq!(good(&with, none()), "0F338AAC", "the changed files deleted and exported again");
+
+    // all Kritters have one voice
+    put("78_red_kritter/sounds/win.wav", &wav(5, 9000));
+    good(&with, serde_json::json!(["Kritter, Blue Kritter, Red Kritter, Brown Kritter: win"]));
+    put("76_kritter/sounds/win.wav", &wav(6, 9000));
+    refused(&with, "share one voice");
+    back(&["76_kritter/sounds/win.wav", "78_red_kritter/sounds/win.wav"]);
+
+    put("74_funky_kong/sounds/hapy.wav", &wav(5, 9000));
+    refused(&with, "Did you mean 74_funky_kong/sounds/happy.wav?");
+    back(&["74_funky_kong/sounds/hapy.wav"]);
+    put("74_funky_kong/sounds/win.wav", &wav(51, 9000));
+    refused(&with, "may have 5 seconds at most");
+    ["win", "happy", "charge", "hurt"].iter().for_each(|n| put(&format!("74_funky_kong/sounds/{n}.wav"), &wav(49, 9000)));
+    refused(&with, "Shorten your edited sounds");
+    refused(&["--no-sounds", "--edited-sounds", &dir], "need the characters' own voices");
+    refused(&["--edited-sounds", &p("nowhere")], "There is no folder");
+    refused(&["--edited-sounds", &p("sounds/74_funky_kong")], "not a folder inside it");
+}
+
 /// One request to the window.
 fn ask(host: &str, line: &str, headers: &str, body: &str) -> String {
     let mut s = std::net::TcpStream::connect(host).unwrap();
@@ -169,6 +408,7 @@ fn the_window_answers_only_its_own_page() {
     let with = format!("{own}x-key: {key}\r\n");
     assert!(ask(host, "POST /api/begin", &with, "{}").contains("\"number\":74"));
     assert!(ask(host, "POST /api/browse", &with, "{\"path\":\"\"}").contains("\"folders\""));
+    assert!(ask(host, "POST /api/export", &with, "{\"only_sounds\":true}").contains("Choose at least one character"));
     assert!(ask(host, "POST /api/build", &with, "{}").contains("Choose at least one"));
     assert!(ask(host, "POST /api/show", &with, "{\"folder\":\"/no/such/place\"}").contains("gone"));
     assert!(ask(host, "POST /api/quit", &with, "{}").starts_with("HTTP/1.1 200"));

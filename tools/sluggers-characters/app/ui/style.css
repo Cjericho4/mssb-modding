@@ -50,6 +50,7 @@ input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--ice); flex
 details .list { margin-top: 8px; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 20px; align-items: start; }
 .card { background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 20px; display: grid; gap: 12px; justify-items: start; }
+.card .bar { margin-top: 0; }
 .tick { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
 .tick input { align-self: center; }
 .where { font-size: 14px; }
@@ -59,7 +60,7 @@ details .list { margin-top: 8px; }
 #work span { color: #c3ccd8; font-size: 14px; }
 #work button { background: var(--rail-2); border-color: var(--rail-line); }
 progress { width: 100%; height: 12px; accent-color: #4aa8ea; }
-#message { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); width: max-content; max-width: min(640px, 92vw); z-index: 5; padding: 12px 16px; border-radius: 8px; background: var(--bad-soft); color: var(--bad); border: 1px solid #efb9b4; box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }
+#message { white-space: pre-line; position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); width: max-content; max-width: min(640px, 92vw); z-index: 5; padding: 12px 16px; border-radius: 8px; background: var(--bad-soft); color: var(--bad); border: 1px solid #efb9b4; box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }
 #message.good { background: var(--card); color: var(--ink); border-color: var(--rule); }
 dialog { width: min(640px, 94vw); max-height: 90vh; border: 0; border-radius: 10px; padding: 24px; color: var(--ink); box-shadow: 0 20px 70px rgb(0 0 0 / 0.45); }
 dialog::backdrop { background: rgb(11 18 32 / 0.66); }

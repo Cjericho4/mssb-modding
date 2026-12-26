@@ -3,6 +3,7 @@ use crate::bytes::align;
 use crate::fail::*;
 use crate::gpc::*;
 use crate::num::*;
+use crate::rig::complete;
 use std::collections::{BTreeMap, HashMap};
 
 /// One corner of a new mesh.
@@ -297,6 +298,8 @@ pub fn stiff(pattern: &Shape, tris: &[Tri], looks: Looks) -> Res<Shape> {
         let r = s.points.row(i);
         [r[0], r[1], r[2]]
     }));
+    let place = use_.iter().position(|k| *k == 1).ok_or(Fail::Fault("a pattern without points".into()))?;
+    complete(&s, keyed.iter().map(|t| [0, 1, 2].map(|k| t.1[k][place])))?;
     Ok(s)
 }
 
@@ -459,5 +462,6 @@ pub fn bending(pattern: &Shape, old: &Skin, tris: &[Tri], rank: &BTreeMap<u16, u
         let r = s.points.row(*i);
         [r[0], r[1], r[2]]
     }));
+    complete(&s, keyed.iter().map(|t| t.1.map(|c| slot[c.0 as usize] as u32)))?;
     Ok((s, skin))
 }

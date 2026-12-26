@@ -2,8 +2,8 @@
 
 **Sluggers Characters** does two things with your own discs:
 
-- **Export for Blender:** any of the 77 characters, with bones, textures and animations.
-- **Build the mod:** 17 characters on a second page of the team screen in Mario Superstar Baseball, for Project Rio. Nobody is replaced.
+- **Export for Blender:** any of the 77 characters, with bones, textures, animations and his sounds. Or only the sounds.
+- **Build the mod:** 17 characters, with their own voices, on a second page of the team screen in Mario Superstar Baseball, for Project Rio. Nobody is replaced.
 
 The program contains no game files. It reads your discs and never changes them. **What it writes contains Nintendo's work and is for your own use. Do not share or upload it.** Your friends make their own.
 
@@ -21,7 +21,7 @@ Would you rather let an AI agent do it? Give it `AGENTS.md`.
 
 Making disc images of your own discs: https://dolphin-emu.org/docs/guides/ripping-games/
 
-Space: 1.6 GB for a short time while the Wii disc is open, about 10 MB for the mod, about 7 MB per exported character.
+Space: 1.6 GB for a short time while the Wii disc is open, about 15 MB for the mod, about 7 MB per exported character (0.6 MB of that are the sounds).
 
 ## 2. Start the program
 
@@ -31,9 +31,9 @@ Windows and macOS may warn that they do not know the program, because it is not 
 
 1. **Choose your discs.** The files that the program uses from them are checked byte by byte. If they were changed, or it is another version, it refuses and says why. A Wii disc image that only Dolphin can open is an exception: "Looks right" means only that it is the right game. Whether DolphinTool can open it, and whether its files are unchanged, shows when you export or build. The same is true for `check` in a terminal. If there is no DolphinTool at all, both say so at once.
 2. **Choose characters.** The 17 for the mod are ticked at the start.
-3. Press **Export for Blender** or **Build the mod**.
+3. Press **Export for Blender**, **Only the sounds** or **Build the mod**.
 
-It takes seconds, not minutes.
+It takes seconds, not minutes. The sounds always come along; *With the sounds* is ticked at the start. Take the tick away if you want the models alone.
 
 ## 3. The Wii disc is locked
 
@@ -60,6 +60,7 @@ Blender files/
     74_funky_kong_far.glb    the simpler model for the field, without clips
     74_funky_kong.json       bones, meshes, textures and the list of clips
     textures/*.png
+    sounds/*.wav             his voice, and the iron bat of those who have one
 ```
 
 It came out right if the character stands upright, looks at you in the front view and holds the arms out. (Wiggler and Blooper look different.) `bat_01_swing` should show the swing of the arms; frame 3 is the moment of the hit in the game. (The bat is only there if you exported it, and there is never a ball.)
@@ -83,7 +84,57 @@ root
 ```
 
 - **Size:** the game draws some characters a little bigger or smaller than their model (Funky Kong 1.05 times, Yoshis 1.18, Baby DK 1.20, King K. Rool 0.90). The export does not include that.
-- **Not exported:** facial expressions, sounds, Miis. Each part of the body has a second picture, a soft highlight. It is in `textures`, but not connected in Blender: of Funky Kong's 5 pictures, Blender shows 3.
+- **Not exported:** facial expressions, Miis, and sounds that belong to no character, such as music and announcers. Each part of the body has a second picture, a soft highlight. It is in `textures`, but not connected in Blender: of Funky Kong's 5 pictures, Blender shows 3.
+
+### The sounds
+
+Every character has 12 voices as `.wav` files. The Kritters and King K. Rool also have three sounds of their iron bat. *Only the sounds* writes the same files into the same folders, without models, and is done in a moment once the disc is open. In a terminal: `sluggers-characters sounds SLUGGERS.iso 74 "Red Yoshi"`, or `all`.
+
+| File | When you hear it |
+|---|---|
+| `picked` | he is chosen on the team screen |
+| `charge` | the batter starts to charge his swing |
+| `happy` | a very good hit, a star swing, a home run. Also a fielder who jumps off a wall or throws to a friend |
+| `throw` | a fielder throws. Also the pitcher with a charged pitch |
+| `perfect_pitch` | the pitcher lets a charged pitch go at the perfect moment. A star pitch has no voice in this game |
+| `strikeout_cheer` | the pitcher after a strikeout |
+| `annoyed` | the pitcher after a walk or after hitting the batter. Also the batter who strikes out with a charged swing |
+| `hurt` | he is hit by the ball, knocked over or drops the ball. Also the batter after a strikeout, and a throw to somebody he does not like |
+| `burnt` | he is on fire, or runs into a wall |
+| `win` | the best player after the game, the winner of a minigame |
+| `lose` | the loser of a minigame |
+| `unused` | not known. The mod does not use it |
+| `iron_bat_bunt`, `iron_bat_hit`, `iron_bat_perfect_hit` | the ball on the iron bat |
+
+These are the moments in Mario Superstar Baseball. We matched the voices of Super Sluggers to them.
+
+- **Colours of the same character** have the same voice, so these files are the same: all Yoshis, all Toads, all Kritters. Hammer Bro, Fire Bro and Boomerang Bro share one voice too.
+- **Listen and edit:** any sound program opens the files. They have 32,000 Hz, one channel and 16 bits; save an edited one in the same form and under the same name.
+- **Your edited files are safe:** a later export into the same folder does not overwrite a sound that you changed, and tells you which ones it left alone. To get the original back, move your file away and export again.
+- The `.json` lists the sounds with their names in the game and their lengths.
+- The sounds are Nintendo's work, edited ones too. They are for your own use: do not share or upload them.
+
+### Your edited sounds in the mod
+
+1. Export the sounds: *Export for Blender* or *Only the sounds*.
+2. Open a file in a sound program, for example Audacity, and change it. Save it as WAV in the same place and **under the same name**. Best is 32,000 Hz, mono, 16 bits. Other sample rates, stereo, and 24 or 32 bits are converted. Save only what you really changed.
+3. In *Build the mod*, tick **Use my edited sounds** and choose the folder that holds the characters' folders, such as `Blender files`. In a terminal: `sluggers-characters build MSSB.iso SLUGGERS.iso --edited-sounds FOLDER`.
+4. Build. The program says which sounds are changed by you. If one is much louder or quieter than the original, it says that too.
+5. Listen in the game.
+
+Files that you did not change, or that are missing, give the original sound. If nothing is changed, the mod is the same as without the folder.
+
+- **Length:** one sound may have 5 seconds, all sounds of one character together about 13. The program stops and says so if it is too much.
+- **Colours share one voice.** Change the file of one Kritter, and all four sound like that. Two different versions are refused.
+- `unused` is never played, so a change there is left out. So are changes to characters that are not in the mod.
+- **Back to the original:** delete the file that you changed, or move it away, and export the sounds again. Or build without the tick.
+- Use only sounds from your own discs, or others that you may use.
+
+**With friends:** your edited sounds change the match code, so everybody who plays with you online needs the same edited **file**. Doing the same edit on two computers is not enough: two sound programs, or two versions of one, give slightly different files. We tried it with "3 dB quieter" in two versions of FFmpeg and got two match codes.
+
+- **A voice that you recorded yourself:** send your friends that one `.wav` file. They export the sounds from their own disc, put your file in the same place, and build. Then compare the match codes.
+- **A sound from the game, edited or not:** you must not send it. So it is only for playing alone, or with a friend at the same computer. For online games everybody builds without the tick.
+
 
 ## 5. The mod: know this first
 
@@ -93,7 +144,7 @@ root
 - In Rio itself, fielding and dives with the new hitboxes were not tested. They were checked with a simulation of the game's code.
 - Do not use save states made with the mod in the normal game, or the other way round.
 
-| Character | Timing, voice and cameras of |
+| Character | Timing and cameras of |
 |---|---|
 | Funky Kong, Wiggler, Kritter and his three colours | Donkey Kong |
 | Baby DK, Baby Daisy | Baby Mario |
@@ -103,7 +154,7 @@ root
 | Blooper | Boo |
 | Yoshi in red, blue, yellow, light blue, pink | Yoshi |
 
-Bodies, hands, bats, gloves and animations are their own, from Super Sluggers. The coloured Yoshis are the older game's Yoshi in the colours of Super Sluggers. Where Super Sluggers has no fitting animation (the lead-off walk, the long trophy scene, for some the wall climb), the character moves like the one he is based on.
+Bodies, hands, bats, gloves, animations and voices are their own, from Super Sluggers. The coloured Yoshis are the older game's Yoshi in the colours of Super Sluggers. Where Super Sluggers has no fitting animation (the lead-off walk, the long trophy scene, for some the wall climb), the character moves like the one he is based on.
 
 ## 6. Play the mod
 
@@ -113,7 +164,14 @@ Bodies, hands, bats, gloves and animations are their own, from Super Sluggers. T
 
 The normal entry still starts the normal game.
 
-**With friends:** everybody builds with the same version of the program, the same characters and the same hitbox setting. The program shows a **match code**. It must be the same for everybody. All 17 characters give `E8FF8FE2`, or `BDFE6324` with "New hitboxes" switched off.
+**With friends:** everybody builds from their own discs, with the same version, the same characters and the same two settings (hitboxes and voices). If somebody uses edited sounds, everybody needs the same ones, see part 4. The program shows a **match code**. It must be the same for everybody. All 17 characters give `0F338AAC`. With "New hitboxes" switched off it is `646E89FF`, with "Their own voices" switched off `E8586004`.
+
+**Version 2.1.0 does not play together with 2.0.2 or older ones,** because the mod has new voices now, and the bats of Tiny Kong and Wiggler are repaired: hers had holes, his had no handle. Everybody has to build again with 2.1.0. The folder and the place of the disc may be different on each computer.
+
+1. **Host the right game.** Rio's window for hosting shows both games with the same name, *Mario Superstar Baseball (GYQE01)*, and not the maker. The easy way: before you host, take the folder of the normal game out of Rio's *Paths*, so that only the one with the new characters is left. Do not move or delete the disc image itself. Choose *No Game Mode*, without *Public Match*.
+2. In the lobby, everybody must have *OK* under *Game Status*. **"Wrong hash"** means that this player has another mod, or none, or that you hosted the normal game. Do not start then. Compare the match codes.
+3. **Check it on the team screen.** If X does not open a second page, it is the normal game. Stop and host again.
+4. A new character can only be on one team, like everybody else. Two colours of Kritter or Yoshi can be on different teams.
 
 **Hitboxes:** "New hitboxes" is on at the start. Each new character then has a hitbox that fits his body. Switched off, he has the one of the character he is based on.
 
@@ -139,11 +197,15 @@ The match code changes with them. Character stats and part of the chemistry by c
 | "needs DolphinTool" | see part 3 |
 | "could not open the disc image" | the image is damaged, or your Dolphin is very old. Update Dolphin, or convert the image as in part 3 |
 | "main.dol is missing" | you chose a folder that is not the unpacked disc. Choose the disc image instead |
+| "This folder has no sounds" | the unpacked folder is not complete: `sound_NA/MY2.brsar` is missing. Use the disc image, or unpack the whole disc again. The models are complete and work alone: take the tick off *With the sounds*, and for the mod off *Their own voices* (in a terminal: `--no-sounds`) |
+| "no voice has this name" | a `.wav` file in the folder of your edited sounds has another name than the export gave it. Rename it, or take it out |
+| "these characters share one voice" | you changed the same sound for two colours in different ways. Keep one of them |
 | "Not enough space" | make 1.6 GB free, or let the files go to another drive |
 | "was changed, or it is another version" | use a clean image of your USA disc. Discs on which these files were changed by another mod are refused |
 | The browser did not open | copy the address from the text window into your browser |
 | The new entry is not in Rio's list | add the folder that contains the `.json` file itself, not one above it |
 | X does nothing on the team screen | you started the normal entry, or RetroAchievements hardcore is on |
+| "Wrong hash" in the lobby | the match codes are different, or somebody does not have the mod. Compare them in the program: *build* shows it, and `sluggers-characters verify FOLDER` |
 | The game stops with a message | another Gecko code changes the same places. Switch it off: right-click the game, *Properties, Gecko Codes* |
 | The entry does not start after you moved the `.iso` | build again with the new place |
 | Clips play at the wrong speed in Blender | set 30 frames per second before importing |
@@ -162,10 +224,17 @@ How the mod works inside: https://mssb.coltonjbradshaw.com/custom-characters/tec
 
 ## 10. What was tested
 
-**On Linux, with real discs:** the export of all 77 characters; the mod with all 17, from disc images and from an unpacked folder; the whole window in Firefox and Chromium (version 2.0.2); damaged and wrong discs; and removing the mod. In Project Rio 2.3.0, offline: two short games with ten different new characters, each followed by a normal game that was as it always is.
+**On Linux, with real discs:** the export of all 77 characters; the mod with all 17, from disc images and from an unpacked folder; the whole window in Firefox and Chromium (version 2.0.2); damaged and wrong discs; and removing the mod. With version 2.1.0, the sounds of all 77 characters, from the disc image and from an unpacked folder: all 942 files are complete, and the image and the folder give the same ones. In Project Rio 2.3.0, offline, with version 2.1.0: everybody's voice on the team screen, and three games with all kinds of new characters, in which each spoke with his own voice and a stock Donkey Kong with his. An edited voice of Funky Kong was heard in a game too. Three normal games played only the game's own sounds. With earlier versions: two short games with ten different new characters, each followed by a normal game that was as it always is.
 
-**On a Mac with Apple's chip, with real discs** (version 2.0.0, macOS 27.2.1, in a terminal, with the unpacked Wii disc): the mod with all 17 characters and the export of two came out byte for byte as on Linux. One export was opened in Blender 5.3.1. Wrong and missing discs were refused with a clear message, and removing the mod left nothing behind.
+**On Windows and on a Mac with Apple's chip, with version 2.1.0 and real discs:** the mod with all 17 characters got the right match code on both, and the export of two characters with their sounds was the same on both. The same edited sound file gave the same match code on Windows, Mac and Linux.
 
-**On Windows** only the automatic tests have run so far, and they pass, as on Linux and macOS. They need no disc and check that every system calculates exactly the same digits. Nobody has used the program there with real discs yet.
+**On Windows 11, with real discs** (version 2.0.2): the mod with all 17 characters and the export of two, straight from the Wii disc image, with the DolphinTool that Project Rio brings. The program found that tool by itself. All files came out byte for byte as on Linux. The entry started in Rio 2.3.0, the second page opened, and removing the mod left nothing behind.
 
-**Not tested:** on a Mac the window, the warning at the first start, opening a Wii disc image with DolphinTool, a game in Rio, and Macs with Intel chips. On every system: online games with files from this program, and discs other than the two USA versions.
+**On a Mac with Apple's chip, with real discs** (versions 2.0.0 and 2.0.2, with the unpacked Wii disc): the mod and the export of two came out byte for byte as on Linux. One export was opened in Blender 5.3.1. In Rio 2.3.0, a new character was at bat.
+
+**Online,** in our own test version of Project Rio and not in the official one:
+
+- One inning between Windows and a Mac with version 2.1.0. Both sides had the same statistics, and more than 13 minutes of recorded sound were the same on both, byte for byte. The voices of the new characters were found in that recording. Before that, one inning with version 2.0.2.
+- Two programs on one Linux computer: three games with eight new characters and, with version 2.1.0, one with sixteen. The longest had three innings. Both sides had the same statistics.
+
+**Not tested:** online games in the official Project Rio, and long ones; a whole game on Windows or on a Mac without the network; on a Mac the program's window by hand, the warning at the first start, and opening a Wii disc image with DolphinTool; Macs with Intel chips, except with the automatic tests; discs other than the two USA versions.

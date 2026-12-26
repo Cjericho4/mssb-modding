@@ -4,25 +4,32 @@ use crate::fail::*;
 use crate::image::{self, Image, Kind};
 use crate::names::NO_TRACK;
 use crate::num::*;
+use crate::sounds::{Archive, Voices};
 use std::path::{Path, PathBuf};
 
 /// Mario Super Sluggers, USA.
 pub const ID: &str = "RMBE01";
-/// The two files that matter, as they are on the USA disc.
-pub const KNOWN: [(&str, u64, &str); 2] = [
+/// The files that matter, as they are on the USA disc.
+pub const KNOWN: [(&str, u64, &str); 3] = [
     ("main.dol", 7434016, "3018e262480ccbf0daa04fc96f1c3dfb340dc4007a13f007f9423751c1346151"),
     ("dt_na.dat", 715046144, "810a0ee7928a8a2f23aee7e74d56d9b7eb8b218dfe9353fe85efcc07b8163705"),
+    ("MY2.brsar", 14745728, "f4d68b695e5d21739ab3a30f2960ad265b16e571ba17837e8c46338b61afed1c"),
 ];
+/// The models work without the sounds. Whoever wants the sounds gets this answer.
+pub const NO_SOUNDS: &str =
+    "This folder has no sounds: the file sound_NA/MY2.brsar is missing. The models are complete. Use the disc image or unpack the whole disc again, or leave the sounds out.";
 const LIST: u32 = 0x806A0728; // one word per folder
 const FOLDERS: u32 = 172;
 const MARK: u32 = 0x8067F658; // every file record starts with it
+const FAMILY: u32 = 0x80631550; // 8 bytes per character: the third one is the family of his voice
+const VOICES: u32 = 0x80631FD0; // 12 words per family: numbers of sounds
 
-/// Both files anywhere below the folder of the unpacked disc.
-pub fn find_files(folder: &Path) -> Res<[PathBuf; 2]> {
+/// The files anywhere below the folder of the unpacked disc. The third one, with the sounds, may be missing.
+pub fn find_files(folder: &Path) -> Res<Vec<PathBuf>> {
     if !folder.is_dir() {
         return input(format!("There is no folder {}.", folder.display()));
     }
-    let mut found: [Vec<PathBuf>; 2] = Default::default();
+    let mut found: [Vec<PathBuf>; 3] = Default::default();
     walk(folder, 0, &mut found);
     let mut pick = |i: usize| -> Res<PathBuf> {
         let (name, size, _) = KNOWN[i];
@@ -33,9 +40,11 @@ pub fn find_files(folder: &Path) -> Res<[PathBuf; 2]> {
             .cloned()
             .map_or_else(|| input(format!("{} is not the folder of an unpacked Mario Super Sluggers disc: {name} is missing.", folder.display())), Ok)
     };
-    Ok([pick(0)?, pick(1)?])
+    let mut files = vec![pick(0)?, pick(1)?];
+    files.extend(pick(2).ok());
+    Ok(files)
 }
-fn walk(dir: &Path, depth: usize, found: &mut [Vec<PathBuf>; 2]) {
+fn walk(dir: &Path, depth: usize, found: &mut [Vec<PathBuf>; 3]) {
     let Ok(list) = std::fs::read_dir(dir) else { return };
     for e in list.flatten() {
         let p = e.path();
@@ -76,6 +85,8 @@ pub struct Disc {
     from: u64,
     size: u64,
     lists: Vec<u32>,
+    /// The sound archive, if it is there: another file, or a place in the same image.
+    sounds: Option<(Option<Image>, u64, u64)>,
 }
 
 impl Disc {
@@ -87,18 +98,22 @@ impl Disc {
         if path.is_file() {
             return Disc::from(Image::rvz(path, ID, None)?);
         }
-        let [dol, dat] = find_files(path)?;
+        let files = find_files(path)?;
+        let (dol, dat) = (&files[0], &files[1]);
         let cannot = |p: &Path, e: std::io::Error| Fail::Input(format!("Cannot read {}: {e}", p.display()));
-        let size = dat.metadata().map_err(|e| cannot(&dat, e))?.len();
-        Disc::new(std::fs::read(&dol).map_err(|e| cannot(&dol, e))?, Image::plain(&dat)?, 0, size)
+        let size = |p: &Path| p.metadata().map(|m| m.len()).map_err(|e| cannot(p, e));
+        let archive = files.get(2).map(|p| Ok((Some(Image::plain(p)?), 0, size(p)?))).transpose()?;
+        Disc::new(std::fs::read(dol).map_err(|e| cannot(dol, e))?, Image::plain(dat)?, 0, size(dat)?, archive)
     }
     pub fn from(image: Image) -> Res<Disc> {
-        let (dol, files) = image.find(true, &["dt_na.dat"])?;
-        let Some((from, size)) = files[0] else { return input("This disc image of Mario Super Sluggers has no file dt_na.dat. Needed is the USA version.") };
-        Disc::new(dol, image, from, size as u64)
+        let (dol, files) = image.find(true, &["dt_na.dat", "MY2.brsar"])?;
+        let [Some((from, size)), Some(sounds)] = files[..] else {
+            return input("This disc image of Mario Super Sluggers has no file dt_na.dat or MY2.brsar. Needed is the USA version.");
+        };
+        Disc::new(dol, image, from, size as u64, Some((None, sounds.0, sounds.1 as u64)))
     }
-    fn new(dol: Vec<u8>, dat: Image, from: u64, size: u64) -> Res<Disc> {
-        let mut d = Disc { dol, dat, from, size, lists: Vec::new() };
+    fn new(dol: Vec<u8>, dat: Image, from: u64, size: u64, sounds: Option<(Option<Image>, u64, u64)>) -> Res<Disc> {
+        let mut d = Disc { dol, dat, from, size, lists: Vec::new(), sounds };
         let other = || Fail::Input("This main.dol is not the USA version of Mario Super Sluggers.".into());
         d.lists = (0..FOLDERS).map(|i| d.place(LIST + 4 * i).map(|o| u32be(&d.dol, o))).collect::<Option<_>>().ok_or_else(other)?;
         if d.records(18).is_none_or(|r| r.len() != 15) {
@@ -106,10 +121,27 @@ impl Disc {
         }
         Ok(d)
     }
-    /// Size and checksum of both files, in the order of `KNOWN`.
-    pub fn sums(&self) -> Res<[(u64, String); 2]> {
-        let known = self.size == KNOWN[1].1;
-        Ok([(self.dol.len() as u64, sha(&self.dol)), (self.size, if known { self.dat.sha(self.from, self.size)? } else { String::new() })])
+    /// Size and checksum of the files, in the order of `KNOWN`. Without the sounds only two.
+    pub fn sums(&self) -> Res<Vec<(u64, String)>> {
+        let sum = |i: usize, image: &Image, from: u64, size: u64| Ok((size, if size == KNOWN[i].1 { image.sha(from, size)? } else { String::new() }));
+        let mut sums = vec![(self.dol.len() as u64, sha(&self.dol)), sum(1, &self.dat, self.from, self.size)?];
+        if let Some((image, from, size)) = &self.sounds {
+            sums.push(sum(2, image.as_ref().unwrap_or(&self.dat), *from, *size)?);
+        }
+        Ok(sums)
+    }
+    /// The sound archive. Reads 14 MB.
+    pub fn archive(&self) -> Res<Archive> {
+        let Some((image, from, size)) = &self.sounds else { return input(NO_SOUNDS) };
+        Archive::read(image.as_ref().unwrap_or(&self.dat).read(*from, *size as usize)?)
+    }
+    /// The voices of a character. Colours share those of their family.
+    pub fn voices(&self, a: &Archive, folder: usize) -> Res<Voices> {
+        let place = |x: u32| self.place(x).ok_or_else(|| Fail::Fault("the table of the voices is missing".into()));
+        let c = folder.checked_sub(18).filter(|c| *c < 77).ok_or_else(|| Fail::Fault(format!("folder {folder} is no character")))?;
+        let family = self.dol[place(FAMILY)? + 8 * c + 2] as usize;
+        let row = place(VOICES + 48 * family as u32)?;
+        Voices::read(a, family, &(0..12).map(|i| at(&self.dol, row + 4 * i)).collect::<Vec<_>>())
     }
     fn place(&self, address: u32) -> Option<usize> {
         (self.dol.len() >= 0xD8).then_some(())?;

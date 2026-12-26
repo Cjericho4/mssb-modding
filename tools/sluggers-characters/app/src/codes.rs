@@ -77,7 +77,7 @@ mod tests {
     #[test]
     fn finds_only_what_is_on_and_meets_us() {
         let o = ours();
-        assert_eq!(o.len(), 26 + 40 + 24 + 2 + 1);
+        assert_eq!(o.len(), 26 + 44 + 26 + 2 + 1);
         for c in ["C20092D4 00000001\n60000000 00000000", "04015504 88630253", "C26B41C0 00000001\n60000000 00000000"] {
             assert_eq!(in_file(&file(c, true), &o), ["Old one"], "{c}");
             assert!(in_file(&file(c, false), &o).is_empty());

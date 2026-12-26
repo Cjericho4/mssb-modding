@@ -1,6 +1,6 @@
 # The loader
 
-The code that runs inside Mario Superstar Baseball while the mod is on. It gives the new characters their files, their page on the team screen, their names, pictures, numbers, chemistry and hitboxes. All other characters stay as they are.
+The code that runs inside Mario Superstar Baseball while the mod is on. It gives the new characters their files, their page on the team screen, their names, pictures, numbers, chemistry, hitboxes and voices. All other characters stay as they are.
 
 Everything here is our own work. There are no foreign headers: `page.c` defines the few types it needs itself. `build.py` turns the files into `../app/data/loader.json`, and the program puts that into every mod.
 
@@ -17,6 +17,7 @@ Everything here is our own work. There are no foreign headers: `page.c` defines 
 | `page.c` | the second page, names, pictures, stats and chemistry |
 | `glue.s` | between the hooks and `page.c`: saves the registers |
 | `hitbox.c`, `hitbox.json`, `module.h` | own hitboxes: the code, the names of the numbers and its two hooks, and what it shares with `page.c` |
+| `sound.c`, `sound.json` | own voices: the code, the numbers it gets per character, and its six hooks |
 | `page_hooks.txt` | the hooks that call `page.c` |
 | `pokes.txt` | 26 places where only one instruction is changed |
 | `font.txt`, `message.txt` | letters and text of the stop screen |
@@ -27,7 +28,7 @@ Everything here is our own work. There are no foreign headers: `page.c` defines 
 ## How it starts
 
 1. The mod file (`customs.xml`) puts one block of code and data at the top of memory, tells the game that memory ends below it, and changes one instruction: the first of `main()`.
-2. `guard_install` checks three things: the block is complete; the game's archive has the size that belongs to this mod; all 66 places in the main program still hold the original instructions. If one of them is wrong, nothing is hooked and the original game runs.
+2. `guard_install` checks three things: the block is complete; the game's archive has the size that belongs to this mod; all 70 places in the main program still hold the original instructions. If one of them is wrong, nothing is hooked and the original game runs.
 3. If all is right, it writes the hooks.
 4. `menus.rel` and `game.rel` are loaded later. At that moment `guard_link` checks each place there and hooks it.
 5. In every frame all hooks are checked, from two places in the main loop. If another code took one away, the game stops with a message. Going on could mix two codes.
@@ -45,6 +46,8 @@ The two lists name every address with a remark. In short:
 | Pictures in menus and in the match | `page_hooks.txt`, hooks 6 to 8, 12 and 13 | his head and his name |
 | Chemistry in a match | `page_hooks.txt`, hooks 15 to 17 | runner and batter, throws between fielders |
 | Hitboxes | `hitbox.json` | a fielder's record when it is filled; the batter's two rows in the game's tables while he bats |
+| Voices: loading | `sound.json`, 0x80021638 and 0x80021848 | the place in the roster decides whose sound file is read; the menu gets its own file with our voices added |
+| Voices: playing | `sound.json`, the other four | the game knows a voice by character ID, and ours have the ID of their base. `sound.c` finds out who speaks from the caller and gives the game our number. If a voice is not in memory, the game's own number stays |
 
 In the roster of a match, and so in Rio's statistics, he keeps the character ID of his base.
 
@@ -52,7 +55,7 @@ In the roster of a match, and so in Rio's statistics, he keeps the character ID 
 
 | Where | How much | What |
 |---|---|---|
-| top of memory, ends at 0x817FDDC0 | 192 KB with all 17 characters | code, tables, pictures. The game gets that much less |
+| top of memory, ends at 0x817FDDC0 | 194 KB with all 17 characters | code, tables, pictures. The game gets that much less |
 | 0x817FD9C0 | the last 1 KB of it | the "root": always at the same address, see `struct Root` in `guard.c` |
 | each roster row, +6 | 1 byte | which new character this is. The game does not use the byte |
 | each player's record on the field, +0x253 | 1 byte | the file ID. The game does not use the byte |

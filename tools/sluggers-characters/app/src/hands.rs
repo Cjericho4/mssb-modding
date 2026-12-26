@@ -251,7 +251,9 @@ fn assemble(name: &str, pieces: &[Piece], script: &Script, pattern: &HandFile, e
             s.states.push(State::new(1, 0x15002000 | h));
         }
         s.states.push(State { pad8: if p.highlight.is_some() { 228 } else { 0 }, ..State::new(3, 1) });
-        let vcd = wide(first + p.shapes[0].len()) << 2 | wide(normals.len()) << 4 | 2 << 6 | wide(uvs.len()) << 10 | if p.highlight.is_some() { 2 << 12 } else { 0 };
+        // the console skips a point with the number 255 if the numbers have 8 bits. Directions and picture places may use it
+        let points = if first + p.shapes[0].len() > 255 { 3 } else { 2 };
+        let vcd = points << 2 | wide(normals.len()) << 4 | 2 << 6 | wide(uvs.len()) << 10 | if p.highlight.is_some() { 2 << 12 } else { 0 };
         let mut c = [0xFE00C000, 0x4000, 0xFE00FFE3].map(Cmd::Bp).to_vec();
         c.extend(draw(t));
         s.states.push(State { commands: Some(c), ..State::new(2, vcd) });
@@ -265,6 +267,7 @@ fn assemble(name: &str, pieces: &[Piece], script: &Script, pattern: &HandFile, e
     s.uv[1].rows = vec![vec![0, 0]];
     s.name = name.into();
     s.palette = s.palette.map(|p| (format!("{name}.tpl"), p.1));
+    complete(&s, corners.iter().flatten().map(|t| [0, 1, 2].map(|k| t[k][0])))?;
     let layout = Layout { name: format!("{name}.gpc"), ..pattern.layout.clone() };
     let out = write_hand(&layout, &s, shapes, &targets, script)?;
     if out.len() > LIMIT { fault("a hand file is too big") } else { Ok(out) }
@@ -524,6 +527,10 @@ impl<'a> Hands<'a> {
     fn round(&self) -> bool {
         self.c["wrist"]["style"] == "round"
     }
+    /// How big the wrist is, compared with Funky Kong's, for whom the round end was made.
+    fn wrist_size(&self) -> f64 {
+        self.c["wrist"]["size"].as_f64().unwrap_or(1.0)
+    }
     /// The bat in the hand, as in a moment of a batting clip.
     fn bat(&self, m: &Model, v: &Value) -> Res<(Vec<V3>, Vec<V3>)> {
         let p = poses(self.job.clips(7)?[u(&v[0])].at(f(&v[1]))).get(&2).copied().unwrap_or_default();
@@ -538,7 +545,8 @@ impl<'a> Hands<'a> {
         if !self.round() {
             return p.to_vec();
         }
-        let mut ring: Vec<(f64, f64)> = p.iter().filter(|v| v[0] > -0.05 && v[0] < 0.05).map(|v| (atan2(v[2], v[1]), norm(*v))).collect();
+        let z = self.wrist_size();
+        let mut ring: Vec<(f64, f64)> = p.iter().filter(|v| v[0] > -0.05 * z && v[0] < 0.05 * z).map(|v| (atan2(v[2], v[1]), norm(*v))).collect();
         ring.sort_by(|a, b| a.0.total_cmp(&b.0));
         let (first, last) = (ring[0], ring[ring.len() - 1]);
         let mut x = vec![last.0 - 2.0 * PI];
@@ -549,19 +557,19 @@ impl<'a> Hands<'a> {
         });
         p.iter()
             .map(|v| {
-                if v[0] >= -0.15 {
+                if v[0] >= -0.15 * z {
                     return *v;
                 }
                 let a = atan2(v[2], v[1]);
                 let r = interp(a, &x, &y);
-                let k = (r * r - 0.09 * 0.09).sqrt();
-                [-0.09, k * cos(a), k * sin(a)]
+                let k = (r * r - 0.09 * z * (0.09 * z)).max(0.04 * z * (0.04 * z)).sqrt();
+                [-0.09 * z, k * cos(a), k * sin(a)]
             })
             .collect()
     }
     /// The hand's picture fades to black at the hidden end. With that end pulled in, only the first part of the fade is kept.
     fn trimmed_uv(&self, h: &Baked) -> Vec<[f64; 2]> {
-        let rear = |v: &Ids| h.p[v.0][0] < -0.15;
+        let rear = |v: &Ids| h.p[v.0][0] < -0.15 * self.wrist_size();
         let hidden: BTreeSet<usize> = h.t.iter().flatten().filter(|v| rear(v)).map(|v| v.2).collect();
         let edge: Vec<f64> = h.t.iter().filter(|t| t.iter().any(rear)).flat_map(|t| t.iter().filter(|v| !rear(v)).map(|v| h.uv[v.2][1])).collect();
         let near = edge.iter().sum::<f64>() / edge.len() as f64;
@@ -569,8 +577,8 @@ impl<'a> Hands<'a> {
     }
     /// Closes the open end with one more ring and a tip.
     fn closed(&self, shapes: &mut [Vec<V3>], n: &mut Vec<V3>, uv: &mut Vec<[f64; 2]>, t: &mut Vec<[Ids; 3]>, before: &[V3]) {
-        let b = shapes[0].clone();
-        let mut rear: Vec<usize> = (0..before.len()).filter(|i| before[*i][0] < -0.15).collect();
+        let (b, z) = (shapes[0].clone(), self.wrist_size());
+        let mut rear: Vec<usize> = (0..before.len()).filter(|i| before[*i][0] < -0.15 * z).collect();
         rear.sort_by(|i, j| atan2(b[*i][2], b[*i][1]).total_cmp(&atan2(b[*j][2], b[*j][1])));
         let place: HashMap<usize, usize> = t.iter().flatten().map(|v| (v.0, v.2)).collect();
         let (v0, n0, u0, k) = (b.len(), n.len(), uv.len(), rear.len());
@@ -579,8 +587,8 @@ impl<'a> Hands<'a> {
             .map(|i| {
                 let (v, r) = (b[*i], norm(b[*i]));
                 let flat = (v[1] * v[1] + v[2] * v[2]).sqrt();
-                let w = (r * r - 0.15 * 0.15).max(0.03 * 0.03).sqrt();
-                [-0.15, v[1] / flat * w, v[2] / flat * w]
+                let w = (r * r - 0.15 * z * (0.15 * z)).max(0.03 * z * (0.03 * z)).sqrt();
+                [-0.15 * z, v[1] / flat * w, v[2] / flat * w]
             })
             .collect();
         n.iter_mut().for_each(|x| *x = unit(*x));
@@ -588,7 +596,7 @@ impl<'a> Hands<'a> {
             n[v.1] = unit(b[v.0]);
         }
         n.extend(add_.iter().map(|q| unit(*q)));
-        add_.push([-0.18, 0.0, 0.0]);
+        add_.push([-0.18 * z, 0.0, 0.0]);
         n.push([-1.0, 0.0, 0.0]);
         let ring: Vec<[f64; 2]> = rear.iter().map(|i| uv[place[i]]).collect();
         uv.extend(&ring);
@@ -682,7 +690,8 @@ impl<'a> Hands<'a> {
     /// A short wrist inside the glove's cuff, so that no gap shows between sleeve and glove.
     fn wrist(&self) -> Res<Piece> {
         let h = self.trimmed(&self.left(u(&self.c["wrist"]["shape"]))?.p);
-        let ring: Vec<&V3> = h.iter().filter(|v| v[0] > -0.05 && v[0] < 0.06).collect();
+        let z = self.wrist_size();
+        let ring: Vec<&V3> = h.iter().filter(|v| v[0] > -0.05 * z && v[0] < 0.06 * z).collect();
         let end = |k: usize, f: fn(f64, f64) -> f64, from: f64| ring.iter().map(|v| v[k]).fold(from, f);
         let [(c1, e1), (c2, e2)] = [1, 2].map(|k| {
             let (a, z) = (end(k, f64::min, f64::MAX), end(k, f64::max, f64::MIN));
@@ -700,7 +709,7 @@ impl<'a> Hands<'a> {
             for i in 0..=n {
                 let a = 2.0 * PI * i as f64 / n as f64;
                 let (c, s) = (cos(a), sin(a));
-                p.push([*x, k * (c1 + e1 * c), k * (c2 + e2 * s)]);
+                p.push([*x * z, k * (c1 + e1 * c), k * (c2 + e2 * s)]);
                 q.push(if round { [-(1.0 - k * k).max(0.0).sqrt(), k * c, k * s] } else { [0.0, c, s] });
                 uv.push([0.05 + 0.4 * (2.0 * i as f64 / n as f64 - 1.0).abs(), *v]);
             }

@@ -2,6 +2,7 @@
 //! the player's own discs while the program runs.
 #![forbid(unsafe_code)]
 #![allow(clippy::type_complexity, clippy::needless_range_loop)]
+pub mod adpcm;
 pub mod baseball;
 pub mod body;
 pub mod bytes;
@@ -9,6 +10,7 @@ pub mod clips;
 pub mod codes;
 pub mod convert;
 pub mod dolphin;
+pub mod edited;
 pub mod export;
 pub mod faces;
 pub mod fail;
@@ -27,5 +29,6 @@ pub mod rig;
 pub mod server;
 pub mod skeleton;
 pub mod sluggers;
+pub mod sounds;
 pub mod table;
 pub mod thin;

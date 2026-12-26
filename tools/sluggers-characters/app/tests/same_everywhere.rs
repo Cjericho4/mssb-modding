@@ -157,3 +157,34 @@ fn no_mathematics_from_the_system() {
         }
     }
 }
+#[test]
+fn no_holes_at_any_number_of_points() {
+    // the console leaves out point 255 if the numbers have 8 bits: around that size a mesh must still be complete
+    use sluggers::rig::{complete, drawn};
+    let pattern = Shape {
+        name: "x".into(),
+        pad8: 0,
+        pad16: 0,
+        bounds: [0.0; 6],
+        points: Array { packed: 0x3A, width: 3, rows: vec![] },
+        colours: None,
+        uv: vec![Array { packed: 0x3E, width: 2, rows: vec![] }],
+        normals: Some(Normals { ambient: 0, array: Array { packed: 0x3E, width: 3, rows: vec![] }, joined: false }),
+        states: vec![State::new(2, 2 << 2 | 2 << 4 | 2 << 10)],
+        palette: None,
+    };
+    let looks = |_: usize, _: bool, vcd: u32| vec![State { commands: Some(vec![]), ..State::new(2, vcd) }];
+    let corner = |x: usize, y: usize| Vert { pos: [x as f64 / 256.0, y as f64 / 8.0, 0.0], nrm: [0.0, 0.0, 1.0], uv: [0.0; 2], bones: vec![] };
+    for points in [254, 255, 256, 257, 258] {
+        // a band of triangles with exactly so many points
+        let t: Vec<Tri> = (0..points - 2).map(|i| (0, if i % 2 == 0 { [i, i + 1, i + 2] } else { [i + 1, i, i + 2] }.map(|k| corner(k / 2, k % 2)))).collect();
+        let mut s = stiff(&pattern, &t, &looks).unwrap();
+        assert_eq!((s.points.rows.len(), drawn(std::slice::from_ref(&s)).unwrap().iter().map(|d| d.corners.len()).sum::<usize>()), (points, points - 2));
+        // with short numbers in spite of that, it is noticed
+        if points > 255 {
+            let all: Vec<[u32; 3]> = drawn(std::slice::from_ref(&s)).unwrap()[0].corners.iter().map(|t| t.map(|c| c.0 as u32)).collect();
+            s.states.iter_mut().for_each(|x| x.setting = x.setting & !(3 << 2) | 2 << 2);
+            assert!(complete(&s, all.into_iter()).unwrap_err().to_string().contains("holes"), "{points}");
+        }
+    }
+}

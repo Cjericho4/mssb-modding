@@ -57,17 +57,27 @@
   <section class="two" aria-label="What to make">
     <div class="card">
       <h2>Export for Blender</h2>
-      <p>Each character as a .glb file with bones, textures and animations.</p>
+      <p>Each character as a .glb file with bones, textures and animations, and the sounds as .wav files.</p>
       <label class="tick"><input type="checkbox" id="clips" checked> With all 145 animation clips</label>
+      <label class="tick"><input type="checkbox" id="with-sounds" checked> With the sounds: voice, and iron bat if there is one</label>
       <p class="where"><span>Goes to</span> <span class="path" id="exports-path"></span> <button data-choose="exports" class="small">Change</button></p>
-      <button class="main" id="export">Export for Blender</button>
+      <div class="bar">
+        <button class="main" id="export">Export for Blender</button>
+        <button id="sounds">Only the sounds</button>
+      </div>
       <p class="why" id="export-why"></p>
     </div>
     <div class="card">
       <h2>Build the mod</h2>
-      <p>Puts the chosen characters on a second page of the team screen, for Project Rio. Nobody is replaced.</p>
+      <p>Puts the chosen characters on a second page of the team screen, for Project Rio, with their own voices. Nobody is replaced.</p>
       <label class="tick"><input type="checkbox" id="hitboxes" checked> New hitboxes</label>
-      <small>Everybody in an online game needs the same setting.</small>
+      <label class="tick"><input type="checkbox" id="voices" checked> Their own voices</label>
+      <small>Everybody in an online game needs the same settings.</small>
+      <label class="tick"><input type="checkbox" id="edited"> Use my edited sounds</label>
+      <div id="edited-more" hidden>
+        <p class="where"><span>From</span> <span class="path" id="edited-path"></span> <button data-choose="edited" class="small">Change</button></p>
+        <small>Use only sounds from your own discs, or others that you may use. Everybody who plays with you online needs the same edited files.</small>
+      </div>
       <p class="where"><span>Goes to</span> <span class="path" id="mod-path"></span> <button data-choose="mod" class="small">Change</button></p>
       <button class="main" id="build">Build the mod</button>
       <p class="why" id="build-why"></p>

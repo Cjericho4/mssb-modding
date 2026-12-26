@@ -26,6 +26,7 @@ ROOT, ROOT_SIZE, ENTRY = 0x817FD9C0, 0x400, 0x80  # the root block, see root.s
 MAIN_LOOP = 0x800092D4  # here one hook has two jobs, see boot.s
 LINK_END = 0x80071930  # the last instruction of OSLink
 FIRST_MODULE_HOOK = 64  # numbers below are handled by page.c
+MODULES = ["hitbox", "sound"]  # .c and .json; the order is also in module.h and in ../app/src/pack.rs
 FLAGS = "-nodefaults -proc gekko -align powerpc -enum int -fp hardware -Cpp_exceptions off -O4,s -inline off -nosyspath -str reuse -use_lmw_stmw on -sdata 0 -sdata2 0"
 
 
@@ -86,24 +87,25 @@ def pieces(text):
     return head, [tuple(p.split("\n", 1)) for p in rest]
 
 
-def page_code(tools, hitbox):
-    """page.c, guard.c and hitbox.c become one piece of code that runs from any address. lib() is its entry."""
-    source = "\n".join(re.sub(r'^#include ".*$', "", read(f), flags=re.M) for f in ("page.c", "guard.c", "module.h", "hitbox.c"))
+def page_code(tools, modules):
+    """page.c, guard.c and the modules become one piece of code that runs from any address. lib() is its entry."""
+    source = "\n".join(re.sub(r'^#include ".*$', "", read(f), flags=re.M) for f in ("page.c", "guard.c", "module.h", *(m["name"] + ".c" for m in modules)))
     entry = ["void lib(int id, u32* r, Tab* tab) {", "    if (id == 1 || id == 23) guard_frame();", "    if (id < 64) page(id, r, tab);"]
-    for i, hook in enumerate(by_address(hitbox)):
-        entry.append(f"    if (id == {FIRST_MODULE_HOOK + i}) {{ if (((ModRow*)ROOT->mods)[0].active) {hook['call']}(r, tab); }}")
+    for i, (m, hook) in enumerate(module_hooks(modules)):
+        entry.append(f"    if (id == {FIRST_MODULE_HOOK + i}) {{ if (((ModRow*)ROOT->mods)[{m}].active) {hook['call']}(r, tab); }}")
     return tools.compile("\n".join([source, *entry, "}", ""]))
 
 
-def by_address(hitbox):
-    return sorted(hitbox["hooks"], key=lambda h: int(h["at"], 16))
+def module_hooks(modules):
+    """(number of the module, hook), in the order of their hook numbers."""
+    return [(i, h) for i, m in enumerate(modules) for h in sorted(m["hooks"], key=lambda h: int(h["at"], 16))]
 
 
-def hook_code(tools, count, own, hitbox):
+def hook_code(tools, count, own, modules):
     """The pieces that the game's code branches to, for a mod with this many characters. `own` of them have their own skeleton.
 
     back:   [place, address]: a branch back into the game
-    sites:  [address, place, part]: a hook in main.dol. part 1 is the hitboxes, only hooked if somebody has some; 0 is always hooked
+    sites:  [address, place, part]: a hook in main.dol. part 1 = hitboxes, 2 = sound: only hooked if the mod has them; 0 is always hooked
     later:  [2 = menus.rel or 3 = game.rel, guard address, guard word, address, place, original (1 = any call), part]"""
     head, file_pieces = pieces(read("files.s"))
     boot = {title.strip(): code for title, code in pieces(read("boot.s"))[1]}
@@ -160,10 +162,13 @@ def hook_code(tools, count, own, hitbox):
                 later.append([part, int(guard[0], 16), int(guard[1], 16), address, here, 1 if call else word, 0])
             else:
                 sites.append([address, now["frame"] if address == MAIN_LOOP else here, 0])
-        for i, hook in enumerate(by_address(hitbox)):
+        for i, (m, hook) in enumerate(module_hooks(modules)):
             address, original = int(hook["at"], 16), int(hook["original"], 16)
             here = trampoline(address, address, FIRST_MODULE_HOOK + i, original)
-            later.append([3, int(hook["guard"][0], 16), int(hook["guard"][1], 16), address, here, original, 1])
+            if "guard" in hook:
+                later.append([3, int(hook["guard"][0], 16), int(hook["guard"][1], 16), address, here, original, 1 << m])
+            else:
+                sites.append([address, here, 1 << m])
         out.extend(bytes(-len(out) % 32))
         stable = now == where and size == len(out)
         where, size = now, len(out)
@@ -191,12 +196,12 @@ def message():
 
 def loader(tools):
     text = lambda b: base64.b64encode(b).decode()
-    hitbox = json.loads(read("hitbox.json"))
-    page, symbols = page_code(tools, hitbox)
+    modules = [json.loads(read(name + ".json")) for name in MODULES]
+    page, symbols = page_code(tools, modules)
     counts = []
     for n in range(1, 20):
-        code, parts = hook_code(tools, n, n, hitbox)
-        other, _ = hook_code(tools, n, n - 1, hitbox)
+        code, parts = hook_code(tools, n, n, modules)
+        other, _ = hook_code(tools, n, n - 1, modules)
         # the places that hold FILE_ID + own: the program sets them when it knows how many are only colours of another
         parts["own"] = [i for i in range(0, len(code), 4) if code[i : i + 4] != other[i : i + 4]]
         assert all(code[i + 2 : i + 4] == struct.pack(">H", FILE_ID + n) for i in parts["own"])
@@ -204,7 +209,7 @@ def loader(tools):
         counts.append(parts)
     root, places = tools.assemble(pieces(read("root.s"))[1][0][1])
     assert places["entry"] == ENTRY and len(root) <= ROOT_SIZE
-    module = dict(name=hitbox["name"], version=hitbox["version"], fields=hitbox["fields"], state=hitbox["state_bytes"])
+    described = [dict(name=m["name"], version=m["version"], fields=m["fields"], state=m["state_bytes"]) for m in modules]
     state_size = int(re.search(r"#define STATE_SIZE\s+(\w+)", read("page.c"))[1], 0)
     return dict(
         format=3,
@@ -223,7 +228,7 @@ def loader(tools):
         font=text(font()),
         text=text(message()),
         pokes=[[int(x, 16) for x in row] for row in rows("pokes.txt")],
-        modules=[module],
+        modules=described,
         counts=counts,
     )
 

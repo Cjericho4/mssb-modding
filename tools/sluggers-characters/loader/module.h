@@ -1,9 +1,10 @@
-/* What hitbox.c uses, besides the small functions of page.c. The program puts the numbers of the characters behind the code:
+/* What hitbox.c and sound.c use, besides the small functions of page.c. The program puts the numbers of the characters behind the code:
  * per character one word that says which numbers are given, then the numbers. */
 typedef struct {
     u32 data, stride, state, active;
 } ModRow;
 #define MOD_hitbox 0
+#define MOD_sound  1
 #define MODROW(m)  ((ModRow*)ROOT->mods + MOD_##m)
 static const u32* moddata(ModRow* m, Tab* tab, int k) {
     const u32* d;

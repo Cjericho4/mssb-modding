@@ -9,7 +9,8 @@ use crate::image::{self, Image, Kind};
 use crate::job::*;
 use crate::pack::{self, Row, Store};
 use crate::skeleton::Skeleton;
-use crate::{faces, hands, lzss, pictures, sluggers};
+use crate::sounds::Voices;
+use crate::{edited, faces, hands, lzss, pictures, sluggers, sounds};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -104,6 +105,10 @@ pub struct Order {
     pub sluggers: PathBuf,
     pub characters: Vec<&'static str>,
     pub hitboxes: bool,
+    /// Their own voices. Without them they speak like the characters whose places they take.
+    pub sounds: bool,
+    /// A folder as `export` writes it, in which the person has changed voices. See `edited::folder`.
+    pub edited: Option<PathBuf>,
     pub numbers: Option<PathBuf>,
     /// The person's DolphinTool, if they named one.
     pub tool: Option<PathBuf>,
@@ -123,7 +128,7 @@ fn file_sha(p: &Path) -> Res<String> {
         h.update(&b[..n]);
     }
 }
-/// Compares both files with the known ones: per file (name, size, known, what is wrong).
+/// Compares the files with the known ones: per file (name, size, known, what is wrong). `sounds` is false if the file with the sounds is missing.
 fn judge(d: &sluggers::Disc, path: &Path) -> Res<(bool, Value)> {
     let (mut ok, mut files) = (true, vec![]);
     for ((real, sum), (name, size, want)) in d.sums()?.into_iter().zip(sluggers::KNOWN) {
@@ -138,7 +143,7 @@ fn judge(d: &sluggers::Disc, path: &Path) -> Res<(bool, Value)> {
         };
         files.push(json!({"name": name, "size": real, "known": same, "problem": problem}));
     }
-    Ok((ok, json!({"ok": ok, "complete": true, "path": path, "game": sluggers::ID, "files": files})))
+    Ok((ok, json!({"ok": ok, "complete": true, "path": path, "game": sluggers::ID, "sounds": files.len() == 3, "files": files})))
 }
 /// Is this the right disc? An image that needs DolphinTool is only looked at from outside: `complete` is false then.
 pub fn check_sluggers(path: &Path) -> Res<(bool, Value)> {
@@ -223,6 +228,40 @@ pub fn in_order(first: &Path, second: &Path) -> (PathBuf, PathBuf) {
     if turned { (second.into(), first.into()) } else { (first.into(), second.into()) }
 }
 
+/// The voices of a mod: per family, with the person's changes in them.
+#[derive(Default)]
+struct Speech {
+    voices: BTreeMap<usize, Voices>,
+    family: HashMap<&'static str, usize>,
+    edited: edited::Edited,
+    /// "Funky Kong: happy, throw"
+    changed: Vec<String>,
+}
+/// Comes before the long work: whoever has changed sounds should know at once if one of them cannot be used.
+fn speech(o: &Order, b: &baseball::Disc, s: &sluggers::Disc) -> Res<Speech> {
+    let mut v = Speech::default();
+    if !o.sounds {
+        return Ok(v);
+    }
+    let a = s.archive()?;
+    let folder = |k: &str| u(&recipe(k)["sluggers_folder"]);
+    for key in &o.characters {
+        let one = s.voices(&a, folder(key))?;
+        v.family.insert(*key, one.family);
+        v.voices.entry(one.family).or_insert(one);
+    }
+    if let Some(dir) = &o.edited {
+        v.edited = edited::read(dir, &o.characters.iter().map(|k| folder(k)).collect::<Vec<_>>(), &|n| s.voices(&a, n))?;
+    }
+    v.voices.values_mut().for_each(|x| v.edited.put(x));
+    let who = |f: usize| o.characters.iter().filter(|k| v.family[*k] == f).map(|k| recipe(k)["name"].as_str().unwrap().to_string()).collect::<Vec<_>>().join(", ");
+    for f in v.voices.keys().filter(|f| !v.edited.names(**f).is_empty()) {
+        v.changed.push(format!("{}: {}", who(*f), v.edited.names(*f).join(", ")));
+    }
+    sounds::fit(&v.voices.values().map(|x| (who(x.family), x)).collect::<Vec<_>>(), &b.voice_sizes())?;
+    Ok(v)
+}
+
 pub fn build(o: &Order, say: Say) -> Res<Value> {
     let start = std::time::Instant::now();
     may_write(&o.out, &o.sluggers, true)?;
@@ -231,6 +270,7 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     let opener = Opener { out: &o.out, tool: o.tool.as_deref(), say };
     let b = opener.baseball(&o.baseball)?;
     let s = opener.sluggers(&o.sluggers)?;
+    let Speech { voices, family, edited, changed } = speech(o, &b, &s)?;
     // the coloured Kritters need the green one
     let mut need = o.characters.clone();
     for k in &o.characters {
@@ -292,6 +332,8 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     }
     let done = done.into_inner().unwrap();
     let (mut store, mut rows) = (Store::default(), vec![]);
+    let menu = if o.sounds { Some(store.raw(&sounds::menu(&b.menu_sounds()?, &voices.values().collect::<Vec<_>>())?)) } else { None };
+    let spoken: HashMap<usize, baseball::Entry> = voices.values().map(|v| (v.family, store.raw(&v.file()))).collect();
     let groups: Vec<Vec<&str>> = GROUPS.iter().map(|g| g.iter().copied().filter(|k| o.characters.contains(k)).collect::<Vec<_>>()).filter(|g| g.len() > 1).collect();
     for key in &o.characters {
         let r = recipe(key);
@@ -319,11 +361,13 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
             group,
             variant: r["route"] == "recolour",
             hitbox: o.hitboxes,
+            voices: family.get(key).map(|f| pack::Speech { file: spoken[f], family: *f, iron_bat: !voices[f].bat.is_empty() }),
         });
     }
-    let m = pack::assemble(&rows, &store.bin, &b)?;
+    let m = pack::assemble(&rows, &store.bin, menu.as_ref(), &b)?;
     let want: Value = serde_json::from_str(include_str!("../data/expected.json")).unwrap_or_default();
-    let differ: Vec<String> = need.iter().filter(|k| want[**k].as_str().is_some_and(|w| w != done[*k].1)).map(|k| recipe(k)["name"].as_str().unwrap().into()).collect();
+    let mut differ: Vec<String> = need.iter().filter(|k| want[**k].as_str().is_some_and(|w| w != done[*k].1)).map(|k| recipe(k)["name"].as_str().unwrap().into()).collect();
+    differ.extend(voices.values().filter(|v| edited.names(v.family).is_empty() && want["voices"][v.word()] != v.digest()).map(|v| format!("the voices {}", v.word())));
     say(steps - 1, steps, "Writing the mod");
     let folder = o.out.join(pack::FOLDER);
     fs::create_dir_all(&folder).map_err(|e| Fail::Write(format!("Cannot write to {}: {e}", o.out.display())))?;
@@ -339,12 +383,16 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     note["match_code"] = m.code.clone().into();
     note["characters"] = names.clone().into();
     note["new_hitboxes"] = o.hitboxes.into();
+    note["own_voices"] = o.sounds.into();
+    note["edited_sounds"] = changed.clone().into();
     note["files"] = files.clone();
     save(&o.out.join(NOTE), format!("{note:#}\n").as_bytes())?;
     say(steps, steps, "Finished");
     let place = o.out.canonicalize().map(plain).unwrap_or(o.out.clone());
-    Ok(json!({"ok": differ.is_empty(), "folder": place, "entry": pack::ENTRY, "match_code": m.code, "characters": names, "new_hitboxes": o.hitboxes, "files": files,
-        "differs_from_reference": differ, "warnings": warnings(), "seconds": decimals(start.elapsed().as_secs_f64())}))
+    Ok(
+        json!({"ok": differ.is_empty(), "folder": place, "entry": pack::ENTRY, "match_code": m.code, "characters": names, "new_hitboxes": o.hitboxes, "own_voices": o.sounds, "edited_sounds": changed, "notes": edited.notes, "files": files,
+        "differs_from_reference": differ, "warnings": warnings(), "seconds": decimals(start.elapsed().as_secs_f64())}),
+    )
 }
 fn decimals(x: f64) -> f64 {
     (x * 10.0).round() / 10.0
@@ -376,7 +424,9 @@ pub fn verify(folder: &Path) -> Res<Value> {
         Some(iso) if !Path::new(iso).is_file() => wrong.push(format!("the disc image it names is gone: {iso}")),
         _ => {}
     }
-    Ok(json!({"ok": wrong.is_empty(), "wrong": wrong, "match_code": code, "characters": v["characters"], "new_hitboxes": v["new_hitboxes"], "warnings": warnings()}))
+    Ok(
+        json!({"ok": wrong.is_empty(), "wrong": wrong, "match_code": code, "characters": v["characters"], "new_hitboxes": v["new_hitboxes"], "own_voices": v["own_voices"] == true, "edited_sounds": v["edited_sounds"], "warnings": warnings()}),
+    )
 }
 /// Deletes what `build` made, nothing else.
 pub fn remove(folder: &Path) -> Res<Value> {

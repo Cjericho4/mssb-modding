@@ -381,7 +381,7 @@
   },
   "normal_weights": [2, 1, 3, 0, 1, 2, 2, 2, 1, 1, 1, 1],
   "texture_slots": {"ball": 0, "soft": 4, "bat": 6, "glove": 7, "hand": 8},
-  "wrist": {"style": "none", "shape": 9},
+  "wrist": {"style": "round", "shape": 9, "size": 0.55},
   "bat": {
    "piece": "bat",
    "hold": [0, 0],

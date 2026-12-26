@@ -60,6 +60,7 @@ typedef struct {
     u8 row[MAXC][0xA0];
     u8 gsel[MAXG + 1]; /* the colour that each group shows, as a mark. One for both players, as the game's own groups */
     u8 lpress, zero;
+    u8 picked; /* who has just been picked, for sound.c */
 } State;
 /* Places in the game's memory. */
 #define NONE            0xFF
@@ -808,6 +809,7 @@ static void page(int id, u32* r, Tab* tab) {
     if (id == 14) {
         k = markOf(tab, r[3]);
         if (k) r[3] = def(tab, k)->base;
+        st(tab)->picked = k;
     }
     if (id == 15) chem(tab, r, S16(r[26] + 0x60), S16(r[31] + 0xE0));
     if (id == 16) chem(tab, r, S16(r[29] + 0x178), S16(r[24] + 0x178));

@@ -1,6 +1,6 @@
 //! The window: a page in the browser, served by this program to this computer only.
 use crate::fail::*;
-use crate::{dolphin, export, make, names};
+use crate::{dolphin, edited, export, make, names, sluggers};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -151,6 +151,9 @@ fn check(v: &Value) -> Value {
     };
     let one = |r: Res<Value>| match r {
         Ok(c) if c["complete"] == false => later(),
+        // the models are fine, so the person may go on
+        Ok(c) if c["sounds"] == false => json!({"ok": true, "sounds": false, "text": format!("Models complete, sounds missing. {}", sluggers::NO_SOUNDS)}),
+        Ok(c) if c["sounds"] == true => json!({"ok": true, "text": format!("{RIGHT} Models complete, sounds complete.")}),
         Ok(_) => json!({"ok": true, "text": RIGHT}),
         Err(e) => json!({"ok": false, "text": e.to_string()}),
     };
@@ -202,19 +205,32 @@ impl Server {
             return input("Choose where the files should go.");
         }
         let clips = if v["clips"] == false { vec![] } else { (6..15).collect() };
+        // only the sounds, models with sounds, or models alone
+        let only = v["only_sounds"] == true;
+        let sounds = only || v["sounds"] != false;
         let tool = Some(text(v, "tool")).filter(|t| !t.is_empty()).map(PathBuf::from);
         self.work(move |say| {
             make::may_write(&out, &folder, false)?;
             let disc = make::Opener { out: &out, tool: tool.as_deref(), say }.sluggers(&folder)?;
-            let mut done = vec![];
+            let archive = if sounds { Some(disc.archive()?) } else { None };
+            let (mut done, mut count, mut kept) = (vec![], 0, vec![]);
             for (i, n) in who.iter().enumerate() {
                 if !say(i, who.len(), names::name(*n)) {
                     return Err(Fail::Stopped);
                 }
-                done.push(export::write(&disc, *n, &out, &export::Options { clips: clips.clone(), ..Default::default() })?);
+                let d = match &archive {
+                    Some(a) if only => {
+                        let (list, stayed) = export::sounds(&disc, a, *n, &out)?;
+                        json!({"sounds": list.as_array().map_or(0, Vec::len), "kept_sounds": stayed})
+                    }
+                    a => export::write(&disc, a.as_ref(), *n, &out, &export::Options { clips: clips.clone(), ..Default::default() })?,
+                };
+                count += d["sounds"].as_u64().unwrap_or(0);
+                kept.extend(d["kept_sounds"].as_array().into_iter().flatten().filter_map(|f| Some(format!("{}: {}", names::name(*n), f.as_str()?))));
+                done.push(d);
             }
             let bad: Vec<&Value> = done.iter().filter(|d| d["faults"].as_array().is_some_and(|f| !f.is_empty())).collect();
-            Ok(json!({"kind": "export", "folder": out, "count": done.len(), "faults": bad}))
+            Ok(json!({"kind": "export", "folder": out, "count": done.len(), "sounds": count, "kept_sounds": kept, "faults": bad}))
         })
     }
     fn build(&self, v: &Value) -> Res<Value> {
@@ -225,6 +241,8 @@ impl Server {
             sluggers: text(v, "sluggers").into(),
             characters: make::pick(&keys.join(","))?,
             hitboxes: v["hitboxes"] != false,
+            sounds: v["sounds"] != false,
+            edited: edited::folder(Some(text(v, "edited_sounds")), v["sounds"] != false)?,
             numbers: None,
             tool: Some(text(v, "tool")).filter(|t| !t.is_empty()).map(PathBuf::from),
             out: text(v, "out").into(),

@@ -4,6 +4,7 @@
 use crate::baseball::{Disc, Entry, ZZZZ_SIZE};
 use crate::bytes::*;
 use crate::fail::*;
+use crate::sounds;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -82,6 +83,14 @@ pub struct Row {
     /// A colour of the base's own body. These come last.
     pub variant: bool,
     pub hitbox: bool,
+    /// None: he speaks like his base.
+    pub voices: Option<Speech>,
+}
+/// His voices for a match: the file, and the number of their family.
+pub struct Speech {
+    pub file: Entry,
+    pub family: usize,
+    pub iron_bat: bool,
 }
 pub struct Mod {
     pub xml: String,
@@ -96,6 +105,14 @@ pub struct Store {
     seen: HashMap<String, Entry>,
 }
 impl Store {
+    /// A file that the game wants as it is, not packed. Sounds hardly get smaller.
+    pub fn raw(&mut self, b: &[u8]) -> Entry {
+        let at = align(self.bin.len(), 0x800);
+        self.bin.resize(at, 0);
+        self.bin.extend(b);
+        self.bin.resize(align(self.bin.len(), 32), 0);
+        [0, b.len() as u32, ZZZZ_SIZE + at as u32, b.len() as u32]
+    }
     pub fn add(&mut self, plain: &[u8], packed: &[u8]) -> Entry {
         *self.seen.entry(sha(plain)).or_insert_with(|| {
             self.bin.resize(align(self.bin.len(), 0x800), 0);
@@ -198,6 +215,14 @@ fn hitbox(module: &Value, r: &Row) -> Res<Vec<u8>> {
     }
     Ok(w.iter().flat_map(|x| x.to_be_bytes()).collect())
 }
+/// What sound.c needs per character. The first word says that all are given.
+fn sound(r: &Row, menu: Option<&Entry>) -> Vec<u8> {
+    let (Some(v), Some(menu)) = (&r.voices, menu) else { return vec![0; 48] };
+    let first = sounds::number(v.family, 0) as u32;
+    let bat = if v.iron_bat { first + sounds::BAT as u32 } else { 0 };
+    let w = [&[1][..], &v.file, menu, &[first, first + sounds::PICK as u32, bat]].concat();
+    w.iter().flat_map(|x| x.to_be_bytes()).collect()
+}
 /// Squares of the select page for a class, in the order they are taken: first the one the game leaves empty, then from below.
 fn squares(class: u64) -> Vec<u8> {
     let (a, empty) = match class {
@@ -210,7 +235,8 @@ fn squares(class: u64) -> Vec<u8> {
     std::iter::once(empty).chain(rest).collect()
 }
 
-pub fn assemble(rows: &[Row], bin: &[u8], disc: &Disc) -> Res<Mod> {
+/// `menu`: the sound file of the menus with the new voices, if there are any.
+pub fn assemble(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc) -> Res<Mod> {
     let n = rows.len();
     let names: Vec<&str> = rows.iter().map(|r| &r.name[..]).collect();
     let l: Value = serde_json::from_str(include_str!("../data/loader.json")).expect("the loader");
@@ -222,9 +248,9 @@ pub fn assemble(rows: &[Row], bin: &[u8], disc: &Disc) -> Res<Mod> {
         let o = int(o) as usize;
         block[o + 2..o + 4].copy_from_slice(&(108 + own as u16).to_be_bytes());
     }
-    // the hitbox part is hooked only if a character has numbers for it
-    let module = &l["modules"][0];
-    let active = u32::from(rows.iter().any(|r| r.hitbox && r.numbers["hitbox"].is_object()));
+    // the parts for hitboxes and voices are hooked only if a character has some. One bit per part
+    let modules = l["modules"].as_array().unwrap();
+    let active = u32::from(rows.iter().any(|r| r.hitbox && r.numbers["hitbox"].is_object())) | if menu.is_some() { 2 } else { 0 };
     for r in table(&k["ident"]).iter().filter(|r| r[1] & active != 0) {
         block[r[0] as usize..r[0] as usize + 4].copy_from_slice(&r[2].to_be_bytes());
     }
@@ -290,16 +316,17 @@ pub fn assemble(rows: &[Row], bin: &[u8], disc: &Disc) -> Res<Mod> {
     let later: Vec<Vec<u32>> = table(&k["later"]).into_iter().filter(|r| on(r[6])).collect();
     let p_dol = o.zeros(12 * dol.len() + 4);
     let p_rel = o.zeros(24 * later.len() + 4);
-    let p_mods = o.zeros(16);
-    let mut numbers = None;
-    if active != 0 {
+    let p_mods = o.zeros(16 * modules.len());
+    let mut numbers = vec![];
+    for (i, m) in modules.iter().enumerate().filter(|m| active >> m.0 & 1 == 1) {
         let from = o.len();
         for r in rows {
-            let w = hitbox(module, r)?;
+            let w = if i == 0 { hitbox(m, r)? } else { sound(r, menu) };
+            debug_assert_eq!(w.len(), 4 * (m["fields"].as_array().unwrap().len() + 1));
             o.bytes(&w);
         }
-        numbers = Some((from, 4 * (module["fields"].as_array().unwrap().len() + 1), o.len()));
-        o.zeros(align(int(&module["state"]) as usize, 4));
+        numbers.push((i, from, (o.len() - from) / n, o.len()));
+        o.zeros(align(int(&m["state"]) as usize, 4));
     }
     let p_font = o.bytes(&b64(&l["font"]));
     let p_text = o.bytes(&b64(&l["text"]));
@@ -321,8 +348,8 @@ pub fn assemble(rows: &[Row], bin: &[u8], disc: &Disc) -> Res<Mod> {
         set(p_rel + 24 * i, &[r[0], r[1], r[2], r[3], r[5], jump(r[3], base + r[4])]);
     }
     let there = |p: usize| base + p as u32;
-    if let Some((a, step, b)) = numbers {
-        set(p_mods, &[there(a), step as u32, there(b), 1]);
+    for (i, a, step, b) in numbers {
+        set(p_mods + 16 * i, &[there(a), step as u32, there(b), 1]);
     }
     let (lib, r) = (base + code as u32, |k: &str| root + int(&l[k]));
     let head = [

@@ -404,6 +404,17 @@
    "use": "hands",
    "uv": "see settings",
    "stage": 0
+  },
+  {
+   "name": "grip",
+   "source": {"file": "bat", "texture": 1, "crop": null, "grey": null},
+   "near": [16, 16],
+   "far": [16, 16],
+   "sharp": 0,
+   "wrap": [0, 0],
+   "use": "bat handle",
+   "uv": "see settings",
+   "stage": 0
   }
  ],
  "hands": {
@@ -424,7 +435,7 @@
    "11": ["L", 12, 4, 41, "auto, 312 frames"]
   },
   "normal_weights": [2, 1, 3, 0, 1, 2, 2, 2, 1, 1, 1, 1],
-  "texture_slots": {"ball": 0, "soft": 4, "bat": 6, "glove": 7, "hand": 8},
+  "texture_slots": {"ball": 0, "soft": 4, "bat": 6, "bat_groups": [6, 9], "glove": 7, "hand": 8},
   "wrist": {"style": "none", "shape": 9},
   "bat": {
    "piece": "bat",

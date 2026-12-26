@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const key = location.hash.slice(1);
-const paths = { sluggers: '', baseball: '', exports: '', mod: '', tool: '' };
+const paths = { sluggers: '', baseball: '', exports: '', mod: '', tool: '', edited: '' };
 const needs = {};
 const good = { sluggers: false, baseball: false };
 let all = [], busy = false, gone = false;
@@ -40,8 +40,13 @@ function show() {
   $('count').textContent = c.length ? `${c.length} chosen` : 'Nobody chosen';
   const no = (id, why) => { $(id).disabled = !!why; $(id + '-why').textContent = why; };
   no('export', wait || (!good.sluggers && 'Choose Mario Super Sluggers first.') || (!c.length && 'Choose at least one character.') || '');
-  no('build', wait || (!(good.sluggers && good.baseball) && 'Needs both discs.') || (!mods && 'Choose at least one of the 17.') || '');
+  $('sounds').disabled = $('export').disabled;
+  if (!$('voices').checked) $('edited').checked = false;
+  $('edited').disabled = !$('voices').checked;
+  $('edited-more').hidden = !$('edited').checked;
+  no('build', wait || (!(good.sluggers && good.baseball) && 'Needs both discs.') || (!mods && 'Choose at least one of the 17.') || ($('edited').checked && !paths.edited && 'Choose the folder with your edited sounds.') || '');
   $('export').textContent = c.length > 1 ? `Export ${c.length} characters` : 'Export for Blender';
+  $('sounds').textContent = c.length > 1 ? `Only the sounds of ${c.length}` : 'Only the sounds';
   $('build').textContent = mods ? `Build the mod with ${mods}` : 'Build the mod';
   $('remove').disabled = busy;
 }
@@ -66,7 +71,7 @@ async function check(which) {
   $('tool').hidden = used === undefined;
   $('tool-path').textContent = used || 'not found';
   good[which] = v.ok;
-  s.className = 'state ' + (v.ok ? 'good' : 'bad');
+  s.className = 'state ' + (v.ok && v.sounds !== false ? 'good' : 'bad');
   s.textContent = v.text;
   show();
 }
@@ -78,6 +83,7 @@ const titles = {
   baseball: ['Disc image of Mario Superstar Baseball', ''],
   exports: ['Folder for the Blender files', 'Use this folder'],
   mod: ['Folder for the mod', 'Use this folder'],
+  edited: ['Your edited sounds: the folder with the exported characters, such as 74_funky_kong', 'Use this folder'],
 };
 let choosing = '', here = null;
 async function browse(path) {
@@ -102,6 +108,7 @@ async function browse(path) {
 async function finish(path) {
   $('chooser').close();
   setPath(choosing, path);
+  show();
   if (choosing in good) await run(check)(choosing);
   if (choosing === 'tool') await Promise.all(['sluggers', 'baseball'].map(run(check)));
 }
@@ -113,7 +120,7 @@ document.querySelectorAll('[data-choose]').forEach(b => {
     $('chooser-ok').textContent = ok;
     $('chooser-ok').hidden = !ok;
     $('chooser-new').hidden = !out;
-    let from = paths[choosing];
+    let from = paths[choosing] || (choosing === 'edited' ? paths.exports : '');
     if (out) from = from.replace(/[\\/][^\\/]*$/, '');
     await browse(from);
     if (!here || $('chooser-note').textContent) await browse('');
@@ -128,10 +135,15 @@ $('chooser-new').onclick = () => {
   else if (name) $('chooser-note').textContent = 'A folder name cannot have these characters: \\ / : * ? " < > |';
 };
 $('chooser-cancel').onclick = () => $('chooser').close();
+// ticked, but no folder chosen: off again
+$('chooser').onclose = () => { if (!paths.edited) $('edited').checked = false; show(); };
+$('voices').onchange = show;
+$('edited').onchange = () => { show(); if ($('edited').checked && !paths.edited) document.querySelector('[data-choose=edited]').click(); };
 
 // ---- work ----
 async function follow(title) {
   busy = true;
+  $('message').hidden = true;
   $('work-title').textContent = title;
   $('work').hidden = false;
   $('stop').disabled = false;
@@ -167,21 +179,29 @@ function result(title, parts, folder) {
 const KEEP = "It contains Nintendo's work and is for you alone. Do not share or upload it.";
 function bullets(items, tag = 'ol') { const l = make(tag); l.append(...items.map(t => make('li', t))); return l; }
 
-$('export').onclick = run(async () => {
-  await call('export', { sluggers: paths.sluggers, tool: paths.tool, characters: chosen().map(c => c.number), out: paths.exports, clips: $('clips').checked });
-  const r = await follow('Exporting for Blender');
+const exporting = only => run(async () => {
+  await call('export', { sluggers: paths.sluggers, tool: paths.tool, characters: chosen().map(c => c.number), out: paths.exports, clips: $('clips').checked, sounds: $('with-sounds').checked, only_sounds: only });
+  const r = await follow(only ? 'Exporting the sounds' : 'Exporting for Blender');
   const parts = [make('p', `${r.count === 1 ? 'One character' : r.count + ' characters'} in:`), make('p', r.folder, { className: 'path' })];
   if (r.faults.length) parts.push(make('p', 'Not in order: ' + r.faults.map(f => `${f.name}: ${f.faults.join(', ')}`).join('; '), { className: 'bad' }));
-  parts.push(make('p', 'In Blender: set the frame rate to 30 first, then File, Import, glTF 2.0, and choose the .glb file.'), make('p', KEEP));
-  result('Exported', parts, r.folder);
+  if (r.sounds) parts.push(make('p', `${r.sounds} sounds: .wav files in the folder "sounds" of each character. If you edit one, keep its name.`));
+  if (r.kept_sounds.length) parts.push(make('p', 'You changed these sounds. Your files stay as they are: ' + r.kept_sounds.join(', ') + '. For the original sounds, move them away and export again.', { id: 'kept' }));
+  if (!only) parts.push(make('p', 'In Blender: set the frame rate to 30 first, then File, Import, glTF 2.0, and choose the .glb file.'));
+  parts.push(make('p', KEEP));
+  result(only ? 'Sounds exported' : 'Exported', parts, r.folder);
 });
+$('export').onclick = exporting(false);
+$('sounds').onclick = exporting(true);
 $('build').onclick = run(async () => {
-  await call('build', { sluggers: paths.sluggers, tool: paths.tool, baseball: paths.baseball, characters: chosen().filter(c => c.mod).map(c => c.mod), out: paths.mod, hitboxes: $('hitboxes').checked });
+  await call('build', { sluggers: paths.sluggers, tool: paths.tool, baseball: paths.baseball, characters: chosen().filter(c => c.mod).map(c => c.mod), out: paths.mod, hitboxes: $('hitboxes').checked, sounds: $('voices').checked, edited_sounds: $('edited').checked ? paths.edited : '' });
   const r = await follow('Building the mod');
   const code = make('div', '', { className: 'code' });
   code.append(make('b', r.match_code), make('span', 'Match code. Everybody in an online game needs the same one.'),
     make('button', 'Copy', { onclick: run(async () => { await navigator.clipboard.writeText(r.match_code); say('Copied.', true); }) }));
   const parts = [code, make('p', r.folder, { className: 'path' })];
+  if (r.edited_sounds.length) parts.push(make('strong', 'Changed by you'), bullets(r.edited_sounds, 'ul'), make('p', 'Everybody who plays with you online needs the same edited files.'));
+  if ($('edited').checked && !r.edited_sounds.length) parts.push(make('p', 'No sound for these characters was changed in that folder: the mod has the original sounds.'));
+  for (const n of r.notes) parts.push(make('p', n, { className: 'bad' }));
   if (r.differs_from_reference.length) parts.push(make('p', 'These characters differ from the reference of this version: ' + r.differs_from_reference.join(', ') + '. Playing alone is fine.', { className: 'bad' }));
   for (const w of r.warnings) parts.push(make('p', w, { className: 'bad' }));
   parts.push(make('strong', 'Next, in Project Rio'), bullets(['Options, Configuration, Paths, Add: this folder.', 'Start the second "Mario Superstar Baseball". Its maker begins with "with".', 'On the team screen, X shows the second page. L changes the colour of Kritter and Yoshi.', '"No Game Mode" only. Never ranked or league games.']), make('p', KEEP));

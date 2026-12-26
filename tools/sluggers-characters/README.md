@@ -2,8 +2,8 @@
 
 One program for the characters of Mario Super Sluggers (Wii, USA), from your own disc:
 
-1. **Export for Blender:** all 77 characters as `.glb` files with model, bones, weights, textures and 145 animation clips.
-2. **Build the mod:** 17 of them on a second page of the team screen in Mario Superstar Baseball (GameCube, USA), for Project Rio. Nobody is replaced and no disc is changed.
+1. **Export for Blender:** all 77 characters as `.glb` files with model, bones, weights, textures and 145 animation clips, and their sounds as `.wav` files. Or only the sounds.
+2. **Build the mod:** 17 of them, with their own voices, on a second page of the team screen in Mario Superstar Baseball (GameCube, USA), for Project Rio. Nobody is replaced and no disc is changed.
 
 It is one file for Windows, macOS or Linux. Start it, and its window opens in your browser. Choose your two disc images and the characters. It works without internet, and nothing leaves your computer.
 
@@ -24,7 +24,7 @@ Not connected with Nintendo. Much of the file format was worked out before us by
 
 ## Tested
 
-With real discs on Linux (window, command line and games in Project Rio 2.3.0) and on a Mac with Apple's chip (command line only). Both gave exactly the same mod. On Windows only the automatic tests have run so far. The details are in part 10 of the guide and in `DEVELOPING.md`.
+With real discs on Linux, on Windows 11 and on a Mac with Apple's chip: all three gave exactly the same mod. Whole games without a network were only played on Linux, in Project Rio 2.3.0. Short online games, one of them between Windows and a Mac, were played in our own test version of Project Rio, not yet in the official one. The details, and what was not tested, are in part 10 of the guide and in `DEVELOPING.md`.
 
 ## Credits
 
