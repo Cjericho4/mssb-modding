@@ -1,6 +1,6 @@
 //! Reading RVZ files, on made-up discs: the test writes them itself after the description of the format.
 use sluggers::image::{Image, Kind, kind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn put(b: &mut [u8], o: usize, v: u32) {
     b[o..o + 4].copy_from_slice(&v.to_be_bytes());
@@ -96,10 +96,23 @@ fn rvz(data: &[u8], wii: bool, zstd: bool, chunk: usize, packed: bool) -> Vec<u8
     out[0x48..0x48 + 0xDC].copy_from_slice(&h);
     out
 }
-fn save(name: &str, b: &[u8]) -> PathBuf {
+/// A file for a test. It goes away in every case, also when the test fails.
+struct Temporary(PathBuf);
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+impl std::ops::Deref for Temporary {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+fn save(name: &str, b: &[u8]) -> Temporary {
     let p = std::env::temp_dir().join(format!("sluggers image {} {name}", std::process::id()));
     std::fs::write(&p, b).unwrap();
-    p
+    Temporary(p)
 }
 fn data(wii: bool) -> (Vec<u8>, Vec<u8>) {
     let file: Vec<u8> = (0..700_000u32).map(|i| if i % 90_000 > 60_000 { 0 } else { (i * 7 / 3 + i / 977) as u8 }).collect();
@@ -129,8 +142,6 @@ fn both_games_in_every_form() {
                     assert_eq!(i.sha(from, size as u64).unwrap(), sluggers::bytes::sha(&file), "{what}");
                     assert_eq!(i.read(from + 199_999, 3).unwrap(), file[199_999..200_002], "{what}");
                     assert!(i.read(d.len() as u64 - 1, 2).is_err(), "{what}: behind the end");
-                    drop(i);
-                    std::fs::remove_file(p).unwrap();
                 }
             }
         }
@@ -141,19 +152,18 @@ fn damaged_files_are_refused_without_a_crash() {
     let (d, _) = data(true);
     let good = rvz(&d, true, true, 0x20000, true);
     let p = save("damaged.rvz", &good);
-    let whole = |p: &PathBuf| Image::rvz(p, "RMBE01", None).and_then(|i| i.read(0, d.len()));
+    let whole = |p: &Path| Image::rvz(p, "RMBE01", None).and_then(|i| i.read(0, d.len()));
     assert!(whole(&p).unwrap() == d);
     for cut in [0x60, 0x124, 0x2000, good.len() / 2, good.len() - 1] {
-        std::fs::write(&p, &good[..cut]).unwrap();
+        std::fs::write(&*p, &good[..cut]).unwrap();
         assert!(whole(&p).is_err(), "cut at {cut}");
     }
     for o in (0x48..good.len()).step_by(good.len() / 400) {
         let mut b = good.clone();
         b[o] ^= 0xFF;
-        std::fs::write(&p, &b).unwrap();
+        std::fs::write(&*p, &b).unwrap();
         let _ = whole(&p); // an answer or a refusal, but never a crash
     }
-    std::fs::remove_file(p).unwrap();
 }
 #[test]
 fn what_a_file_is() {
@@ -176,6 +186,5 @@ fn what_a_file_is() {
     ] {
         let p = save(name, &b);
         assert_eq!(kind(&p).unwrap(), want, "{name}");
-        std::fs::remove_file(p).unwrap();
     }
 }

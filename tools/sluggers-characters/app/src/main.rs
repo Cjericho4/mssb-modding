@@ -21,7 +21,7 @@ Both discs are only read. The program never uses the internet.
              --out FOLDER                   default: sluggers_characters
              --clips all|none|bat,run,...   field, bat, run, pitch, catch, mvp, menu, file13, file14
              --bat left|right  --glove left|right  --fps 30
-  build   MSSB SLUGGERS                     make the mod for Project Rio
+  build   MSSB SLUGGERS                     make the mod for Project Rio. The order of the discs does not matter
              --out FOLDER                   default: custom_characters
              --characters all|NAME,NAME     default: all 17
              --stock-hitboxes               leave out the new hitboxes. This changes the match code
@@ -41,6 +41,16 @@ Exit codes: 0 done, 1 finished but something does not match, 2 wrong command lin
 
 What comes out contains Nintendo's work. It is for your own use: do not share or upload it.
 ";
+
+/// The help of one command and what is true for all of them. Everything if there is no such command.
+fn help(command: &str) -> String {
+    let lines: Vec<&str> = HELP.lines().collect();
+    let begins = |l: &str| l.starts_with("  ") && !l.starts_with("   ");
+    let Some(a) = lines.iter().position(|l| begins(l) && l.split_whitespace().next() == Some(command)) else { return HELP.into() };
+    let b = (a + 1..lines.len()).find(|i| begins(lines[*i]) || lines[*i].is_empty()).unwrap_or(lines.len());
+    let rest = lines.iter().position(|l| l.starts_with("MSSB, SLUGGERS")).unwrap_or(lines.len());
+    format!("{}\n\n{}\n", lines[a..b].join("\n"), lines[rest..].join("\n"))
+}
 
 /// Words and options of the command line.
 struct Line {
@@ -234,9 +244,10 @@ fn export_(l: &Line) -> Res<(i32, Value)> {
 }
 fn build(l: &Line) -> Res<(i32, Value)> {
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+    let (baseball, sluggers) = make::in_order(l.words[0].as_ref(), l.words[1].as_ref());
     let o = make::Order {
-        baseball: l.words[0].clone().into(),
-        sluggers: l.words[1].clone().into(),
+        baseball,
+        sluggers,
         characters: make::pick(l.get("--characters").unwrap_or("all"))?,
         hitboxes: l.get("--stock-hitboxes").is_none(),
         numbers: l.get("--numbers").map(PathBuf::from),
@@ -326,7 +337,11 @@ fn main() -> ExitCode {
     let name = args.first().map_or("window", |s| &s[..]);
     match name {
         "--help" | "-h" | "help" => {
-            print!("{HELP}");
+            print!("{}", help(args.get(1).map_or("", |a| a)));
+            return ExitCode::SUCCESS;
+        }
+        _ if args.iter().any(|a| a == "--help" || a == "-h") => {
+            print!("{}", help(name));
             return ExitCode::SUCCESS;
         }
         "--version" => {

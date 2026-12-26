@@ -88,7 +88,7 @@ Funky Kong: `BONES 95 ACTIONS 145 IMAGES 3`. Blender shows 3 of his 5 pictures: 
 sluggers-characters build "MSSB.iso" "SLUGGERS.iso" --out "MOD" --json
 ```
 
-Options: `--characters "funky,kritter"` (default: all 17), `--stock-hitboxes` (leaves the new hitboxes out; changes the match code), `--numbers FILE`, `--dolphin-tool PATH`. It takes seconds on a fast computer.
+The two discs may be given in either order. Options: `--characters "funky,kritter"` (default: all 17), `--stock-hitboxes` (leaves the new hitboxes out; changes the match code), `--numbers FILE`, `--dolphin-tool PATH`. It takes seconds on a fast computer.
 
 ```
 {"ok": true, "folder": "MOD", "match_code": "E8FF8FE2", "characters": [...], "new_hitboxes": true, "differs_from_reference": [], "warnings": [], "exit_code": 0}

@@ -13,15 +13,33 @@ fn json(args: &[&str]) -> (i32, Value) {
     assert_eq!(v["exit_code"], o.status.code().unwrap(), "{args:?}");
     (o.status.code().unwrap(), v)
 }
-fn folder(name: &str) -> std::path::PathBuf {
+/// A folder of its own for a test. It goes away in every case, also when the test fails.
+struct Folder(std::path::PathBuf);
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+impl std::ops::Deref for Folder {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+fn folder(name: &str) -> Folder {
     let d = std::env::temp_dir().join(format!("sluggers test {name} {}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
-    d
+    Folder(d)
 }
 
 #[test]
 fn help_and_wrong_words() {
     assert!(String::from_utf8_lossy(&run(&["--help"]).stdout).contains("agent-guide"));
+    for args in [&["build", "--help"][..], &["help", "build"], &["build", "a", "-h"]] {
+        let o = run(args);
+        let text = String::from_utf8_lossy(&o.stdout);
+        assert!(o.status.success() && text.starts_with("  build") && text.contains("--stock-hitboxes") && text.contains("Exit codes") && !text.contains("agent-guide"), "{text}");
+    }
     assert_eq!(String::from_utf8_lossy(&run(&["--version"]).stdout).trim(), env!("CARGO_PKG_VERSION"));
     let guide = String::from_utf8(run(&["agent-guide"]).stdout).unwrap();
     for word in ["Do not upload", "Exit codes", "match_code", "sluggers-characters build"] {
@@ -64,7 +82,10 @@ fn clear_refusals() {
         (&["check", &p("none.iso")], 3, "there is no file"),
         (&["check", &p("rvz.iso")], 3, "not a disc image"),
         (&["check", &p("wii.iso")], 3, "This is another game (RSBE01)"),
-        (&["build", &p("wii.iso"), &p("nowhere"), "--out", &p("o")], 3, "This is a Wii disc"),
+        (&["build", &p("wii.iso"), &p("wii.iso"), "--out", &p("o")], 3, "This is a Wii disc"),
+        // the wrong way round: turned, so the GameCube image is opened first, and the missing tool is about that one
+        (&["build", &p("sluggers.iso"), &p("lzma.rvz"), "--out", &p("o"), "--dolphin-tool", &p("tool/dolphin-tool")], 3, "could not be started"),
+        (&["build", &p("sluggers.iso"), &p("nowhere.iso"), "--out", &p("o")], 3, "Mario Superstar Baseball: there is no file"),
         (&["build", &p("lzma.rvz"), &p("nowhere"), "--out", &p("o"), "--dolphin-tool", d.to_str().unwrap()], 3, "There is no DolphinTool at"),
         (&["export", &p("sluggers.iso"), "74", "--out", &p("o"), "--dolphin-tool", &p("tool/dolphin-tool")], 3, "could not be started"),
         (&["check", &p("short.iso")], 3, "not a disc image"),
@@ -88,7 +109,6 @@ fn clear_refusals() {
     assert_eq!((code, &v["ok"]), (1, &Value::Bool(false)));
     assert!(!d.join("o").exists(), "nothing stays behind after a refusal");
     assert_eq!(std::fs::read(d.join("mine.txt")).unwrap(), b"keep");
-    std::fs::remove_dir_all(d).unwrap();
 }
 #[test]
 fn remove_deletes_only_its_own() {
@@ -104,7 +124,6 @@ fn remove_deletes_only_its_own() {
     assert_eq!(code, 0, "{v}");
     assert!(mods.join("my notes.txt").exists() && d.join("other game.iso").exists() && !mods.join("custom.bin").exists());
     assert_eq!(v["left"].as_array().unwrap().len(), 2);
-    std::fs::remove_dir_all(d).unwrap();
 }
 #[test]
 fn numbers_file() {
@@ -115,7 +134,6 @@ fn numbers_file() {
     assert!(v["credit"].as_str().unwrap().contains("clutch, used with permission"));
     assert_eq!(v["characters"].as_object().unwrap().len(), 17);
     assert_eq!(json(&["numbers", p.to_str().unwrap()]).0, 4, "never overwrites");
-    std::fs::remove_dir_all(d).unwrap();
 }
 
 /// One request to the window.

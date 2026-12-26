@@ -5,7 +5,7 @@ use crate::bytes::sha;
 use crate::convert::Converter;
 use crate::dolphin;
 use crate::fail::*;
-use crate::image::Image;
+use crate::image::{self, Image, Kind};
 use crate::job::*;
 use crate::pack::{self, Row, Store};
 use crate::skeleton::Skeleton;
@@ -210,6 +210,18 @@ fn save(p: &Path, b: &[u8]) -> Res<()> {
 
 /// A character's file with its packed form.
 type Packed = BTreeMap<String, (Vec<u8>, Vec<u8>)>;
+
+/// The two discs of a build in the right order: Superstar Baseball first. Only turned round if the files leave no doubt.
+pub fn in_order(first: &Path, second: &Path) -> (PathBuf, PathBuf) {
+    let wii = |p: &Path| match image::kind(p) {
+        _ if p.is_dir() => Some(true),
+        Ok(Kind::Wii(_) | Kind::Rvz { wii: true, .. }) => Some(true),
+        Ok(Kind::GameCube(_) | Kind::Rvz { wii: false, .. }) => Some(false),
+        _ => None,
+    };
+    let turned = matches!((wii(first), wii(second)), (Some(true), Some(false) | None) | (None, Some(false)));
+    if turned { (second.into(), first.into()) } else { (first.into(), second.into()) }
+}
 
 pub fn build(o: &Order, say: Say) -> Res<Value> {
     let start = std::time::Instant::now();

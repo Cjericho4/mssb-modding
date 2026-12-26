@@ -222,7 +222,8 @@ Only what was really done. "Real discs" means both USA discs.
 | | The window in Firefox and Chromium: wrong folder, no DolphinTool, stop, build, export, remove, quit | right | twice each |
 | | Cut off, changed and wrong discs, wrong numbers, too little space, Ctrl+C, SIGTERM and SIGHUP while the disc is being opened | refused or stopped, nothing left behind | once each |
 | Linux x64, no disc | All automatic tests, and the workflow's Linux steps run by hand | pass | several times |
-| Windows, macOS | The code is checked by the compiler for both systems | no errors | not run yet |
+| Windows x64, macOS (Apple chip, and Intel through Rosetta), Linux x64, on GitHub's computers, no disc | The workflow: all automatic tests with the calculation checksums, and a first use of the program | pass on all | once, 26 Dec 2026, version 2.0.0 |
+| Windows, macOS, real discs | | | not done yet |
 
 The older Python export (1.0) was used with real discs on a Mac with Apple's chip and on Windows 11, by others. The content was the same as on Linux, but the files were not: other last digits. That is why the rules above exist.
 
@@ -230,7 +231,7 @@ What the automatic tests cover: messages and exit codes, the window's protection
 
 ## Open points
 
-- Windows and macOS: not run yet, neither with nor without discs.
+- Windows and macOS: only the automatic tests ran there, nothing with real discs.
 - The search for DolphinTool on Windows and macOS: written after reading Dolphin's source, not tried.
 - In Rio itself, fielding and dives with the new hitboxes were not tested.
 - Rio saves the base character in its statistics. That is why the mod is only for "No Game Mode".

@@ -164,6 +164,6 @@ How the mod works inside: https://mssb.coltonjbradshaw.com/custom-characters/tec
 
 **On Linux, with real discs:** the export of all 77 characters; the mod with all 17, from disc images and from an unpacked folder; the window in Firefox and Chromium; damaged and wrong discs; and removing the mod. In Project Rio 2.3.0, offline: two short games with ten different new characters, each followed by a normal game that was as it always is.
 
-**On Windows and macOS** the program has not been run yet. Its automatic tests are made to run on all three systems; they need no disc and check that every system calculates exactly the same digits.
+**On Windows and macOS** only the automatic tests have run so far, and they pass, as on Linux. They need no disc and check that every system calculates exactly the same digits. Nobody has used the program there with real discs yet.
 
 **Not tested:** online games with files from this program, and discs other than the two USA versions.
