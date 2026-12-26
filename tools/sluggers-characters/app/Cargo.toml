@@ -1,0 +1,32 @@
+[package]
+name = "sluggers-characters"
+version = "2.0.0"
+edition = "2024"
+description = "Exports characters of Mario Super Sluggers for Blender and adds them to Mario Superstar Baseball, from your own discs"
+license = "MIT"
+publish = false
+
+[lib]
+name = "sluggers"
+
+[[bin]]
+name = "sluggers-characters"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+ctrlc = { version = "~3.4", features = ["termination"] }
+fs4 = "1.1.1"
+libm = { version = "0.2", default-features = false }
+miniz_oxide = "0.8"
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+
+[profile.dev]
+opt-level = 2
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

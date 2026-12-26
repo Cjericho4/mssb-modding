@@ -1,0 +1,207 @@
+//! The person's own Dolphin opens the images that this program cannot read itself: a Wii disc is locked, and only Dolphin has what unlocks it.
+//! Its command line tool copies the image into an RVZ file in a work folder, which is deleted in every case.
+use crate::fail::*;
+use crate::make::Say;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+const WORK: &str = "sluggers-characters-temporary";
+/// Room for the copy of either disc, with some to spare.
+const ROOM: u64 = 1_600_000_000;
+const NAMES: [&str; 5] = ["DolphinTool.exe", "dolphin-tool", "dolphin-emu-tool", "Contents/Helpers/dolphin-tool", "Contents/MacOS/dolphin-tool"];
+
+/// Work folders and the running tool, for the case that the program is stopped from outside.
+static OPEN: Mutex<(Vec<Folder>, Option<Child>)> = Mutex::new((vec![], None));
+fn open() -> std::sync::MutexGuard<'static, (Vec<Folder>, Option<Child>)> {
+    OPEN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[derive(Clone, PartialEq)]
+struct Folder {
+    path: PathBuf,
+    /// Folders above it that were made for it. They go too if they are empty.
+    above: Vec<PathBuf>,
+}
+impl Folder {
+    fn delete(&self) {
+        let _ = fs::remove_dir_all(&self.path);
+        for a in &self.above {
+            let _ = fs::remove_dir(a); // only works while it is empty
+        }
+    }
+}
+/// A work folder inside the output folder. It is deleted when this goes out of use.
+pub struct Work(Folder);
+impl Work {
+    fn new(out: &Path) -> Res<Work> {
+        static NUMBER: AtomicUsize = AtomicUsize::new(1);
+        let cannot = |e: std::io::Error| Fail::Write(format!("Cannot write to {}: {e}", out.display()));
+        let out = std::path::absolute(out).map_err(cannot)?;
+        if !open().0.iter().any(|f| f.path.starts_with(&out)) {
+            clean(&out);
+        }
+        let above = [out.join(WORK)].into_iter().chain(out.ancestors().take_while(|a| !a.exists()).map(PathBuf::from)).collect();
+        let w = Work(Folder { path: out.join(WORK).join(NUMBER.fetch_add(1, Ordering::Relaxed).to_string()), above });
+        open().0.push(w.0.clone());
+        fs::create_dir_all(&w.0.path).map_err(cannot)?;
+        Ok(w)
+    }
+}
+impl Drop for Work {
+    fn drop(&mut self) {
+        self.0.delete();
+        open().0.retain(|f| *f != self.0);
+    }
+}
+/// The work folder of a run that was cut off, for example by a power failure.
+pub fn clean(out: &Path) {
+    let _ = fs::remove_dir_all(out.join(WORK));
+}
+pub fn is_work(name: &std::ffi::OsStr) -> bool {
+    name == WORK
+}
+/// Ctrl+C, or the text window was closed: the tool ends, the work folders go.
+pub fn guard() {
+    let _ = ctrlc::set_handler(|| {
+        let (folders, tool) = &mut *open();
+        if let Some(mut t) = tool.take() {
+            let _ = t.kill();
+            let _ = t.wait();
+        }
+        folders.iter().for_each(Folder::delete);
+        std::process::exit(130);
+    });
+}
+
+/// How the tool is started.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Tool {
+    Program(PathBuf),
+    Flatpak,
+}
+impl std::fmt::Display for Tool {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Tool::Program(p) => write!(f, "{}", p.display()),
+            Tool::Flatpak => f.write_str("Dolphin from Flatpak"),
+        }
+    }
+}
+fn inside(folder: &Path) -> Option<Tool> {
+    NAMES.iter().map(|n| folder.join(n)).find(|p| p.is_file()).map(Tool::Program)
+}
+/// The tool itself, or a Dolphin or Rio that has it: its program, its folder or its Mac app.
+fn at(p: &Path) -> Option<Tool> {
+    let right = p.file_name().is_some_and(|n| NAMES[..3].iter().any(|x| n.eq_ignore_ascii_case(x)));
+    if p.is_file() { if right { Some(Tool::Program(p.into())) } else { inside(p.parent()?) } } else { inside(p) }
+}
+/// Looks where Dolphin and Rio usually are. A folder is searched together with the folders in it.
+pub fn find(given: Option<&Path>) -> Res<Option<Tool>> {
+    if let Some(p) = given {
+        return at(p).map(Some).ok_or_else(|| {
+            Fail::Input(format!("There is no DolphinTool at {}. It comes with Dolphin (https://dolphin-emu.org/download/, on a Mac version 2612 or newer). {BY_HAND}", p.display()))
+        });
+    }
+    let home = std::env::home_dir().unwrap_or_default();
+    let mut places: Vec<(PathBuf, usize)> = std::env::var_os("PATH").iter().flat_map(std::env::split_paths).map(|p| (p, 0)).collect();
+    if cfg!(windows) {
+        for v in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
+            places.extend(std::env::var_os(v).map(|p| (p.into(), 1)));
+        }
+        places.extend(["AppData/Local/Programs", "Desktop", "Downloads", "Documents", "OneDrive/Desktop", "OneDrive/Documents"].map(|d| (home.join(d), 2)));
+        places.extend([("C:\\".into(), 1), ("C:\\Games".into(), 2)]);
+    } else if cfg!(target_os = "macos") {
+        places.extend([
+            ("/Applications".into(), 1),
+            (home.join("Applications"), 1),
+            (home.join("Downloads"), 1),
+            (home.join("Desktop"), 1),
+            ("/opt/homebrew/bin".into(), 0),
+            ("/usr/local/bin".into(), 0),
+        ]);
+    } else {
+        places.extend([("/usr/games".into(), 0), ("/usr/lib/dolphin-emu".into(), 0), (home.join(".local/bin"), 0)]);
+    }
+    fn look(p: &Path, depth: usize) -> Option<Tool> {
+        inside(p).or_else(|| {
+            let mut l: Vec<PathBuf> = if depth == 0 { vec![] } else { fs::read_dir(p).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect() };
+            l.sort();
+            // a big folder of downloads must not take minutes
+            l.iter().take(400).find_map(|p| look(p, depth - 1))
+        })
+    }
+    let flatpak = || {
+        let shared = Path::new("/var/lib/flatpak/app/org.DolphinEmu.dolphin-emu").is_dir() || home.join(".local/share/flatpak/app/org.DolphinEmu.dolphin-emu").is_dir();
+        (cfg!(target_os = "linux") && shared).then_some(Tool::Flatpak)
+    };
+    Ok(places.iter().find_map(|(p, d)| look(p, *d)).or_else(flatpak))
+}
+/// The way without the tool.
+pub const BY_HAND: &str = "Or without it: in Dolphin, right-click the game, Convert File, format RVZ, compression Zstandard, and choose the new .rvz file here.";
+pub fn missing() -> Fail {
+    Fail::Input(format!(
+        "To open this disc image, the program needs DolphinTool. It comes with Dolphin (https://dolphin-emu.org/download/, on a Mac version 2612 or newer) and was not found on this computer. {BY_HAND}"
+    ))
+}
+
+/// Copies an image into an RVZ file in a new work folder below `out`.
+pub fn convert(image: &Path, out: &Path, tool: &Tool, say: Say) -> Res<(PathBuf, Work)> {
+    let work = Work::new(out)?;
+    if let Ok(free) = fs4::available_space(&work.0.path)
+        && free < ROOM
+    {
+        return Err(Fail::Write(format!(
+            "Not enough space: opening the disc image needs {:.1} GB for a short time, and {} has {:.1} GB free.",
+            ROOM as f64 / 1e9,
+            out.display(),
+            free as f64 / 1e9
+        )));
+    }
+    let image = image.canonicalize().map(crate::make::plain).unwrap_or(image.into());
+    let (to, log) = (work.0.path.join("disc.rvz"), work.0.path.join("messages.txt"));
+    let mut c = match tool {
+        Tool::Program(p) => Command::new(p),
+        Tool::Flatpak => {
+            let mut c = Command::new("flatpak");
+            c.arg("run").arg(format!("--filesystem={}", work.0.path.display())).arg(format!("--filesystem={}:ro", image.display()));
+            c.args(["--command=dolphin-tool", "org.DolphinEmu.dolphin-emu"]);
+            c
+        }
+    };
+    let cannot = |e: std::io::Error| Fail::Input(format!("{tool} could not be started: {e}. {BY_HAND}"));
+    let messages = fs::File::create(&log).map_err(|e| Fail::Write(format!("Cannot write to {}: {e}", out.display())))?;
+    // -u keeps Dolphin's own files in the work folder too
+    c.args(["convert", "-u"]).arg(work.0.path.join("user")).arg("-i").arg(&image).arg("-o").arg(&to);
+    c.args(["-f", "rvz", "-b", "131072", "-c", "zstd", "-l", "1"]).stdin(Stdio::null()).stdout(messages.try_clone().map_err(cannot)?).stderr(messages);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // no black window
+    open().1 = Some(c.spawn().map_err(cannot)?);
+    // the size of the finished copy is known roughly
+    let whole = fs::metadata(&image).map_or(1250, |m| m.len() / 1_000_000).clamp(1, 1250) as usize;
+    let ended = loop {
+        if let Some(t) = &mut open().1
+            && let Some(s) = t.try_wait().map_err(cannot)?
+        {
+            break s;
+        }
+        let done = fs::metadata(&to).map_or(0, |m| m.len() / 1_000_000) as usize;
+        if !say(done.min(whole - 1), whole, "Opening the disc image with your Dolphin") {
+            if let Some(mut t) = open().1.take() {
+                let _ = t.kill();
+                let _ = t.wait();
+            }
+            return Err(Fail::Stopped);
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    };
+    open().1 = None;
+    if !ended.success() || !to.is_file() {
+        let why = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("no message").to_owned();
+        return input(format!("{tool} could not open the disc image {} ({why}). It may be damaged, or this Dolphin is very old. {BY_HAND}", image.display()));
+    }
+    Ok((to, work))
+}

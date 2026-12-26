@@ -1,0 +1,381 @@
+//! Command line, and the window if nothing else is asked for.
+#![forbid(unsafe_code)]
+use serde_json::{Value, json};
+use sluggers::fail::*;
+use sluggers::image::{self, Kind};
+use sluggers::{dolphin, export, make, names, sluggers as wii};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+const HELP: &str = "Sluggers Characters
+
+Takes characters out of your own Mario Super Sluggers disc (Wii, USA), as files for Blender,
+and adds 17 of them to your own Mario Superstar Baseball (GameCube, USA) for Project Rio.
+Both discs are only read. The program never uses the internet.
+
+  sluggers-characters                       open the window
+
+  check   DISC [DISC]                       are these the right, unchanged discs?
+  list    [SLUGGERS]                        all characters
+  export  SLUGGERS WHO [WHO ...]            files for Blender. WHO = number, name or \"all\"
+             --out FOLDER                   default: sluggers_characters
+             --clips all|none|bat,run,...   field, bat, run, pitch, catch, mvp, menu, file13, file14
+             --bat left|right  --glove left|right  --fps 30
+  build   MSSB SLUGGERS                     make the mod for Project Rio
+             --out FOLDER                   default: custom_characters
+             --characters all|NAME,NAME     default: all 17
+             --stock-hitboxes               leave out the new hitboxes. This changes the match code
+             --numbers FILE                 your own character numbers instead of the built-in ones
+             --jobs N                       characters at a time
+  verify  FILE.glb | MODFOLDER ...          does it hold together? For a mod: its match code
+  remove  MODFOLDER                         back to normal: deletes what \"build\" made, nothing else
+  numbers FILE                              write the built-in character numbers into a file, to change them
+  agent-guide                               instructions for an AI agent
+
+MSSB, SLUGGERS = your disc images (.iso, .rvz and the others that Dolphin reads). SLUGGERS can also be the folder of the unpacked disc.
+A Wii disc is locked. Only your own Dolphin can open it: its DolphinTool copies the image to .rvz inside the --out folder, 1.3 GB for a
+short time. The program finds the tool itself, or: --dolphin-tool PATH with \"export\" and \"build\". An .rvz with Zstandard needs no tool.
+--json with any command: one JSON object instead of text.
+Exit codes: 0 done, 1 finished but something does not match, 2 wrong command line, 3 a disc, folder or name is not right,
+4 cannot write, 5 a fault in this program.
+
+What comes out contains Nintendo's work. It is for your own use: do not share or upload it.
+";
+
+/// Words and options of the command line.
+struct Line {
+    words: Vec<String>,
+    options: Vec<(String, String)>,
+    json: bool,
+}
+fn count(n: usize) -> String {
+    if n == 1 { "1 character".into() } else { format!("{n} characters") }
+}
+fn parse(args: &[String], known: &[&str], flags: &[&str]) -> Result<Line, String> {
+    let mut l = Line { words: vec![], options: vec![], json: false };
+    let mut rest = args.iter();
+    while let Some(a) = rest.next() {
+        if a == "--json" {
+            l.json = true;
+        } else if flags.contains(&&a[..]) {
+            l.options.push((a.clone(), String::new()));
+        } else if known.contains(&&a[..]) {
+            l.options.push((a.clone(), rest.next().ok_or(format!("{a} needs a value"))?.clone()));
+        } else if let Some((k, v)) = a.split_once('=').filter(|x| known.contains(&x.0)) {
+            l.options.push((k.into(), v.into()));
+        } else if a.starts_with("--") {
+            return Err(format!("{a} is not known here"));
+        } else {
+            l.words.push(a.clone());
+        }
+    }
+    Ok(l)
+}
+impl Line {
+    fn get(&self, k: &str) -> Option<&str> {
+        self.options.iter().rev().find(|o| o.0 == k).map(|o| &o.1[..])
+    }
+    fn say(&self, text: impl std::fmt::Display) {
+        if !self.json {
+            println!("{text}");
+        }
+    }
+}
+/// Progress as lines of text. Opening an image reports many times a second: one line for every tenth is enough.
+#[derive(Default)]
+struct Steps(std::sync::Mutex<(String, usize)>);
+impl Steps {
+    fn say(&self, l: &Line, n: usize, of: usize, text: &str) -> bool {
+        let mut last = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let tenth = n * 10 / of.max(1);
+        if of <= 100 || last.0 != text || last.1 != tenth {
+            l.say(if of <= 100 { format!("{n:3} of {of}  {text}") } else { format!("{:3} %   {text}", tenth * 10) });
+        }
+        *last = (text.into(), tenth);
+        true
+    }
+}
+const KEEP: &str = "It contains Nintendo's work and is for you alone: do not share or upload it.";
+
+fn check(l: &Line) -> Res<(i32, Value)> {
+    let (mut ok, mut out) = (true, json!({}));
+    for d in &l.words {
+        let p = Path::new(d);
+        let wii = if p.is_file() {
+            !matches!(image::kind(p)?, Kind::GameCube(_) | Kind::Rvz { wii: false, .. })
+        } else {
+            ![".iso", ".gcm", ".rvz"].iter().any(|e| d.to_lowercase().ends_with(e))
+        };
+        let later = "looks right. It needs your DolphinTool, so it is only checked completely when it is used";
+        if !wii {
+            let v = make::check_baseball(p)?;
+            l.say(format!("Mario Superstar Baseball   {}", if v["complete"] == true { "OK, clean USA disc (GYQE01)" } else { later }));
+            out["baseball"] = v;
+        } else {
+            let (good, mut v) = make::check_sluggers(p)?;
+            if v["complete"] == false {
+                l.say(format!("Mario Super Sluggers       {later}"));
+                let tool = dolphin::find(None)?.map(|t| t.to_string());
+                l.say(match &tool {
+                    Some(t) => format!("DolphinTool: {t}"),
+                    None => format!("DolphinTool was not found. {}", dolphin::BY_HAND),
+                });
+                v["dolphin_tool"] = tool.into();
+                out["sluggers"] = v;
+                continue;
+            }
+            for f in v["files"].as_array().unwrap() {
+                l.say(format!(
+                    "{:<10} {}",
+                    f["name"].as_str().unwrap(),
+                    if f["known"] == true { "OK, the known file".into() } else { format!("NOT the known file: {}", f["problem"].as_str().unwrap()) }
+                ));
+            }
+            l.say(if good {
+                "Mario Super Sluggers       OK, clean USA disc (RMBE01)"
+            } else {
+                "Another version of Mario Super Sluggers, a changed copy, or a disc that was not unpacked completely."
+            });
+            ok &= good;
+            out["sluggers"] = v;
+        }
+    }
+    out["ok"] = ok.into();
+    Ok((if ok { 0 } else { 1 }, out))
+}
+fn list(l: &Line) -> Res<(i32, Value)> {
+    let disc = l.words.first().map(|d| wii::Disc::open(d.as_ref())).transpose()?;
+    let mods = make::names();
+    let mut rows = vec![];
+    for (n, name) in names::NAMES {
+        let key = mods.iter().find(|m| m.1.replace('.', "") == name).map(|m| m.0);
+        let mut row = json!({"number": n, "name": name, "for_the_mod": key});
+        let mut more = String::new();
+        if let Some(c) = names::colour_of(n) {
+            row["colour_of"] = names::name(c).into();
+            more = format!("  colour of {}", names::name(c));
+        }
+        if let Some(d) = &disc {
+            let m = d.model(n, 0)?;
+            row["joints"] = m.bones.len().into();
+            row["pictures"] = m.textures.len().into();
+        }
+        l.say(format!("{n:3}  {name:<18}{:<22}{more}", key.map_or(String::new(), |k| format!("mod: {k}"))));
+        rows.push(row);
+    }
+    Ok((0, json!({"ok": true, "characters": rows})))
+}
+fn side(l: &Line, k: &str) -> Res<Option<bool>> {
+    match l.get(k) {
+        None => Ok(None),
+        Some("left") => Ok(Some(true)),
+        Some("right") => Ok(Some(false)),
+        Some(_) => input(format!("{k} must be left or right.")),
+    }
+}
+fn export_(l: &Line) -> Res<(i32, Value)> {
+    let folder = Path::new(&l.words[0]);
+    let all = l.words[1..].iter().any(|w| w.eq_ignore_ascii_case("all"));
+    let mut who = vec![];
+    for w in &l.words[1..] {
+        if all {
+            who = names::NAMES.iter().map(|n| n.0).collect();
+        } else {
+            let n = names::find(w).map_err(Fail::Input)?;
+            if !who.contains(&n) {
+                who.push(n);
+            }
+        }
+    }
+    let clips = match l.get("--clips").unwrap_or("all") {
+        "all" => (6..15).collect(),
+        "none" => vec![],
+        text => {
+            let one = |t: &str| {
+                names::CLIP_FILES
+                    .iter()
+                    .find(|f| f.1 == t.trim())
+                    .map(|f| f.0)
+                    .ok_or_else(|| Fail::Input(format!("--clips: there is no group \"{t}\". Groups: {}", names::CLIP_FILES.map(|f| f.1).join(", "))))
+            };
+            text.split(',').map(one).collect::<Res<_>>()?
+        }
+    };
+    let fps =
+        l.get("--fps").map_or(Some(30.0), |v| v.parse().ok()).filter(|f| *f > 0.0 && *f <= 240.0).ok_or_else(|| Fail::Input("--fps must be a number from 1 to 240.".into()))?;
+    let o = export::Options { clips, fps, bat: side(l, "--bat")?, glove: side(l, "--glove")? };
+    let out = PathBuf::from(l.get("--out").unwrap_or("sluggers_characters"));
+    make::may_write(&out, folder, false)?;
+    let tool = l.get("--dolphin-tool").map(PathBuf::from);
+    let steps = Steps::default();
+    let say = |n: usize, of: usize, text: &str| steps.say(l, n, of, text);
+    let disc = make::Opener { out: &out, tool: tool.as_deref(), say: &say }.sluggers(folder)?;
+    let (mut done, mut bad) = (vec![], false);
+    for n in who {
+        let v = export::write(&disc, n, &out, &o)?;
+        l.say(format!(
+            "{:<18} {} joints, {} triangles, {} pictures, {} clips, height {} -> {}",
+            names::name(n),
+            v["joints"],
+            v["triangles"],
+            v["pictures"],
+            v["clips"],
+            v["height"],
+            v["folder"].as_str().unwrap()
+        ));
+        for f in v["faults"].as_array().unwrap() {
+            bad = true;
+            l.say(format!("   WRONG: {}", f.as_str().unwrap()));
+        }
+        done.push(v);
+    }
+    l.say(KEEP);
+    Ok((i32::from(bad), json!({"ok": !bad, "exported": done})))
+}
+fn build(l: &Line) -> Res<(i32, Value)> {
+    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+    let o = make::Order {
+        baseball: l.words[0].clone().into(),
+        sluggers: l.words[1].clone().into(),
+        characters: make::pick(l.get("--characters").unwrap_or("all"))?,
+        hitboxes: l.get("--stock-hitboxes").is_none(),
+        numbers: l.get("--numbers").map(PathBuf::from),
+        tool: l.get("--dolphin-tool").map(PathBuf::from),
+        out: l.get("--out").unwrap_or("custom_characters").into(),
+        threads: l.get("--jobs").map_or(Some(cores.min(8)), |v| v.parse().ok()).filter(|n| *n > 0).ok_or_else(|| Fail::Input("--jobs must be a whole number above 0.".into()))?,
+    };
+    let steps = Steps::default();
+    let v = make::build(&o, &|n, of, text| steps.say(l, n, of, text))?;
+    l.say(format!("\nMATCH CODE  {}   ({}, {} hitboxes)", v["match_code"].as_str().unwrap(), count(o.characters.len()), if o.hitboxes { "new" } else { "stock" }));
+    l.say(format!("Finished in {} seconds: {}", v["seconds"], v["folder"].as_str().unwrap()));
+    let differ = v["differs_from_reference"].as_array().unwrap();
+    if !differ.is_empty() {
+        l.say(format!(
+            "NOTE: these characters differ from the reference of this version: {}. Playing alone is fine. For online games all match codes must be the same.",
+            differ.iter().map(|x| x.as_str().unwrap()).collect::<Vec<_>>().join(", ")
+        ));
+    }
+    for w in v["warnings"].as_array().unwrap() {
+        l.say(format!("NOTE: {}", w.as_str().unwrap()));
+    }
+    l.say("Everybody in an online game needs the same match code. \"No Game Mode\" only, never ranked or league games.");
+    l.say("Next: in Rio, Options, Configuration, Paths, Add: this folder. Then start the entry whose maker begins with \"with\".");
+    l.say(KEEP);
+    Ok((i32::from(v["ok"] == false), v))
+}
+fn verify(l: &Line) -> Res<(i32, Value)> {
+    let mut out = vec![];
+    for w in &l.words {
+        let p = Path::new(w);
+        if p.is_dir() {
+            let v = make::verify(p)?;
+            let bad: Vec<&str> = v["wrong"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+            l.say(if bad.is_empty() { format!("OK. MATCH CODE  {}", v["match_code"].as_str().unwrap()) } else { format!("WRONG: {}. Build again.", bad.join("; ")) });
+            let who: Vec<&str> = v["characters"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            l.say(format!("{}, {} hitboxes: {}", count(who.len()), if v["new_hitboxes"] == true { "new" } else { "stock" }, who.join(", ")));
+            if l.words.len() == 1 {
+                return Ok((i32::from(!bad.is_empty()), v));
+            }
+            out.push(v);
+        } else {
+            let raw = std::fs::read(p).map_err(|e| Fail::Input(format!("Cannot read {w}: {e}")))?;
+            let (faults, mut v) = export::verify(&raw);
+            l.say(format!("{w}: {}", if faults.is_empty() { format!("OK, {v}") } else { format!("WRONG: {}", faults.join("; ")) }));
+            v["file"] = w.clone().into();
+            v["ok"] = faults.is_empty().into();
+            v["faults"] = faults.into();
+            out.push(v);
+        }
+    }
+    let ok = out.iter().all(|v| v["ok"] == true);
+    Ok((i32::from(!ok), json!({"ok": ok, "files": out})))
+}
+fn remove(l: &Line) -> Res<(i32, Value)> {
+    let v = make::remove(l.words[0].as_ref())?;
+    l.say("Removed. Rio and your discs were never changed, so nothing else is needed. The normal game in Rio is still there.");
+    let left: Vec<&str> = v["left"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+    if !left.is_empty() {
+        l.say(format!("Files that are not ours stay: {}", left.join(", ")));
+    }
+    Ok((0, v))
+}
+fn numbers(l: &Line) -> Res<(i32, Value)> {
+    let p = Path::new(&l.words[0]);
+    if p.exists() {
+        return Err(Fail::Write(format!("{} exists already. Choose a new name.", p.display())));
+    }
+    std::fs::write(p, make::NUMBERS).map_err(|e| Fail::Write(format!("Cannot write {}: {e}", p.display())))?;
+    l.say(format!("Written: {}. Change it, then: build ... --numbers {}", p.display(), p.display()));
+    Ok((0, json!({"ok": true, "file": p})))
+}
+
+type Command = (&'static str, usize, usize, &'static [&'static str], &'static [&'static str], fn(&Line) -> Res<(i32, Value)>);
+const COMMANDS: [Command; 8] = [
+    ("check", 1, 2, &[], &[], check),
+    ("list", 0, 1, &[], &[], list),
+    ("export", 2, 99, &["--out", "--clips", "--fps", "--bat", "--glove", "--dolphin-tool"], &[], export_),
+    ("build", 2, 2, &["--out", "--characters", "--numbers", "--jobs", "--dolphin-tool"], &["--stock-hitboxes"], build),
+    ("verify", 1, 999, &[], &[], verify),
+    ("remove", 1, 1, &[], &[], remove),
+    ("numbers", 1, 1, &[], &[], numbers),
+    ("window", 0, 0, &["--port"], &["--no-open"], |_| fault("handled elsewhere")),
+];
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let name = args.first().map_or("window", |s| &s[..]);
+    match name {
+        "--help" | "-h" | "help" => {
+            print!("{HELP}");
+            return ExitCode::SUCCESS;
+        }
+        "--version" => {
+            println!("{}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        "agent-guide" => {
+            print!("{}", include_str!("../../AGENTS.md"));
+            return ExitCode::SUCCESS;
+        }
+        _ => {}
+    }
+    let usage = |m: String| {
+        eprintln!("{m}\nTry: sluggers-characters --help");
+        ExitCode::from(2)
+    };
+    let (name, rest) = if name.starts_with("--") { ("window", &args[..]) } else { (name, args.get(1..).unwrap_or(&[])) };
+    let Some((_, least, most, known, flags, run)) = COMMANDS.iter().find(|c| c.0 == name) else { return usage(format!("There is no command \"{name}\".")) };
+    let l = match parse(rest, known, flags) {
+        Ok(l) if (*least..=*most).contains(&l.words.len()) => l,
+        Ok(_) => return usage(format!("\"{name}\" needs other words.")),
+        Err(m) => return usage(m),
+    };
+    dolphin::guard();
+    if name == "window" {
+        return match sluggers::server::open(l.get("--port").and_then(|p| p.parse().ok()).unwrap_or(0), l.get("--no-open").is_none()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("STOP: {e}");
+                ExitCode::from(e.code() as u8)
+            }
+        };
+    }
+    if l.json {
+        std::panic::set_hook(Box::new(|_| {})); // a fault is reported in the JSON
+    }
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&l))).unwrap_or_else(|_| fault("an unexpected value"));
+    let (code, mut v) = match result {
+        Ok(r) => r,
+        Err(e) => {
+            if !l.json {
+                eprintln!("STOP: {e}");
+            }
+            (e.code(), json!({"ok": false, "error": e.to_string()}))
+        }
+    };
+    v["exit_code"] = code.into();
+    if l.json {
+        println!("{v:#}");
+    }
+    ExitCode::from(code as u8)
+}

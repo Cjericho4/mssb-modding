@@ -1,0 +1,222 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const key = location.hash.slice(1);
+const paths = { sluggers: '', baseball: '', exports: '', mod: '', tool: '' };
+const needs = {};
+const good = { sluggers: false, baseball: false };
+let all = [], busy = false, gone = false;
+
+async function call(what, input = {}) {
+  let r;
+  try {
+    r = await fetch('/api/' + what, { method: 'POST', headers: { 'x-key': key }, body: JSON.stringify(input) });
+  } catch {
+    throw new Error('The program is not running any more. Start it again.');
+  }
+  const v = await r.json().catch(() => ({ error: 'Open the address that the program shows.' }));
+  if (!r.ok) throw new Error(v.error);
+  return v;
+}
+function say(text, fine = false) {
+  const m = $('message');
+  m.textContent = text;
+  m.className = fine ? 'good' : '';
+  m.hidden = false;
+  clearTimeout(say.timer);
+  say.timer = setTimeout(() => { m.hidden = true; }, fine ? 5000 : 12000);
+}
+const run = f => async (...a) => { try { await f(...a); } catch (e) { say(e.message); } };
+function make(tag, text, more = {}) {
+  const e = document.createElement(tag);
+  if (text) e.textContent = text;
+  Object.assign(e, more);
+  return e;
+}
+
+// ---- characters ----
+const chosen = () => all.filter(c => c.box.checked);
+function show() {
+  const c = chosen(), mods = c.filter(x => x.mod).length, wait = busy ? 'Something is running.' : '';
+  $('count').textContent = c.length ? `${c.length} chosen` : 'Nobody chosen';
+  const no = (id, why) => { $(id).disabled = !!why; $(id + '-why').textContent = why; };
+  no('export', wait || (!good.sluggers && 'Choose Mario Super Sluggers first.') || (!c.length && 'Choose at least one character.') || '');
+  no('build', wait || (!(good.sluggers && good.baseball) && 'Needs both discs.') || (!mods && 'Choose at least one of the 17.') || '');
+  $('export').textContent = c.length > 1 ? `Export ${c.length} characters` : 'Export for Blender';
+  $('build').textContent = mods ? `Build the mod with ${mods}` : 'Build the mod';
+  $('remove').disabled = busy;
+}
+function choose(f) { all.forEach(c => { c.box.checked = f(c); }); show(); }
+
+// ---- discs ----
+function setPath(which, path) {
+  paths[which] = path || '';
+  $(which + '-path').textContent = path || 'Not chosen yet';
+}
+async function check(which) {
+  const s = $(which + '-state');
+  good[which] = false;
+  s.className = 'state';
+  s.textContent = paths[which] ? 'Checking the disc. This takes a few seconds.' : '';
+  show();
+  delete needs[which];
+  if (!paths[which]) return;
+  const v = (await call('check', { [which]: paths[which], tool: paths.tool }))[which];
+  needs[which] = v.tool;
+  const used = needs.sluggers ?? needs.baseball;
+  $('tool').hidden = used === undefined;
+  $('tool-path').textContent = used || 'not found';
+  good[which] = v.ok;
+  s.className = 'state ' + (v.ok ? 'good' : 'bad');
+  s.textContent = v.text;
+  show();
+}
+
+// ---- choosing folders and files ----
+const titles = {
+  sluggers: ['Mario Super Sluggers: disc image or unpacked folder', 'Use this folder'],
+  tool: ['DolphinTool (Windows: beside Dolphin.exe or Rio's program. Mac: the Dolphin app, 2612 or newer)', ''],
+  baseball: ['Disc image of Mario Superstar Baseball', ''],
+  exports: ['Folder for the Blender files', 'Use this folder'],
+  mod: ['Folder for the mod', 'Use this folder'],
+};
+let choosing = '', here = null;
+async function browse(path) {
+  try {
+    here = await call('browse', { path });
+  } catch (e) {
+    $('chooser-note').textContent = e.message;
+    return;
+  }
+  $('chooser-note').textContent = '';
+  $('where').value = here.path;
+  const list = $('files'), sep = here.path.endsWith(here.separator) ? '' : here.separator;
+  list.replaceChildren();
+  const add = (text, f, cls = '') => list.append(make('button', text, { type: 'button', onclick: f, className: cls }));
+  if (here.parent) add('Up one folder', () => browse(here.parent));
+  for (const d of here.drives) if (!here.path.startsWith(d)) add(d, () => browse(d));
+  if (choosing === 'tool') for (const n of here.tools) add(n, () => finish(here.path + sep + n), 'image');
+  if (choosing in good) for (const n of here.images) add(n, () => finish(here.path + sep + n), 'image');
+  for (const n of here.folders) add(n + here.separator, () => browse(here.path + sep + n));
+  list.scrollTop = 0;
+}
+async function finish(path) {
+  $('chooser').close();
+  setPath(choosing, path);
+  if (choosing in good) await run(check)(choosing);
+  if (choosing === 'tool') await Promise.all(['sluggers', 'baseball'].map(run(check)));
+}
+document.querySelectorAll('[data-choose]').forEach(b => {
+  b.onclick = run(async () => {
+    choosing = b.dataset.choose;
+    const [title, ok] = titles[choosing], out = choosing === 'exports' || choosing === 'mod';
+    $('chooser-title').textContent = title;
+    $('chooser-ok').textContent = ok;
+    $('chooser-ok').hidden = !ok;
+    $('chooser-new').hidden = !out;
+    let from = paths[choosing];
+    if (out) from = from.replace(/[\\/][^\\/]*$/, '');
+    await browse(from);
+    if (!here || $('chooser-note').textContent) await browse('');
+    $('chooser').showModal();
+  });
+});
+$('go').onsubmit = e => { e.preventDefault(); const p = $('where').value.trim(); /\.(iso|gcm|rvz|wbfs|ciso|gcz|wia)$/i.test(p) && choosing in good ? finish(p) : browse(p); };
+$('chooser-ok').onclick = () => finish(here.path);
+$('chooser-new').onclick = () => {
+  const name = prompt('Name of the new folder', choosing === 'mod' ? 'Custom characters' : 'Blender files');
+  if (name && !/[\\/:*?"<>|]/.test(name)) finish(here.path + (here.path.endsWith(here.separator) ? '' : here.separator) + name.trim());
+  else if (name) $('chooser-note').textContent = 'A folder name cannot have these characters: \\ / : * ? " < > |';
+};
+$('chooser-cancel').onclick = () => $('chooser').close();
+
+// ---- work ----
+async function follow(title) {
+  busy = true;
+  $('work-title').textContent = title;
+  $('work').hidden = false;
+  $('stop').disabled = false;
+  show();
+  try {
+    for (;;) {
+      const j = await call('job');
+      $('work-bar').max = Math.max(1, j.of);
+      $('work-bar').value = j.done;
+      $('work-note').textContent = j.note;
+      if (!j.running) {
+        if (j.error) throw new Error(j.error);
+        return j.result;
+      }
+      await new Promise(r => setTimeout(r, 200));
+    }
+  } finally {
+    busy = false;
+    $('work').hidden = true;
+    show();
+  }
+}
+$('stop').onclick = run(async () => { $('stop').disabled = true; $('work-note').textContent = 'Stopping'; await call('stop'); });
+
+function result(title, parts, folder) {
+  const d = $('result');
+  const end = make('div', '', { className: 'end' });
+  if (folder) end.append(make('button', 'Show the folder', { onclick: run(() => call('show', { folder })) }));
+  end.append(make('button', 'Done', { className: 'main', onclick: () => d.close() }));
+  d.replaceChildren(make('h2', title, { id: 'result-title' }), ...parts, end);
+  d.showModal();
+}
+const KEEP = "It contains Nintendo's work and is for you alone. Do not share or upload it.";
+function bullets(items, tag = 'ol') { const l = make(tag); l.append(...items.map(t => make('li', t))); return l; }
+
+$('export').onclick = run(async () => {
+  await call('export', { sluggers: paths.sluggers, tool: paths.tool, characters: chosen().map(c => c.number), out: paths.exports, clips: $('clips').checked });
+  const r = await follow('Exporting for Blender');
+  const parts = [make('p', `${r.count === 1 ? 'One character' : r.count + ' characters'} in:`), make('p', r.folder, { className: 'path' })];
+  if (r.faults.length) parts.push(make('p', 'Not in order: ' + r.faults.map(f => `${f.name}: ${f.faults.join(', ')}`).join('; '), { className: 'bad' }));
+  parts.push(make('p', 'In Blender: set the frame rate to 30 first, then File, Import, glTF 2.0, and choose the .glb file.'), make('p', KEEP));
+  result('Exported', parts, r.folder);
+});
+$('build').onclick = run(async () => {
+  await call('build', { sluggers: paths.sluggers, tool: paths.tool, baseball: paths.baseball, characters: chosen().filter(c => c.mod).map(c => c.mod), out: paths.mod, hitboxes: $('hitboxes').checked });
+  const r = await follow('Building the mod');
+  const code = make('div', '', { className: 'code' });
+  code.append(make('b', r.match_code), make('span', 'Match code. Everybody in an online game needs the same one.'),
+    make('button', 'Copy', { onclick: run(async () => { await navigator.clipboard.writeText(r.match_code); say('Copied.', true); }) }));
+  const parts = [code, make('p', r.folder, { className: 'path' })];
+  if (r.differs_from_reference.length) parts.push(make('p', 'These characters differ from the reference of this version: ' + r.differs_from_reference.join(', ') + '. Playing alone is fine.', { className: 'bad' }));
+  for (const w of r.warnings) parts.push(make('p', w, { className: 'bad' }));
+  parts.push(make('strong', 'Next, in Project Rio'), bullets(['Options, Configuration, Paths, Add: this folder.', 'Start the second "Mario Superstar Baseball". Its maker begins with "with".', 'On the team screen, X shows the second page. L changes the colour of Kritter and Yoshi.', '"No Game Mode" only. Never ranked or league games.']), make('p', KEEP));
+  result('The mod is ready', parts, r.folder);
+});
+$('remove').onclick = run(async () => {
+  if (!confirm(`Delete the mod in\n${paths.mod}\n\nRio and your discs were never changed. The normal game stays as it is.`)) return;
+  const r = await call('remove', { folder: paths.mod });
+  say('Removed.' + (r.left.length ? ' Files that are not ours stay: ' + r.left.join(', ') : ''), true);
+});
+$('quit').onclick = run(async () => {
+  await call('quit');
+  gone = true;
+  document.body.replaceChildren(make('main', 'The program is closed. You can close this page.'));
+});
+
+// ---- start ----
+$('pick-mod').onclick = () => choose(c => !!c.mod);
+$('pick-all').onclick = () => choose(() => true);
+$('pick-none').onclick = () => choose(() => false);
+window.addEventListener('beforeunload', e => { if (busy && !gone) e.preventDefault(); });
+run(async () => {
+  const v = await call('begin');
+  $('version').textContent = 'version ' + v.version;
+  const lists = ['list-mod', 'list-rest', 'list-unused'].map($);
+  all = v.characters;
+  for (const c of all) {
+    c.box = make('input', '', { type: 'checkbox', checked: !!c.mod, onchange: show });
+    const l = make('label');
+    l.append(c.box, make('span', c.name));
+    lists[c.mod ? 0 : c.unused ? 2 : 1].append(l);
+  }
+  setPath('exports', v.exports);
+  setPath('mod', v.mod);
+  setPath('baseball', v.baseball);
+  show();
+  await Promise.all(['sluggers', 'baseball'].map(run(check)));
+})();

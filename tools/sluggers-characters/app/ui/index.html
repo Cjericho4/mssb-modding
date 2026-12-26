@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sluggers Characters</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header>
+  <h1>Sluggers Characters</h1>
+  <span id="version"></span>
+  <button id="quit">Quit</button>
+</header>
+<main>
+  <section aria-labelledby="h1">
+    <h2 id="h1">Your discs</h2>
+    <p class="lead">Your own discs, only read. Nothing leaves this computer.</p>
+    <div class="disc">
+      <div><strong>Mario Super Sluggers</strong><small>Wii, USA: your disc image (.iso, .rvz, .wbfs), or the folder of the unpacked disc</small></div>
+      <button data-choose="sluggers">Choose</button>
+      <p class="path" id="sluggers-path">Not chosen yet</p>
+      <p class="state" id="sluggers-state" role="status"></p>
+    </div>
+    <div class="disc">
+      <div><strong>Mario Superstar Baseball</strong><small>GameCube, USA: your disc image (.iso, .rvz). Only needed for the mod</small></div>
+      <button data-choose="baseball">Choose</button>
+      <p class="path" id="baseball-path">Not chosen yet</p>
+      <p class="state" id="baseball-state" role="status"></p>
+    </div>
+    <div class="tool" id="tool" hidden>
+      <p>A Wii disc is locked, and only Dolphin can open it. This program uses your own Dolphin for that: <span class="path" id="tool-path"></span></p>
+      <button data-choose="tool" class="small">Choose DolphinTool</button>
+    </div>
+    <details>
+      <summary>How do I get a disc image?</summary>
+      <p>From your own disc. Dolphin explains it: dolphin-emu.org/docs/guides/ripping-games</p>
+    </details>
+  </section>
+
+  <section aria-labelledby="h2">
+    <h2 id="h2">Characters</h2>
+    <div class="bar">
+      <button id="pick-mod">The 17 for the mod</button>
+      <button id="pick-all">All 77</button>
+      <button id="pick-none">None</button>
+      <span id="count" role="status"></span>
+    </div>
+    <h3>Not in Superstar Baseball</h3>
+    <div class="list" id="list-mod"></div>
+    <details><summary>Already in Superstar Baseball <small>for Blender only</small></summary><div class="list" id="list-rest"></div></details>
+    <details><summary>Left unused by the game <small>for Blender only</small></summary><div class="list" id="list-unused"></div></details>
+  </section>
+
+  <section class="two" aria-label="What to make">
+    <div class="card">
+      <h2>Export for Blender</h2>
+      <p>Each character as a .glb file with bones, textures and animations.</p>
+      <label class="tick"><input type="checkbox" id="clips" checked> With all 145 animation clips</label>
+      <p class="where"><span>Goes to</span> <span class="path" id="exports-path"></span> <button data-choose="exports" class="small">Change</button></p>
+      <button class="main" id="export">Export for Blender</button>
+      <p class="why" id="export-why"></p>
+    </div>
+    <div class="card">
+      <h2>Build the mod</h2>
+      <p>Puts the chosen characters on a second page of the team screen, for Project Rio. Nobody is replaced.</p>
+      <label class="tick"><input type="checkbox" id="hitboxes" checked> New hitboxes</label>
+      <small>Everybody in an online game needs the same setting.</small>
+      <p class="where"><span>Goes to</span> <span class="path" id="mod-path"></span> <button data-choose="mod" class="small">Change</button></p>
+      <button class="main" id="build">Build the mod</button>
+      <p class="why" id="build-why"></p>
+      <details>
+        <summary>Know this first</summary>
+        <ul>
+          <li><b>"No Game Mode" only.</b> Never ranked games, leagues or public statistics: Rio saves the character that a new one is based on.</li>
+          <li>New characters cannot be captains.</li>
+          <li>RetroAchievements hardcore mode switches the mod off.</li>
+          <li>Fielding and dives with the new hitboxes were not tested in Rio itself.</li>
+        </ul>
+      </details>
+      <button class="small" id="remove">Back to normal: remove the mod</button>
+    </div>
+  </section>
+</main>
+
+<div id="work" hidden>
+  <div><strong id="work-title"></strong><span id="work-note" role="status"></span></div>
+  <progress id="work-bar" max="1" value="0"></progress>
+  <button id="stop">Stop</button>
+</div>
+<p id="message" role="alert" hidden></p>
+<dialog id="result" aria-labelledby="result-title"></dialog>
+<dialog id="chooser" aria-labelledby="chooser-title">
+  <h2 id="chooser-title"></h2>
+  <form id="go"><input id="where" type="text" aria-label="Folder" autocomplete="off" spellcheck="false"><button>Open</button></form>
+  <div class="files" id="files"></div>
+  <p id="chooser-note" class="bad"></p>
+  <div class="end"><button id="chooser-new">New folder here</button><button id="chooser-cancel">Cancel</button><button id="chooser-ok" class="main"></button></div>
+</dialog>
+</body>
+</html>

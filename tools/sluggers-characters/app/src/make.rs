@@ -1,0 +1,422 @@
+//! Builds the mod: every character in his own thread, then the pack. Also checks and removes finished mods.
+use crate::baseball;
+use crate::body::Builder;
+use crate::bytes::sha;
+use crate::convert::Converter;
+use crate::dolphin;
+use crate::fail::*;
+use crate::image::Image;
+use crate::job::*;
+use crate::pack::{self, Row, Store};
+use crate::skeleton::Skeleton;
+use crate::{faces, hands, lzss, pictures, sluggers};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap};
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+/// In the mod folder: what belongs to this program.
+pub const NOTE: &str = "sluggers-characters.json";
+/// One square for a colour group. L switches the colour.
+const GROUPS: [&[&str]; 2] = [&["kritter", "red_kritter", "blue_kritter", "brown_kritter"], &["red_yoshi", "blue_yoshi", "yellow_yoshi", "light_blue_yoshi", "pink_yoshi"]];
+
+/// Finished files of one character: near.gpc, far.gpc, t02.anm ..., hand0 ..., menu.
+pub type Parts = BTreeMap<String, Vec<u8>>;
+
+/// Everything a character needs. The three coloured Kritters have only what differs from the green one.
+pub fn character(key: &str, b: &baseball::Disc, s: &sluggers::Disc) -> Res<Parts> {
+    let job = Job::new(key, b, s);
+    let mut out = Parts::new();
+    if job.c["route"] == "recolour" {
+        let [near, far] = pictures::recolour(&job)?;
+        out.insert("menu".into(), faces::art(&job, &near, None)?);
+        out.extend([("near.gpc".into(), near), ("far.gpc".into(), far)]);
+        return Ok(out);
+    }
+    let k = Skeleton::new(&job)?;
+    let p = pictures::archives(&job)?;
+    let w = Builder::new(&job, &k);
+    let (near, far) = (w.build(0, &p[0])?, w.build(1, &p[1])?);
+    let mut results = None;
+    if job.c["route"] == "full" {
+        let (banks, used) = Converter::new(&job, &k, &near)?.banks()?;
+        results = banks.get(&16).cloned();
+        out.extend(banks.into_iter().map(|(n, b)| (format!("t{n:02}.anm"), b)));
+        out.extend(hands::files(&job, &k, &used)?.into_iter().enumerate().map(|(n, b)| (format!("hand{n}"), b)));
+    }
+    out.insert("menu".into(), faces::art(&job, &near, results.as_deref())?);
+    out.extend([("near.gpc".into(), near), ("far.gpc".into(), far)]);
+    Ok(out)
+}
+
+/// Checksum over all files of a character.
+pub fn digest(p: &Parts) -> String {
+    sha(p.iter().map(|(n, b)| format!("{n} {}\n", sha(b))).collect::<String>().as_bytes())[..16].into()
+}
+
+/// (key, name) of all, in the order of the pack.
+pub fn names() -> Vec<(&'static str, String)> {
+    RECIPES.iter().map(|r| (r.0, recipe(r.0)["name"].as_str().unwrap().to_string())).collect()
+}
+pub fn known(name: &str) -> bool {
+    names().iter().any(|n| n.1 == name)
+}
+/// "all", or keys and names with commas.
+pub fn pick(text: &str) -> Res<Vec<&'static str>> {
+    let all = names();
+    if text.trim().eq_ignore_ascii_case("all") {
+        return Ok(all.iter().map(|n| n.0).collect());
+    }
+    let mut chosen = vec![];
+    for t in text.split(',').map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()) {
+        let exact: Vec<_> = all.iter().filter(|n| n.0 == t || n.1.to_lowercase() == t).collect();
+        let hits = if exact.is_empty() { all.iter().filter(|n| n.1.to_lowercase().contains(&t)).collect() } else { exact };
+        match hits[..] {
+            [one] => chosen.push(one.0),
+            [] => return input(format!("\"{t}\" cannot be added. Use the names from \"list\", with commas.")),
+            _ => return input(format!("\"{t}\" fits several: {}.", hits.iter().map(|n| &n.1[..]).collect::<Vec<_>>().join(", "))),
+        }
+    }
+    if chosen.is_empty() {
+        return input("Choose at least one character.");
+    }
+    Ok(all.iter().map(|n| n.0).filter(|n| chosen.contains(n)).collect())
+}
+
+pub const NUMBERS: &str = include_str!("../data/character_numbers.json");
+pub fn numbers(file: Option<&Path>) -> Res<Value> {
+    let text = match file {
+        Some(p) => fs::read_to_string(p).map_err(|e| Fail::Input(format!("Cannot read {}: {e}", p.display())))?,
+        None => NUMBERS.into(),
+    };
+    let v: Value = serde_json::from_str(&text).map_err(|e| Fail::Input(format!("The file with the numbers cannot be read: {e}")))?;
+    Ok(v["characters"].clone())
+}
+
+/// How far the work is. Return false to stop.
+pub type Say<'a> = &'a (dyn Fn(usize, usize, &str) -> bool + Sync);
+
+pub struct Order {
+    pub baseball: PathBuf,
+    pub sluggers: PathBuf,
+    pub characters: Vec<&'static str>,
+    pub hitboxes: bool,
+    pub numbers: Option<PathBuf>,
+    /// The person's DolphinTool, if they named one.
+    pub tool: Option<PathBuf>,
+    pub out: PathBuf,
+    pub threads: usize,
+}
+
+fn file_sha(p: &Path) -> Res<String> {
+    use sha2::{Digest, Sha256};
+    let bad = |e: std::io::Error| Fail::Input(format!("Cannot read {}: {e}", p.display()));
+    let (mut f, mut h, mut b) = (fs::File::open(p).map_err(bad)?, Sha256::new(), vec![0; 1 << 20]);
+    loop {
+        let n = f.read(&mut b).map_err(bad)?;
+        if n == 0 {
+            return Ok(crate::bytes::hex(&h.finalize()));
+        }
+        h.update(&b[..n]);
+    }
+}
+/// Compares both files with the known ones: per file (name, size, known, what is wrong).
+fn judge(d: &sluggers::Disc, path: &Path) -> Res<(bool, Value)> {
+    let (mut ok, mut files) = (true, vec![]);
+    for ((real, sum), (name, size, want)) in d.sums()?.into_iter().zip(sluggers::KNOWN) {
+        let same = real == size && sum == want;
+        ok &= same;
+        let problem = if same {
+            String::new()
+        } else if real != size {
+            format!("it has {real} bytes, expected {size}")
+        } else {
+            "the size is right, the content is not".into()
+        };
+        files.push(json!({"name": name, "size": real, "known": same, "problem": problem}));
+    }
+    Ok((ok, json!({"ok": ok, "complete": true, "path": path, "game": sluggers::ID, "files": files})))
+}
+/// Is this the right disc? An image that needs DolphinTool is only looked at from outside: `complete` is false then.
+pub fn check_sluggers(path: &Path) -> Res<(bool, Value)> {
+    if sluggers::look(path)? {
+        return Ok((true, json!({"ok": true, "complete": false, "path": path, "game": sluggers::ID, "files": []})));
+    }
+    judge(&sluggers::Disc::open(path)?, path)
+}
+pub fn check_baseball(path: &Path) -> Res<Value> {
+    let complete = !baseball::look(path)?;
+    if complete {
+        baseball::Disc::open(path)?.verify()?;
+    }
+    Ok(json!({"ok": true, "complete": complete, "path": path, "game": "GYQE01"}))
+}
+
+/// Opens what the person has: directly, or with the help of their Dolphin. The files for that go into `out` and are deleted with the disc.
+pub struct Opener<'a> {
+    pub out: &'a Path,
+    pub tool: Option<&'a Path>,
+    pub say: Say<'a>,
+}
+impl Opener<'_> {
+    fn image(&self, path: &Path, game: &str) -> Res<Image> {
+        let tool = dolphin::find(self.tool)?.ok_or_else(dolphin::missing)?;
+        let (rvz, work) = dolphin::convert(path, self.out, &tool, self.say)?;
+        (self.say)(0, 1, "Checking the disc");
+        Image::rvz(&rvz, game, Some(work))
+    }
+    /// Checked completely. A changed disc would give files that fit nobody else's.
+    pub fn sluggers(&self, path: &Path) -> Res<sluggers::Disc> {
+        let d = if sluggers::look(path)? { sluggers::Disc::from(self.image(path, sluggers::ID)?)? } else { sluggers::Disc::open(path)? };
+        let (ok, v) = judge(&d, path)?;
+        if ok {
+            return Ok(d);
+        }
+        let bad: Vec<String> =
+            v["files"].as_array().unwrap().iter().filter(|f| f["known"] == false).map(|f| format!("{}: {}", f["name"].as_str().unwrap(), f["problem"].as_str().unwrap())).collect();
+        input(format!(
+            "Mario Super Sluggers: this is not the clean USA disc (RMBE01, revision 0). {}. It may be another version, a changed copy, or not unpacked completely.",
+            bad.join(". ")
+        ))
+    }
+    pub fn baseball(&self, path: &Path) -> Res<baseball::Disc> {
+        let d = if baseball::look(path)? { baseball::Disc::from(path, self.image(path, "GYQE01")?)? } else { baseball::Disc::open(path)? };
+        d.verify()?;
+        Ok(d)
+    }
+}
+/// Refuses folders of a disc and folders with other things in them.
+pub fn may_write(out: &Path, folder: &Path, note: bool) -> Res<()> {
+    let full = |p: &Path| std::path::absolute(p).ok().map(|p| p.canonicalize().unwrap_or(p));
+    let (o, s) = (full(out), full(folder));
+    let known = sluggers::find_files(folder).ok();
+    let holds = |o: &Path| known.iter().flatten().any(|p| p.canonicalize().is_ok_and(|p| p.starts_with(o)));
+    if let (Some(o), Some(s)) = (o, s)
+        && (o.starts_with(&s) || holds(&o))
+    {
+        return Err(Fail::Write(format!("Choose another place than {}: that is the folder of the disc.", out.display())));
+    }
+    if note && fs::read_dir(out).is_ok_and(|d| d.flatten().any(|e| !dolphin::is_work(&e.file_name()))) && !out.join(NOTE).is_file() {
+        return Err(Fail::Write(format!("{} is not empty and was not made by this program. Choose another folder.", out.display())));
+    }
+    Ok(())
+}
+fn save(p: &Path, b: &[u8]) -> Res<()> {
+    fs::write(p, b).map_err(|e| Fail::Write(format!("Cannot write {}: {e}", p.display())))
+}
+
+/// A character's file with its packed form.
+type Packed = BTreeMap<String, (Vec<u8>, Vec<u8>)>;
+
+pub fn build(o: &Order, say: Say) -> Res<Value> {
+    let start = std::time::Instant::now();
+    may_write(&o.out, &o.sluggers, true)?;
+    let numbers = numbers(o.numbers.as_deref())?;
+    say(0, 1, "Checking both discs");
+    let opener = Opener { out: &o.out, tool: o.tool.as_deref(), say };
+    let b = opener.baseball(&o.baseball)?;
+    let s = opener.sluggers(&o.sluggers)?;
+    // the coloured Kritters need the green one
+    let mut need = o.characters.clone();
+    for k in &o.characters {
+        if let Some(like) = recipe(k)["like"].as_str()
+            && let Some(like) = RECIPES.iter().map(|r| r.0).find(|r| *r == like)
+            && !need.contains(&like)
+        {
+            need.push(like);
+        }
+    }
+    let steps = need.len() + 1;
+    let (next, ready, stop) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicBool::new(!say(0, steps, "Making the characters")));
+    let done: Mutex<HashMap<&str, (Packed, String)>> = Mutex::default();
+    let failed: Mutex<Option<Fail>> = Mutex::default();
+    std::thread::scope(|t| {
+        for _ in 0..o.threads.clamp(1, need.len()) {
+            t.spawn(|| {
+                while let Some(key) = need.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let one = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        let p = character(key, &b, &s)?;
+                        let sum = digest(&p);
+                        Ok((
+                            p.into_iter()
+                                .map(|(n, b)| {
+                                    let z = if n == "menu" { vec![] } else { lzss::pack(&b) };
+                                    (n, (b, z))
+                                })
+                                .collect(),
+                            sum,
+                        ))
+                    }))
+                    .unwrap_or_else(|_| fault("the converter stopped"));
+                    match one {
+                        Ok(p) => {
+                            done.lock().unwrap().insert(key, p);
+                            let n = ready.fetch_add(1, Ordering::Relaxed) + 1;
+                            if !say(n, steps, recipe(key)["name"].as_str().unwrap()) {
+                                stop.store(true, Ordering::Relaxed);
+                            }
+                        }
+                        Err(e) => {
+                            let e = if let Fail::Fault(m) = e { Fail::Fault(format!("{key}: {m}")) } else { e };
+                            failed.lock().unwrap().get_or_insert(e);
+                            stop.store(true, Ordering::Relaxed);
+                        }
+                    }
+                }
+            });
+        }
+    });
+    if let Some(e) = failed.into_inner().unwrap() {
+        return Err(e);
+    }
+    if stop.load(Ordering::Relaxed) {
+        return Err(Fail::Stopped);
+    }
+    let done = done.into_inner().unwrap();
+    let (mut store, mut rows) = (Store::default(), vec![]);
+    let groups: Vec<Vec<&str>> = GROUPS.iter().map(|g| g.iter().copied().filter(|k| o.characters.contains(k)).collect::<Vec<_>>()).filter(|g| g.len() > 1).collect();
+    for key in &o.characters {
+        let r = recipe(key);
+        let base = u(&r["base"]);
+        let like = r["like"].as_str().unwrap_or(key);
+        let mut put = |name: String| done[key].0.get(&name).or(done[like].0.get(&name)).map(|(b, z)| store.add(b, z));
+        let name = |t: usize| match t {
+            0 => "near.gpc".into(),
+            1 => "far.gpc".into(),
+            _ => format!("t{t:02}.anm"),
+        };
+        let files = (0..19).map(|t| put(name(t)).unwrap_or_else(|| b.entry(base, t))).collect();
+        let hands = (0..6).map(|k| put(format!("hand{k}")).unwrap_or_else(|| b.hand_entry(base, k))).collect();
+        let group = groups.iter().enumerate().find_map(|(i, g)| g.iter().position(|k| k == key).map(|p| (i as u8 + 1, p as u8))).unwrap_or((0, 0));
+        if !numbers[*key]["numbers"].is_object() {
+            return input(format!("The file with the numbers has no entry \"{key}\"."));
+        }
+        rows.push(Row {
+            name: r["name"].as_str().unwrap().into(),
+            base,
+            numbers: numbers[*key].clone(),
+            art: done[key].0["menu"].0.clone(),
+            files,
+            hands,
+            group,
+            variant: r["route"] == "recolour",
+            hitbox: o.hitboxes,
+        });
+    }
+    let m = pack::assemble(&rows, &store.bin, &b)?;
+    let want: Value = serde_json::from_str(include_str!("../data/expected.json")).unwrap_or_default();
+    let differ: Vec<String> = need.iter().filter(|k| want[**k].as_str().is_some_and(|w| w != done[*k].1)).map(|k| recipe(k)["name"].as_str().unwrap().into()).collect();
+    say(steps - 1, steps, "Writing the mod");
+    let folder = o.out.join(pack::FOLDER);
+    fs::create_dir_all(&folder).map_err(|e| Fail::Write(format!("Cannot write to {}: {e}", o.out.display())))?;
+    let names: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
+    let mut note = json!({"made_by": concat!("sluggers-characters ", env!("CARGO_PKG_VERSION")), "state": "not finished"});
+    save(&o.out.join(NOTE), note.to_string().as_bytes())?;
+    save(&folder.join("custom.bin"), &store.bin)?;
+    save(&folder.join("customs.xml"), m.xml.as_bytes())?;
+    let iso = o.baseball.canonicalize().map(plain).unwrap_or(o.baseball.clone());
+    save(&o.out.join(pack::ENTRY), pack::descriptor(&iso.to_string_lossy(), &names).as_bytes())?;
+    let files = json!({format!("{}/custom.bin", pack::FOLDER): sha(&store.bin), format!("{}/customs.xml", pack::FOLDER): sha(m.xml.as_bytes())});
+    note["state"] = "finished".into();
+    note["match_code"] = m.code.clone().into();
+    note["characters"] = names.clone().into();
+    note["new_hitboxes"] = o.hitboxes.into();
+    note["files"] = files.clone();
+    save(&o.out.join(NOTE), format!("{note:#}\n").as_bytes())?;
+    say(steps, steps, "Finished");
+    let place = o.out.canonicalize().map(plain).unwrap_or(o.out.clone());
+    Ok(json!({"ok": differ.is_empty(), "folder": place, "entry": pack::ENTRY, "match_code": m.code, "characters": names, "new_hitboxes": o.hitboxes, "files": files,
+        "differs_from_reference": differ, "warnings": warnings(), "seconds": decimals(start.elapsed().as_secs_f64())}))
+}
+fn decimals(x: f64) -> f64 {
+    (x * 10.0).round() / 10.0
+}
+/// Windows answers with paths like `\\?\C:\Users\Ann`. Nobody types them, and some programs refuse them.
+pub fn plain(p: PathBuf) -> PathBuf {
+    match p.to_str().and_then(|t| t.strip_prefix(r"\\?\")) {
+        Some(t) if t.as_bytes().get(1) == Some(&b':') => t.into(),
+        _ => p,
+    }
+}
+
+fn note(folder: &Path) -> Res<Value> {
+    let v = fs::read_to_string(folder.join(NOTE)).ok().and_then(|t| serde_json::from_str(&t).ok());
+    v.ok_or_else(|| Fail::Input(format!("{} is not a mod folder of this program (no {NOTE} in it).", folder.display())))
+}
+/// Is the mod folder complete, and what is its match code?
+pub fn verify(folder: &Path) -> Res<Value> {
+    let v = note(folder)?;
+    if v["state"] != "finished" {
+        return input(format!("The last build in {} did not finish. Build again.", folder.display()));
+    }
+    let mut wrong: Vec<String> =
+        v["files"].as_object().into_iter().flatten().filter(|(n, h)| file_sha(&folder.join(n)).ok().as_deref() != h.as_str()).map(|(n, _)| n.clone()).collect();
+    let code = if wrong.is_empty() { fs::read(folder.join(pack::FOLDER).join("customs.xml")).ok().map(|b| pack::match_code(&b)) } else { None };
+    let entry: Option<Value> = fs::read_to_string(folder.join(pack::ENTRY)).ok().and_then(|t| serde_json::from_str(&t).ok());
+    match entry.as_ref().and_then(|e| e["base-file"].as_str()) {
+        None => wrong.push(pack::ENTRY.into()),
+        Some(iso) if !Path::new(iso).is_file() => wrong.push(format!("the disc image it names is gone: {iso}")),
+        _ => {}
+    }
+    Ok(json!({"ok": wrong.is_empty(), "wrong": wrong, "match_code": code, "characters": v["characters"], "new_hitboxes": v["new_hitboxes"], "warnings": warnings()}))
+}
+/// Deletes what `build` made, nothing else.
+pub fn remove(folder: &Path) -> Res<Value> {
+    note(folder)?;
+    let mut gone = vec![];
+    let cannot = |p: &Path, e: std::io::Error| Fail::Write(format!("Cannot delete {}: {e}. Is Rio still running?", p.display()));
+    let mods = folder.join(pack::FOLDER);
+    for p in [mods.join("custom.bin"), mods.join("customs.xml"), folder.join(pack::ENTRY), folder.join(NOTE)] {
+        if p.is_file() {
+            fs::remove_file(&p).map_err(|e| cannot(&p, e))?;
+            gone.push(p.file_name().unwrap().to_string_lossy().into_owned());
+        }
+    }
+    // folders go only if nothing else is in them
+    let _ = fs::remove_dir(&mods);
+    let mut left: Vec<String> = fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    left.sort();
+    if left.is_empty() {
+        let _ = fs::remove_dir(folder);
+    }
+    Ok(json!({"ok": true, "removed": gone, "left": left}))
+}
+
+// ---- Project Rio's own settings, only read ----
+
+fn rio_folders() -> Vec<PathBuf> {
+    let home = std::env::home_dir().unwrap_or_default();
+    let usual = ["Documents/Project Rio", "AppData/Roaming/Project Rio", "Library/Application Support/Project Rio", ".project-rio", ".config/project-rio"];
+    std::env::var_os("DOLPHIN_EMU_USERPATH").map(PathBuf::from).into_iter().chain(usual.iter().map(|d| home.join(d))).collect()
+}
+/// A code that is switched on in Rio and changes the same places of the game.
+fn warnings() -> Vec<String> {
+    let c = crate::codes::conflict(&rio_folders());
+    c.map(|(name, file)| format!("In Rio, the Gecko code \"{name}\" is switched on. It changes the same places of the game, and the game will stop with a message. Switch it off: right-click the game, Properties, Gecko Codes. (Found in {file})")).into_iter().collect()
+}
+/// The first right disc image in the folders of Rio's game list.
+pub fn guess() -> Option<PathBuf> {
+    for ini in rio_folders().iter().flat_map(|u| [u.join("Config/Dolphin.ini"), u.join("Dolphin.ini")]) {
+        for l in fs::read_to_string(ini).unwrap_or_default().lines().filter(|l| l.starts_with("ISOPath") && !l.starts_with("ISOPaths")) {
+            let dir = l.split_once('=').map_or("", |x| x.1).trim();
+            let mut f: Vec<PathBuf> = fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|x| ["iso", "gcm", "rvz"].iter().any(|k| x.eq_ignore_ascii_case(k))))
+                .collect();
+            f.sort();
+            if let Some(p) = f.into_iter().find(|p| baseball::Disc::open(p).is_ok()) {
+                return Some(p);
+            }
+        }
+    }
+    None
+}

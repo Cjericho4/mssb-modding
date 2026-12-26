@@ -1,0 +1,31 @@
+//! Exports characters of Mario Super Sluggers and builds the mod for Mario Superstar Baseball. Everything taken from a game is read from
+//! the player's own discs while the program runs.
+#![forbid(unsafe_code)]
+#![allow(clippy::type_complexity, clippy::needless_range_loop)]
+pub mod baseball;
+pub mod body;
+pub mod bytes;
+pub mod clips;
+pub mod codes;
+pub mod convert;
+pub mod dolphin;
+pub mod export;
+pub mod faces;
+pub mod fail;
+pub mod gpc;
+pub mod hands;
+pub mod image;
+pub mod job;
+pub mod lists;
+pub mod lzss;
+pub mod make;
+pub mod names;
+pub mod num;
+pub mod pack;
+pub mod pictures;
+pub mod rig;
+pub mod server;
+pub mod skeleton;
+pub mod sluggers;
+pub mod table;
+pub mod thin;
