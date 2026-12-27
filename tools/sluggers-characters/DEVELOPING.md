@@ -203,11 +203,14 @@ A Wii disc is encrypted. The key for that is Nintendo's and is not in this progr
 
 We chose `convert` and not `extract` for two reasons: `extract` cannot take out `main.dol` alone, only the whole disc, and the DolphinTool that comes with Project Rio 2.3.0 for Windows is reported to have `convert` but no `extract`.
 
-- Read directly: `.iso` and `.gcm` of GameCube discs, `.rvz` without compression or with Zstandard, folders of unpacked Wii discs.
-- Through DolphinTool: Wii `.iso`, `.wbfs`, `.ciso`, `.gcz`, `.wia`, `.rvz` with another compression.
+- Read directly: `.iso`, `.gcm` and `.ciso` of GameCube discs, `.rvz` without compression or with Zstandard, folders of unpacked Wii discs.
+- Through DolphinTool: Wii `.iso`, `.gcz`, `.wia`, `.rvz` with another compression.
+- Through a copy and then DolphinTool: Wii `.wbfs` (also split) and `.ciso`, see below.
 - Dolphin's Mac app contains the tool since release 2612. Rio's Mac app does not.
 - `dolphin::find` lists the places it looks at. It starts the tool with `-u`, so that Dolphin's own files stay in the temporary folder too.
 - `dolphin::Work` deletes the temporary folder when the disc is closed. `dolphin::guard` does the same for Ctrl+C and a closed text window.
+
+**WBFS and CISO** leave out the unused parts of the disc and do not say how big it was. Dolphin's `convert` checks the opposite with `ASSERT(infile->GetDataSizeType() == DataSizeType::Accurate)` in `WIABlob.cpp`. On Windows a box asks "Ignore and continue?"; without a window the answer is always no, and the tool crashes. Dolphin's own window does not offer *Convert File* for these files. So `container.rs` reads them itself and first writes a GCZ file into the temporary folder, a format that states its size: used blocks as they are, empty ones packed to a few bytes each. It is about as big as the container, and the tool converts it without a question. An `.iso` with holes would need no format at all, but on Windows it takes the full 4.7 GB. The size is that of a Wii disc with one layer, or with two if something is used behind the first. A new version of this part must be tested with a tool that has no window: only there the fault cannot be clicked away. `examples/container_copy.rs` writes the copy alone.
 
 RVZ stores the disc's padding as a recipe for random numbers. We fill in zeros, because no file that we use has padding in it; the checksums of the files would show it.
 
@@ -272,7 +275,7 @@ Nintendo's models, pictures, animations, sounds and program code are not in here
 
 ## Tests so far
 
-Only what was really done. "Real discs" means both USA discs. A row without a version was done with 2.0.0. The mod files are the same in 2.0.0 to 2.0.2; 2.1.0 has new ones, because of the voices.
+Only what was really done. "Real discs" means both USA discs. A row without a version was done with 2.0.0. The mod files are the same in 2.0.0 to 2.0.2; 2.1.0 has new ones, because of the voices, and 2.1.1 has those of 2.1.0.
 
 The window of 2.0.0 and 2.0.1 did not work: a typing mistake in `app.js`, made after the window had been tested. Nothing was published with it. Since 2.0.2, `tests/window.mjs` opens the window in a browser on every system. If you change anything in `ui/`, run it, and go through the whole window once by hand.
 
@@ -318,6 +321,11 @@ The window of 2.0.0 and 2.0.1 did not work: a typing mistake in `app.js`, made a
 | Windows 11 and macOS (Apple chip), real discs, version 2.1.0 from the workflow, command line | The mod with all 17 | 0F338AAC on both | once each |
 | | Export of 74 and 84 with sounds, and their sounds alone | 39 of 39 and 24 of 24 files the same on both | once each |
 | | A changed `picked` of Funky Kong. First the same command, 3 dB quieter, with FFmpeg 7.1 and 9.1: the two programs gave different samples, so two match codes. Then a calculation in whole numbers, each sample halved: the same file | the same file gives the same match code, on Linux too | once each |
+| Linux x64, real discs, version 2.1.1, a DolphinTool (2503) without a window | The mod with all 17 from a `.wbfs`, a `.wbfs` split in two and a `.ciso`, the other game as `.iso` and as `.ciso`. The same with 2.1.0 to compare | 0F338AAC and both files right each time. 2.1.0 fails with all three | 26 Dec 2026, two or three times each |
+| | The two other kinds of the mod from the `.wbfs`; the export of all 77 from the `.wbfs` and from the `.ciso` | 646E89FF and E8586004; 1,506 of 1,506 files match `checksums/` each time | once each |
+| | The window in Chromium with the split `.wbfs` and the other game as `.ciso`: exports, sounds, the mod with a changed sound | right, no script error | once |
+| | Containers cut off, a missing second part, a `.wbf1` chosen, 1.6 and 2.6 GB of space, Ctrl+C at four moments of both steps | refused with the reason, or stopped. Nothing left behind | once each |
+| | A made-up disc without a game as `.wbfs` and `.ciso`: the tool alone, and with our copy | alone it asks and crashes; the copy converts, and the SHA-1 of the whole disc is right | once |
 | Windows and macOS in NetPlay over a private connection, our own test version of Rio based on 2.3.0 | One inning with 2.0.2, one inning with 2.1.0. The inputs came from a script. With 2.1.0 Kritter, Funky Kong and a stock DK in one game; the last run was a walk | the same statistics on both sides, no desync | one game each |
 | | The recorded sound of the game with 2.1.0 | 805 seconds in common, the same bytes on both. In it: seven voices of the team screen, `charge`, `throw`, `perfect_pitch`, `strikeout_cheer`, `hurt` after a strikeout, `annoyed` after a walk, `win`. Found by comparing the waveform, nobody listened to all of it | once |
 | | Tiny Kong's and Wiggler's bats, on Metal and Direct3D 12 | closed, and the grip is there, from the angles that the game showed | once |

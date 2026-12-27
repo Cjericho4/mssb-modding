@@ -1,4 +1,5 @@
 //! Reading RVZ files, on made-up discs: the test writes them itself after the description of the format.
+use sluggers::container::{Container, adler32};
 use sluggers::image::{Image, Kind, kind};
 use std::path::{Path, PathBuf};
 
@@ -186,5 +187,187 @@ fn what_a_file_is() {
     ] {
         let p = save(name, &b);
         assert_eq!(kind(&p).unwrap(), want, "{name}");
+    }
+}
+
+// ---- WBFS and CISO ----
+
+const GAMECUBE: u64 = 1_459_978_240;
+const WII: u64 = 4_699_979_776;
+/// The pieces of a disc that are not empty, as (number, content).
+fn pieces(d: &[u8], step: usize) -> Vec<(usize, Vec<u8>)> {
+    let full = |c: &[u8]| [c.to_vec(), vec![0; step - c.len()]].concat();
+    d.chunks(step).enumerate().filter(|c| c.1.iter().any(|b| *b != 0)).map(|(i, c)| (i, full(c))).collect()
+}
+fn wbfs(parts: &[(usize, Vec<u8>)], step: usize) -> Vec<u8> {
+    let mut b = vec![0; step];
+    b[..4].copy_from_slice(b"WBFS");
+    put(&mut b, 4, ((parts.len() + 1) * step / 512) as u32);
+    b[8] = 9;
+    b[9] = step.trailing_zeros() as u8;
+    b[12] = 1;
+    b[0x200..0x300].copy_from_slice(&parts[0].1[..0x100]);
+    // the last piece of the disc comes first in the file: the order must not matter
+    for (at, (i, c)) in parts.iter().rev().enumerate() {
+        b[0x300 + 2 * i..0x302 + 2 * i].copy_from_slice(&(at as u16 + 1).to_be_bytes());
+        b.extend(c);
+    }
+    b
+}
+fn ciso(parts: &[(usize, Vec<u8>)], step: usize) -> Vec<u8> {
+    let mut b = [&b"CISO"[..], &(step as u32).to_le_bytes(), &[0; 0x7FF8]].concat();
+    for (i, c) in parts {
+        b[8 + i] = 1;
+        b.extend(c);
+    }
+    b
+}
+/// What a GCZ file holds, read after Dolphin's description, in the stretch from..to.
+fn from_gcz(b: &[u8], from: u64, to: u64) -> Vec<u8> {
+    let w = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+    let q = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap());
+    let (step, n) = (w(24) as u64, w(28) as usize);
+    assert_eq!((w(0), w(4), n as u64 * step), (0xB10BC001, 1, q(16)));
+    assert_eq!(b.len() as u64, 32 + 12 * n as u64 + q(8));
+    let place = |i: usize| if i == n { q(8) } else { q(32 + 8 * i) & !(1 << 63) };
+    let mut out = vec![];
+    for i in (from / step) as usize..to.div_ceil(step) as usize {
+        let at = |x: usize| 32 + 12 * n + place(x) as usize;
+        let c = &b[at(i)..at(i + 1)];
+        assert_eq!(w(32 + 8 * n + 4 * i), adler32(c), "checksum of block {i}");
+        out.extend(if q(32 + 8 * i) >> 63 == 1 { c.to_vec() } else { miniz_oxide::inflate::decompress_to_vec_zlib(c).unwrap() });
+        assert_eq!(out.len() as u64 % step, 0, "block {i}");
+    }
+    out[(from % step) as usize..][..(to - from) as usize].to_vec()
+}
+/// A disc with a gap in it that the game does not use.
+fn gappy(wii: bool) -> Vec<u8> {
+    let (mut d, file) = data(wii);
+    d.resize(5 << 20, 0);
+    d.extend(&file[..300_000]);
+    d
+}
+#[test]
+fn a_locked_disc_in_wbfs_and_ciso_becomes_a_gcz() {
+    let d = gappy(true);
+    let to = save("copy.gcz", &[]);
+    for step in [0x40000, 0x100000, 0x200000] {
+        let parts = pieces(&d, step);
+        assert!(parts.len() < d.len().div_ceil(step), "something is left out");
+        let whole = wbfs(&parts, step);
+        // split where files usually are not split: in the middle of a piece
+        let cut = step + step / 2 + 77;
+        let split = [save(&format!("{step}.wbfs"), &whole[..cut]), save(&format!("{step}.wbf1"), &whole[cut..cut + step]), save(&format!("{step}.wbf2"), &whole[cut + step..])];
+        for (what, p) in [("wbfs", save("one.wbfs", &whole)), ("ciso", save("one.ciso", &ciso(&parts, step)))].iter().map(|x| (x.0, &x.1)).chain([("split", &split[0])]) {
+            assert_eq!(kind(p).unwrap(), Kind::Wii("RMBE01".into()), "{what} {step:#x}");
+            let c = Container::open(p).unwrap().unwrap_or_else(|| panic!("{what} {step:#x}"));
+            assert!(c.read(0, d.len()).unwrap() == d, "{what} {step:#x}");
+            assert_eq!(c.read(WII - 2, 2).unwrap(), [0, 0]);
+            assert!(c.read(WII - 1, 2).is_err());
+            let last = std::cell::Cell::new(0);
+            c.gcz(&to, &|n| n >= last.replace(n)).unwrap();
+            let g = std::fs::read(&*to).unwrap();
+            assert!(g.len() as u64 <= c.room() && last.get() > 0 && last.get() <= g.len() as u64);
+            assert!(from_gcz(&g, 0, d.len() as u64) == d, "{what} {step:#x}: the copy");
+            assert!(from_gcz(&g, WII - 0x20000, WII).iter().all(|b| *b == 0));
+            // stopped
+            assert!(matches!(c.gcz(&to, &|_| false), Err(sluggers::fail::Fail::Stopped)));
+        }
+    }
+    // something behind the end of the first layer: a disc with two
+    let far = (WII / 0x200000) as usize + 1;
+    let two = [pieces(&d, 0x200000), vec![(far, vec![9; 0x200000])]].concat();
+    let p = save("two.wbfs", &wbfs(&two, 0x200000));
+    let c = Container::open(&p).unwrap().unwrap();
+    assert_eq!(c.read(far as u64 * 0x200000 - 1, 2).unwrap(), [0, 9]);
+    assert!(c.read(8_511_160_319, 1).is_ok() && c.read(8_511_160_320, 1).is_err());
+}
+#[test]
+fn a_gamecube_disc_in_a_ciso_needs_no_tool() {
+    let mut d = gappy(false);
+    let (from, size) = (0x3000, 700_000);
+    for step in [0x8000, 0x200000] {
+        let p = save("cube.ciso", &ciso(&pieces(&d, step), step));
+        assert_eq!(kind(&p).unwrap(), Kind::GameCube("GYQE01".into()));
+        let i = Image::plain(&p).unwrap();
+        let (dol, f) = i.find(false, &["big.dat", "none.dat"]).unwrap();
+        assert_eq!((dol.len(), dol[0x100], &f[..]), (0x140, 7, &[Some((from, size)), None][..]));
+        assert!(i.read(0, d.len()).unwrap() == d);
+        assert!(i.read(GAMECUBE - 1, 1).is_ok() && i.read(GAMECUBE, 1).is_err());
+    }
+    // the last piece of the file may end with the disc
+    d.resize(0x200000 * 3, 1);
+    let mut parts = pieces(&d[..0x200000], 0x200000);
+    parts.push(((GAMECUBE / 0x200000) as usize, vec![5; (GAMECUBE % 0x200000) as usize]));
+    let p = save("end.ciso", &ciso(&parts, 0x200000));
+    assert_eq!(Image::plain(&p).unwrap().read(GAMECUBE - 3, 3).unwrap(), [5, 5, 5]);
+}
+#[test]
+fn damaged_containers_are_refused_with_the_reason() {
+    let parts = pieces(&gappy(true), 0x40000);
+    let (w, c) = (wbfs(&parts, 0x40000), ciso(&parts, 0x40000));
+    let open = |name: &str, b: &[u8]| Container::open(&save(name, b)).map(|c| c.is_some());
+    let refused = |name: &str, b: &[u8], text: &str| {
+        let e = open(name, b).unwrap_err().to_string();
+        assert!(e.contains(text), "{name}: {e}");
+    };
+    refused("cut.wbfs", &w[..w.len() - 1], "all parts must be in the same folder");
+    refused("cut.ciso", &c[..c.len() - 1], "the end of the .ciso file is missing");
+    let changed = |b: &[u8], o: usize, v: u8| {
+        let mut b = b.to_vec();
+        b[o] = v;
+        b
+    };
+    for (o, v) in [(8, 0), (8, 40), (9, 3), (9, 200), (12, 0)] {
+        refused("odd.wbfs", &changed(&w, o, v), "cut off or damaged");
+    }
+    refused("odd.wbfs", &changed(&w, 0x302, 0xFF), "is missing");
+    refused("odd.ciso", &changed(&c, 6, 0xFF), "is missing");
+    refused("empty.ciso", &[&b"CISO\0\0\x20\0"[..], &[0; 0x9000]].concat(), "damaged");
+    refused("no disc.ciso", &[&c[..0x8000], &vec![3; c.len() - 0x8000]].concat(), "damaged");
+    assert!(!open("other.bin", &[7; 0x9000]).unwrap() && !open("short.wbfs", b"WBFS").unwrap());
+    // no byte of the header may lead to a crash
+    for o in (0..0x400).step_by(3) {
+        for v in [0, 1, 0x7F, 0xFF] {
+            let _ = open("any.wbfs", &changed(&w[..0x60000], o, v));
+            let _ = open("any.ciso", &changed(&c[..0x60000], o, v));
+        }
+    }
+}
+/// A tool like Dolphin's that has no window: its question is answered with "no".
+#[cfg(unix)]
+#[test]
+fn the_tool_never_gets_the_container_itself() {
+    use sluggers::{dolphin, fail::Fail};
+    use std::os::unix::fs::PermissionsExt;
+    let tool = |name: &str, text: &str| {
+        let t = save(name, format!("#!/bin/sh\n{text}\n").as_bytes());
+        std::fs::set_permissions(&*t, PermissionsExt::from_mode(0o755)).unwrap();
+        let found = dolphin::Tool::Program(t.to_path_buf());
+        (t, found)
+    };
+    let ask = "echo 'Condition: infile->GetDataSizeType()'; echo 'Ignore and continue?'; exit 132";
+    // takes only a GCZ file (01 C0 0B B1), copies it as its result
+    let good = tool("good.sh", &format!("[ \"$(head -c 4 \"$5\" | od -An -tx1 | tr -d ' ')\" = 01c00bb1 ] && cp \"$5\" \"$7\" && exit 0; {ask}"));
+    let bad = tool("bad.sh", ask);
+    let parts = pieces(&gappy(true), 0x200000);
+    let out = std::env::temp_dir().join(format!("sluggers-characters-tool-{}", std::process::id()));
+    for p in [save("asked.wbfs", &wbfs(&parts, 0x200000)), save("asked.ciso", &ciso(&parts, 0x200000))] {
+        let steps = std::sync::Mutex::new(vec![]);
+        let (rvz, work) = dolphin::convert(&p, &out, &good.1, &|i, n, text| {
+            steps.lock().unwrap().push((i, n, text.to_owned()));
+            true
+        })
+        .unwrap();
+        assert!(from_gcz(&std::fs::read(rvz).unwrap(), 0, 5 << 20) == gappy(true)[..5 << 20]);
+        drop(work);
+        assert!(!out.exists(), "the copy is deleted");
+        let steps = steps.into_inner().unwrap();
+        assert!(steps[0].2.starts_with("Reading the ") && steps.windows(2).all(|s| s[0].0 <= s[1].0 && s[0].1 == s[1].1), "{steps:?}");
+
+        let e = dolphin::convert(&p, &out, &bad.1, &|_, _, _| true).err().unwrap().to_string();
+        assert!(!e.contains("Ignore") && !e.contains("Convert File") && e.contains("fault of its own") && e.contains("Extract Entire Disc"), "{e}");
+        assert!(matches!(dolphin::convert(&p, &out, &good.1, &|_, _, _| false), Err(Fail::Stopped)));
+        assert!(!out.exists(), "nothing is left");
     }
 }

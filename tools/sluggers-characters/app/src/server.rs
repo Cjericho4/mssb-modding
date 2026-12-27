@@ -145,12 +145,12 @@ fn check(v: &Value) -> Value {
     const RIGHT: &str = "The right disc: USA. Everything used from it is unchanged.";
     let named = Some(text(v, "tool")).filter(|t| !t.is_empty()).map(Path::new);
     // an image that only Dolphin can open: which Dolphin will do it?
-    let later = || match dolphin::find(named).and_then(|t| t.ok_or_else(dolphin::missing)) {
+    let later = |path: &Path| match dolphin::find(named).and_then(|t| t.ok_or_else(|| dolphin::missing(path))) {
         Ok(t) => json!({"ok": true, "text": "Looks right. It is checked completely when you start.", "tool": t.to_string()}),
         Err(e) => json!({"ok": false, "text": e.to_string(), "tool": ""}),
     };
-    let one = |r: Res<Value>| match r {
-        Ok(c) if c["complete"] == false => later(),
+    let one = |path: &Path, r: Res<Value>| match r {
+        Ok(c) if c["complete"] == false => later(path),
         // the models are fine, so the person may go on
         Ok(c) if c["sounds"] == false => json!({"ok": true, "sounds": false, "text": format!("Models complete, sounds missing. {}", sluggers::NO_SOUNDS)}),
         Ok(c) if c["sounds"] == true => json!({"ok": true, "text": format!("{RIGHT} Models complete, sounds complete.")}),
@@ -159,11 +159,15 @@ fn check(v: &Value) -> Value {
     };
     let mut out = json!({});
     if !text(v, "sluggers").is_empty() {
-        out["sluggers"] = one(make::check_sluggers(text(v, "sluggers").as_ref())
-            .and_then(|(ok, d)| if ok { Ok(d) } else { input("This is not the clean USA disc, or it was not unpacked completely. Needed: Mario Super Sluggers, USA (RMBE01).") }));
+        out["sluggers"] = one(
+            text(v, "sluggers").as_ref(),
+            make::check_sluggers(text(v, "sluggers").as_ref()).and_then(|(ok, d)| {
+                if ok { Ok(d) } else { input("This is not the clean USA disc, or it was not unpacked completely. Needed: Mario Super Sluggers, USA (RMBE01).") }
+            }),
+        );
     }
     if !text(v, "baseball").is_empty() {
-        out["baseball"] = one(make::check_baseball(text(v, "baseball").as_ref()));
+        out["baseball"] = one(text(v, "baseball").as_ref(), make::check_baseball(text(v, "baseball").as_ref()));
     }
     out
 }

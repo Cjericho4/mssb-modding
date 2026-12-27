@@ -168,7 +168,7 @@ pub struct Opener<'a> {
 }
 impl Opener<'_> {
     fn image(&self, path: &Path, game: &str) -> Res<Image> {
-        let tool = dolphin::find(self.tool)?.ok_or_else(dolphin::missing)?;
+        let tool = dolphin::find(self.tool)?.ok_or_else(|| dolphin::missing(path))?;
         let (rvz, work) = dolphin::convert(path, self.out, &tool, self.say)?;
         (self.say)(0, 1, "Checking the disc");
         Image::rvz(&rvz, game, Some(work))

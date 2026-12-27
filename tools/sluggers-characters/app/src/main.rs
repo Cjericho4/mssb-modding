@@ -127,7 +127,7 @@ fn later(l: &Line, game: &str, v: &mut Value) -> Res<bool> {
     Ok(found)
 }
 fn check(l: &Line) -> Res<(i32, Value)> {
-    let (mut ok, mut openable, mut out) = (true, true, json!({}));
+    let (mut ok, mut locked, mut out) = (true, None, json!({}));
     for d in &l.words {
         let p = Path::new(d);
         let wii = if p.is_file() {
@@ -138,7 +138,9 @@ fn check(l: &Line) -> Res<(i32, Value)> {
         if !wii {
             let mut v = make::check_baseball(p)?;
             if v["complete"] == false {
-                openable &= later(l, "Mario Superstar Baseball", &mut v)?;
+                if !later(l, "Mario Superstar Baseball", &mut v)? {
+                    locked = Some(p);
+                }
             } else {
                 l.say("Mario Superstar Baseball   OK, clean USA disc (GYQE01)");
             }
@@ -146,7 +148,9 @@ fn check(l: &Line) -> Res<(i32, Value)> {
         } else {
             let (good, mut v) = make::check_sluggers(p)?;
             if v["complete"] == false {
-                openable &= later(l, "Mario Super Sluggers", &mut v)?;
+                if !later(l, "Mario Super Sluggers", &mut v)? {
+                    locked = Some(p);
+                }
                 out["sluggers"] = v;
                 continue;
             }
@@ -171,9 +175,9 @@ fn check(l: &Line) -> Res<(i32, Value)> {
             out["sluggers"] = v;
         }
     }
-    out["ok"] = (ok && openable).into();
-    if !openable {
-        let why = dolphin::missing().to_string();
+    out["ok"] = (ok && locked.is_none()).into();
+    if let Some(p) = locked {
+        let why = dolphin::missing(p).to_string();
         if !l.json {
             eprintln!("STOP: {why}");
         }

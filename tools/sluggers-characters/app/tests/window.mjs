@@ -130,7 +130,7 @@ try {
     await run(() => document.querySelector('[data-choose=sluggers]').click());
     await until('The folder list does not open', () => document.getElementById('chooser').open);
     await run(path => { document.getElementById('where').value = path; document.getElementById('go').requestSubmit(); }, resolve(process.env.SLUGGERS));
-    if (!/\.(iso|rvz|wbfs)$/i.test(process.env.SLUGGERS)) {
+    if (!/\.(iso|rvz|wbfs|ciso)$/i.test(process.env.SLUGGERS)) {
       await until('The folder of the disc does not open', () => document.getElementById('files').children.length > 1 || document.getElementById('files').textContent.includes('DATA'));
       await wait(300);
       await run(() => document.getElementById('chooser-ok').click());
@@ -195,7 +195,8 @@ try {
     }
   }
 
-  await run(() => document.getElementById('quit').click());
+  // the browser reports a closed folder list a moment later, perhaps only when the page is already gone
+  await run(() => { const c = document.getElementById('chooser'); c.showModal(); c.close(); document.getElementById('quit').click(); });
   await until('The page does not say that the program is closed', () => document.body.textContent.includes('The program is closed'));
   assert.equal(await Promise.race([app.ended, wait(10000).then(() => 'still running')]), 0);
   assert.deepEqual(errors, []);

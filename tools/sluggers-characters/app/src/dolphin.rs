@@ -1,5 +1,6 @@
 //! The person's own Dolphin opens the images that this program cannot read itself: a Wii disc is locked, and only Dolphin has what unlocks it.
 //! Its command line tool copies the image into an RVZ file in a work folder, which is deleted in every case.
+use crate::container::{Container, is_container};
 use crate::fail::*;
 use crate::make::Say;
 use std::fs;
@@ -103,7 +104,7 @@ fn at(p: &Path) -> Option<Tool> {
 pub fn find(given: Option<&Path>) -> Res<Option<Tool>> {
     if let Some(p) = given {
         return at(p).map(Some).ok_or_else(|| {
-            Fail::Input(format!("There is no DolphinTool at {}. It comes with Dolphin (https://dolphin-emu.org/download/, on a Mac version 2612 or newer). {BY_HAND}", p.display()))
+            Fail::Input(format!("There is no DolphinTool at {}. It comes with Dolphin (https://dolphin-emu.org/download/, on a Mac version 2612 or newer). Or without it: {CONVERT} For a .wbfs or .ciso file: {EXTRACT}", p.display()))
         });
     }
     let home = std::env::home_dir().unwrap_or_default();
@@ -140,28 +141,52 @@ pub fn find(given: Option<&Path>) -> Res<Option<Tool>> {
     };
     Ok(places.iter().find_map(|(p, d)| look(p, *d)).or_else(flatpak))
 }
-/// The way without the tool.
-pub const BY_HAND: &str = "Or without it: in Dolphin, right-click the game, Convert File, format RVZ, compression Zstandard, and choose the new .rvz file here.";
-pub fn missing() -> Fail {
+const CONVERT: &str = "in Dolphin, right-click the game, Convert File, format RVZ, compression Zstandard, and choose the new .rvz file here.";
+const EXTRACT: &str = "in Dolphin, right-click the game, Properties, Filesystem, right-click the disc, Extract Entire Disc, and choose that folder here.";
+/// The way without the tool. Dolphin does not offer to convert a WBFS or CISO file.
+fn by_hand(image: &Path) -> String {
+    format!("Or without it: {}", if is_container(image) { EXTRACT } else { CONVERT })
+}
+pub fn missing(image: &Path) -> Fail {
     Fail::Input(format!(
-        "To open this disc image, the program needs DolphinTool. It comes with Dolphin (https://dolphin-emu.org/download/, on a Mac version 2612 or newer) and was not found on this computer. {BY_HAND}"
+        "To open this disc image, the program needs DolphinTool. It comes with Dolphin (https://dolphin-emu.org/download/, on a Mac version 2612 or newer) and was not found on this computer. {}",
+        by_hand(image)
     ))
+}
+/// What the tool said last. In a fault of its own, Dolphin asks "Ignore and continue?", which nobody can answer here and which explains nothing.
+fn reason(messages: &str) -> &str {
+    if messages.contains("Ignore and continue") {
+        return "Dolphin's converter stopped with a fault of its own";
+    }
+    messages.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("no message")
 }
 
 /// Copies an image into an RVZ file in a new work folder below `out`.
 pub fn convert(image: &Path, out: &Path, tool: &Tool, say: Say) -> Res<(PathBuf, Work)> {
+    // a WBFS or CISO file is copied first, see container.rs
+    let container = Container::open(image)?;
+    let copy = container.as_ref().map_or(0, Container::room);
     let work = Work::new(out)?;
     if let Ok(free) = fs4::available_space(&work.0.path)
-        && free < ROOM
+        && free < ROOM + copy
     {
         return Err(Fail::Write(format!(
             "Not enough space: opening the disc image needs {:.1} GB for a short time, and {} has {:.1} GB free.",
-            ROOM as f64 / 1e9,
+            (ROOM + copy) as f64 / 1e9,
             out.display(),
             free as f64 / 1e9
         )));
     }
-    let image = image.canonicalize().map(crate::make::plain).unwrap_or(image.into());
+    let (name, hint) = (image.display(), by_hand(image));
+    // both steps in one bar, in millions of bytes. The size of the finished copy is known roughly
+    let first = copy.div_ceil(1_000_000) as usize;
+    let whole = first + if first > 0 { 1250 } else { fs::metadata(image).map_or(1250, |m| m.len() / 1_000_000).clamp(1, 1250) as usize };
+    let mut image: PathBuf = image.canonicalize().map(crate::make::plain).unwrap_or(image.into());
+    if let Some(c) = container {
+        image = work.0.path.join("disc.gcz");
+        let text = format!("Reading the {} file", c.kind);
+        c.gcz(&image, &|done| say(((done / 1_000_000) as usize).min(first), whole, &text))?;
+    }
     let (to, log) = (work.0.path.join("disc.rvz"), work.0.path.join("messages.txt"));
     let mut c = match tool {
         Tool::Program(p) => Command::new(p),
@@ -172,7 +197,7 @@ pub fn convert(image: &Path, out: &Path, tool: &Tool, say: Say) -> Res<(PathBuf,
             c
         }
     };
-    let cannot = |e: std::io::Error| Fail::Input(format!("{tool} could not be started: {e}. {BY_HAND}"));
+    let cannot = |e: std::io::Error| Fail::Input(format!("{tool} could not be started: {e}. {hint}"));
     let messages = fs::File::create(&log).map_err(|e| Fail::Write(format!("Cannot write to {}: {e}", out.display())))?;
     // -u keeps Dolphin's own files in the work folder too
     c.args(["convert", "-u"]).arg(work.0.path.join("user")).arg("-i").arg(&image).arg("-o").arg(&to);
@@ -180,8 +205,6 @@ pub fn convert(image: &Path, out: &Path, tool: &Tool, say: Say) -> Res<(PathBuf,
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // no black window
     open().1 = Some(c.spawn().map_err(cannot)?);
-    // the size of the finished copy is known roughly
-    let whole = fs::metadata(&image).map_or(1250, |m| m.len() / 1_000_000).clamp(1, 1250) as usize;
     let ended = loop {
         if let Some(t) = &mut open().1
             && let Some(s) = t.try_wait().map_err(cannot)?
@@ -189,7 +212,7 @@ pub fn convert(image: &Path, out: &Path, tool: &Tool, say: Say) -> Res<(PathBuf,
             break s;
         }
         let done = fs::metadata(&to).map_or(0, |m| m.len() / 1_000_000) as usize;
-        if !say(done.min(whole - 1), whole, "Opening the disc image with your Dolphin") {
+        if !say((first + done).min(whole - 1), whole, "Opening the disc image with your Dolphin") {
             if let Some(mut t) = open().1.take() {
                 let _ = t.kill();
                 let _ = t.wait();
@@ -200,8 +223,8 @@ pub fn convert(image: &Path, out: &Path, tool: &Tool, say: Say) -> Res<(PathBuf,
     };
     open().1 = None;
     if !ended.success() || !to.is_file() {
-        let why = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("no message").to_owned();
-        return input(format!("{tool} could not open the disc image {} ({why}). It may be damaged, or this Dolphin is very old. {BY_HAND}", image.display()));
+        let messages = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).into_owned();
+        return input(format!("{tool} could not open the disc image {name} ({}). It may be damaged, or this Dolphin is very old. {hint}", reason(&messages)));
     }
     Ok((to, work))
 }

@@ -54,7 +54,7 @@ impl Disc {
     /// An image that this program can read itself. Only a clean USA copy is accepted. Every refusal says why.
     pub fn open(path: &Path) -> Res<Disc> {
         if look(path)? {
-            return Err(crate::dolphin::missing());
+            return Err(crate::dolphin::missing(path));
         }
         let image = if matches!(image::kind(path)?, Kind::Rvz { .. }) { Image::rvz(path, "GYQE01", None)? } else { Image::plain(path)? };
         Disc::from(path, image)

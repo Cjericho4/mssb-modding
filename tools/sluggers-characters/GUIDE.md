@@ -39,13 +39,15 @@ It takes seconds, not minutes. The sounds always come along; *With the sounds* i
 
 The data on a Wii disc is encrypted, and this program does not contain what unlocks it. Your own Dolphin does. There are two ways:
 
-- **The program finds your Dolphin.** You choose your `.iso` or `.wbfs`, and nothing else. It uses *DolphinTool*, a small program that comes with Dolphin. If it is not found, press *Choose DolphinTool*:
+- **The program finds your Dolphin.** You choose your `.iso`, `.wbfs` or `.ciso`, and nothing else. It uses *DolphinTool*, a small program that comes with Dolphin. If it is not found, press *Choose DolphinTool*:
   - Windows: `DolphinTool.exe`, beside `Dolphin.exe`. Project Rio's folder has one too.
   - Mac: the Dolphin app itself, version 2612 or newer. Project Rio for Mac has no DolphinTool, so you need Dolphin as well.
   - Linux: found by itself if Dolphin comes from your system's packages or from Flatpak.
-- **Without DolphinTool:** in Dolphin (not in Rio, which hides Wii games), right-click Mario Super Sluggers, *Convert File*, format *RVZ*, compression *Zstandard*. The program reads the new `.rvz` directly.
+- **Without DolphinTool:** in Dolphin (not in Rio, which hides Wii games), right-click Mario Super Sluggers, *Convert File*, format *RVZ*, compression *Zstandard*. The program reads the new `.rvz` directly. For a `.wbfs` or `.ciso` file, Dolphin does not offer *Convert File*. Unpack the disc instead: *Properties, Filesystem*, right-click the disc, *Extract Entire Disc*, and choose that folder in the program. That works with every kind of disc image.
 
-A folder of the unpacked disc (*Properties, Filesystem, Extract Entire Disc*) works as well.
+**A `.wbfs` that was split** into `.wbfs`, `.wbf1`, `.wbf2` and so on: keep all parts in one folder and choose the `.wbfs`.
+
+**Version 2.1.0 or older showed a box of Dolphin with "Ignore and continue?"** when the disc was a `.wbfs` or `.ciso`. On Linux and Mac it said "could not open the disc image" instead. That is repaired in 2.1.1. If you pressed *Yes* and got the right match code, your mod is right, and you need not build again.
 
 ## 4. In Blender
 
@@ -166,7 +168,11 @@ The normal entry still starts the normal game.
 
 **With friends:** everybody builds from their own discs, with the same version, the same characters and the same two settings (hitboxes and voices). If somebody uses edited sounds, everybody needs the same ones, see part 4. The program shows a **match code**. It must be the same for everybody. All 17 characters give `0F338AAC`. With "New hitboxes" switched off it is `646E89FF`, with "Their own voices" switched off `E8586004`.
 
-**Version 2.1.0 does not play together with 2.0.2 or older ones,** because the mod has new voices now, and the bats of Tiny Kong and Wiggler are repaired: hers had holes, his had no handle. Everybody has to build again with 2.1.0. The folder and the place of the disc may be different on each computer.
+**Version 2.1.0 does not play together with 2.0.2 or older ones,** because the mod has new voices now, and the bats of Tiny Kong and Wiggler are repaired: hers had holes, his had no handle. Everybody has to build again with 2.1.0 or 2.1.1.
+
+**Version 2.1.1 plays together with 2.1.0.** It makes exactly the same mod, with the same match codes. If you have a mod from 2.1.0, keep it.
+
+The folder and the place of the disc may be different on each computer.
 
 1. **Host the right game.** Rio's window for hosting shows both games with the same name, *Mario Superstar Baseball (GYQE01)*, and not the maker. The easy way: before you host, take the folder of the normal game out of Rio's *Paths*, so that only the one with the new characters is left. Do not move or delete the disc image itself. Choose *No Game Mode*, without *Public Match*.
 2. In the lobby, everybody must have *OK* under *Game Status*. **"Wrong hash"** means that this player has another mod, or none, or that you hosted the normal game. Do not start then. Compare the match codes.
@@ -195,12 +201,14 @@ The match code changes with them. Character stats and part of the chemistry by c
 | You see | Do this |
 |---|---|
 | "needs DolphinTool" | see part 3 |
-| "could not open the disc image" | the image is damaged, or your Dolphin is very old. Update Dolphin, or convert the image as in part 3 |
+| "could not open the disc image" | the image is damaged, or your Dolphin is very old. Update Dolphin, or take the way without DolphinTool in part 3 |
+| "This disc image is cut off" | the file is not complete: copy it again. For a split `.wbfs`, put all parts into one folder |
+| "later part of a split disc image" | choose the file that ends in `.wbfs` |
 | "main.dol is missing" | you chose a folder that is not the unpacked disc. Choose the disc image instead |
 | "This folder has no sounds" | the unpacked folder is not complete: `sound_NA/MY2.brsar` is missing. Use the disc image, or unpack the whole disc again. The models are complete and work alone: take the tick off *With the sounds*, and for the mod off *Their own voices* (in a terminal: `--no-sounds`) |
 | "no voice has this name" | a `.wav` file in the folder of your edited sounds has another name than the export gave it. Rename it, or take it out |
 | "these characters share one voice" | you changed the same sound for two colours in different ways. Keep one of them |
-| "Not enough space" | make 1.6 GB free, or let the files go to another drive |
+| "Not enough space" | make 1.6 GB free, for a `.wbfs` or `.ciso` about 3.5 GB (up to 6.5 GB if it holds the whole disc), or let the files go to another drive |
 | "was changed, or it is another version" | use a clean image of your USA disc. Discs on which these files were changed by another mod are refused |
 | The browser did not open | copy the address from the text window into your browser |
 | The new entry is not in Rio's list | add the folder that contains the `.json` file itself, not one above it |
@@ -226,6 +234,8 @@ How the mod works inside: https://mssb.coltonjbradshaw.com/custom-characters/tec
 
 **On Linux, with real discs:** the export of all 77 characters; the mod with all 17, from disc images and from an unpacked folder; the whole window in Firefox and Chromium (version 2.0.2); damaged and wrong discs; and removing the mod. With version 2.1.0, the sounds of all 77 characters, from the disc image and from an unpacked folder: all 942 files are complete, and the image and the folder give the same ones. In Project Rio 2.3.0, offline, with version 2.1.0: everybody's voice on the team screen, and three games with all kinds of new characters, in which each spoke with his own voice and a stock Donkey Kong with his. An edited voice of Funky Kong was heard in a game too. Three normal games played only the game's own sounds. With earlier versions: two short games with ten different new characters, each followed by a normal game that was as it always is.
 
+**A `.wbfs`, a split one and a `.ciso`,** with version 2.1.1 on Linux and real discs: the mod had the right match code from each of them, and the exports were the same as from the `.iso`. On Windows, with a made-up disc image without a game: the converters of Dolphin 2612 and Project Rio 2.3.0 showed the box for the `.wbfs` and the `.ciso` itself, and took the copy that the program makes of them without a question. Every byte was right.
+
 **On Windows and on a Mac with Apple's chip, with version 2.1.0 and real discs:** the mod with all 17 characters got the right match code on both, and the export of two characters with their sounds was the same on both. The same edited sound file gave the same match code on Windows, Mac and Linux.
 
 **On Windows 11, with real discs** (version 2.0.2): the mod with all 17 characters and the export of two, straight from the Wii disc image, with the DolphinTool that Project Rio brings. The program found that tool by itself. All files came out byte for byte as on Linux. The entry started in Rio 2.3.0, the second page opened, and removing the mod left nothing behind.
@@ -237,4 +247,4 @@ How the mod works inside: https://mssb.coltonjbradshaw.com/custom-characters/tec
 - One inning between Windows and a Mac with version 2.1.0. Both sides had the same statistics, and more than 13 minutes of recorded sound were the same on both, byte for byte. The voices of the new characters were found in that recording. Before that, one inning with version 2.0.2.
 - Two programs on one Linux computer: three games with eight new characters and, with version 2.1.0, one with sixteen. The longest had three innings. Both sides had the same statistics.
 
-**Not tested:** online games in the official Project Rio, and long ones; a whole game on Windows or on a Mac without the network; on a Mac the program's window by hand, the warning at the first start, and opening a Wii disc image with DolphinTool; Macs with Intel chips, except with the automatic tests; discs other than the two USA versions.
+**Not tested:** online games in the official Project Rio, and long ones; a whole game on Windows or on a Mac without the network; on a Mac the program's window by hand, the warning at the first start, and opening a Wii disc image with DolphinTool; a real game disc as `.wbfs` or `.ciso` on Windows or on a Mac; Macs with Intel chips, except with the automatic tests; discs other than the two USA versions.

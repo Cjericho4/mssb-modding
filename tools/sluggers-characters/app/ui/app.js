@@ -136,7 +136,7 @@ $('chooser-new').onclick = () => {
 };
 $('chooser-cancel').onclick = () => $('chooser').close();
 // ticked, but no folder chosen: off again
-$('chooser').onclose = () => { if (!paths.edited) $('edited').checked = false; show(); };
+$('chooser').onclose = () => { if (gone) return; if (!paths.edited) $('edited').checked = false; show(); };
 $('voices').onchange = show;
 $('edited').onchange = () => { show(); if ($('edited').checked && !paths.edited) document.querySelector('[data-choose=edited]').click(); };
 

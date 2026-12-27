@@ -1,6 +1,7 @@
-//! Disc images: plain ones, and Dolphin's RVZ format, which holds the data of a Wii disc unlocked. Only read.
+//! Disc images: plain ones, CISO and WBFS of a disc that is not locked, and Dolphin's RVZ format, which holds the data of a Wii disc unlocked. Only read.
 //! Written after Dolphin's description of the format (docs/WiaAndRvz.md).
 use crate::bytes::*;
+use crate::container::Container;
 use crate::fail::*;
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
@@ -61,8 +62,8 @@ pub fn kind(path: &Path) -> Res<Kind> {
             _ => Kind::Other("WBFS"),
         },
         b"CISO" => match disc(0x8000) {
-            Some(Kind::Wii(id)) => Kind::Wii(id),
-            _ => Kind::Other("CISO"),
+            Some(k) => k,
+            None => Kind::Other("CISO"),
         },
         [1, 0xC0, 0x0B, 0xB1] => Kind::Other("GCZ"),
         _ => disc(0).unwrap_or(Kind::Unknown),
@@ -91,6 +92,8 @@ struct Rvz {
 pub struct Image {
     file: Mutex<File>,
     rvz: Option<Rvz>,
+    /// The disc is in a CISO or WBFS file.
+    container: Option<Container>,
     /// Goes away with the image. It must stay behind `file`: Windows does not delete open files.
     _work: Option<crate::dolphin::Work>,
 }
@@ -126,7 +129,7 @@ fn lists(b: &[u8], n: u64) -> Res<usize> {
 impl Image {
     pub fn plain(path: &Path) -> Res<Image> {
         let f = File::open(path).map_err(|e| Fail::Input(format!("Cannot read {}: {e}", path.display())))?;
-        Ok(Image { file: Mutex::new(f), rvz: None, _work: None })
+        Ok(Image { file: Mutex::new(f), rvz: None, container: Container::open(path)?, _work: None })
     }
     /// An RVZ file. Of a Wii disc, only the part with the game is opened.
     pub fn rvz(path: &Path, game: &str, work: Option<crate::dolphin::Work>) -> Res<Image> {
@@ -240,6 +243,9 @@ impl Image {
         Ok(out)
     }
     pub fn read(&self, from: u64, n: usize) -> Res<Vec<u8>> {
+        if let Some(c) = &self.container {
+            return c.read(from, n);
+        }
         let Some(r) = &self.rvz else { return read(&self.file, from, n as u64) };
         let mut out = Vec::with_capacity(n);
         while out.len() < n {

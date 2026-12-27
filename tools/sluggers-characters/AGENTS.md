@@ -57,6 +57,9 @@ If there is no Dolphin, ask your human for one of these:
 
 - Install Dolphin from https://dolphin-emu.org/download/ .
 - In Dolphin, right-click Mario Super Sluggers, Convert File, format RVZ, compression Zstandard. The program reads the new `.rvz` without any tool. This does not work in Project Rio: it hides Wii games.
+- For a `.wbfs` or `.ciso` file, Dolphin does not offer Convert File. There: right-click the game, Properties, Filesystem, right-click the disc, Extract Entire Disc. Give the program that folder.
+
+With DolphinTool, `.wbfs` (also split into `.wbf1` and so on: give the `.wbfs`) and `.ciso` work like an `.iso` since version 2.1.1. Older versions failed on them, or a box asked "Ignore and continue?". Update the program then. 2.1.1 makes the same mod as 2.1.0, with the same match codes: the two play together, and nobody has to build again.
 
 **3. Find characters**
 
@@ -171,10 +174,12 @@ Rio must be closed. It deletes only the four files that `build` made; `left` nam
 |---|---|
 | `needs DolphinTool` | step 2 |
 | `could not open the disc image` | a damaged image or a very old Dolphin. The words in brackets are Dolphin's own |
+| `This disc image is cut off` | an incomplete copy, or a part of a split `.wbfs` is in another folder |
+| `later part of a split disc image` | give the `.wbfs`, not the `.wbf1` |
 | `This folder has no sounds` | the unpacked folder lacks `sound_NA/MY2.brsar`: use the disc image, unpack the whole disc again, or `--no-sounds` with `export` |
 | `no voice has this name` | a `.wav` in the folder of edited sounds has another name than the export gave it |
 | `share one voice` | the same sound was changed in two ways for two colours of one character |
-| `Not enough space` | choose an `--out` on a drive with 1.6 GB free |
+| `Not enough space` | choose an `--out` on a drive with 1.6 GB free; for a `.wbfs` or `.ciso` about 3.5 GB, up to 6.5 GB. The message says how much |
 | `main.dol is missing` | the folder is not an unpacked disc. Give the disc image instead |
 | `was changed, or it is another version` | a modified image; a clean USA disc is needed |
 | `fits several` | use the number, or the key from `list` |

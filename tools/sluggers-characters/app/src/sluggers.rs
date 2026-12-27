@@ -1,5 +1,6 @@
 //! Mario Super Sluggers: the player's disc, as an image or an unpacked folder, and the models in it. Only read.
 use crate::bytes::*;
+use crate::container::{Container, LATER_PART, is_later_part};
 use crate::fail::*;
 use crate::image::{self, Image, Kind};
 use crate::names::NO_TRACK;
@@ -67,9 +68,13 @@ pub fn look(path: &Path) -> Res<bool> {
         Kind::GameCube(_) | Kind::Rvz { wii: false, .. } => {
             return input("This is a GameCube disc. Here Mario Super Sluggers (Wii) is needed. Mario Superstar Baseball belongs in the other place.");
         }
-        Kind::Wii(id) => (id, true),
+        Kind::Wii(id) => {
+            Container::open(path)?; // is all of it there?
+            (id, true)
+        }
         Kind::Rvz { id, readable, .. } => (id, !readable),
         Kind::Other(_) => return Ok(true),
+        Kind::Unknown if is_later_part(path) => return input(LATER_PART),
         Kind::Unknown => return input("This file is not a disc image."),
     };
     if id != ID {
@@ -93,7 +98,7 @@ impl Disc {
     /// An unpacked folder, or an image that this program can read itself.
     pub fn open(path: &Path) -> Res<Disc> {
         if look(path)? {
-            return Err(crate::dolphin::missing());
+            return Err(crate::dolphin::missing(path));
         }
         if path.is_file() {
             return Disc::from(Image::rvz(path, ID, None)?);
