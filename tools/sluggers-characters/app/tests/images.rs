@@ -334,18 +334,19 @@ fn damaged_containers_are_refused_with_the_reason() {
         }
     }
 }
+/// A script in the place of DolphinTool. It gets: convert -u FOLDER -i IMAGE -o COPY -f rvz ..., so $5 is the image and $7 the copy.
+#[cfg(unix)]
+fn tool(name: &str, text: &str) -> (Temporary, sluggers::dolphin::Tool) {
+    let t = save(name, format!("#!/bin/sh\n{text}\n").as_bytes());
+    std::fs::set_permissions(&*t, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let found = sluggers::dolphin::Tool::Program(t.to_path_buf());
+    (t, found)
+}
 /// A tool like Dolphin's that has no window: its question is answered with "no".
 #[cfg(unix)]
 #[test]
 fn the_tool_never_gets_the_container_itself() {
     use sluggers::{dolphin, fail::Fail};
-    use std::os::unix::fs::PermissionsExt;
-    let tool = |name: &str, text: &str| {
-        let t = save(name, format!("#!/bin/sh\n{text}\n").as_bytes());
-        std::fs::set_permissions(&*t, PermissionsExt::from_mode(0o755)).unwrap();
-        let found = dolphin::Tool::Program(t.to_path_buf());
-        (t, found)
-    };
     let ask = "echo 'Condition: infile->GetDataSizeType()'; echo 'Ignore and continue?'; exit 132";
     // takes only a GCZ file (01 C0 0B B1), copies it as its result
     let good = tool("good.sh", &format!("[ \"$(head -c 4 \"$5\" | od -An -tx1 | tr -d ' ')\" = 01c00bb1 ] && cp \"$5\" \"$7\" && exit 0; {ask}"));
@@ -370,4 +371,39 @@ fn the_tool_never_gets_the_container_itself() {
         assert!(matches!(dolphin::convert(&p, &out, &good.1, &|_, _, _| false), Err(Fail::Stopped)));
         assert!(!out.exists(), "nothing is left");
     }
+}
+#[test]
+fn the_copy_is_packed_only_if_space_is_short() {
+    let way = |free: u64, copy: u64| sluggers::dolphin::way(free, copy).map(|w| w.0.join(" "));
+    let (plain, packed) = (Some("-c none".to_string()), Some("-c zstd -l 1".to_string()));
+    assert_eq!([way(u64::MAX, 0), way(2_000_000_000, 0)], [plain.clone(), plain.clone()]);
+    assert_eq!([way(1_999_999_999, 0), way(1_600_000_000, 0)], [packed.clone(), packed.clone()]);
+    assert_eq!([way(1_599_999_999, 0), way(0, 0)], [None, None]);
+    // the copy of a WBFS or CISO file lies there at the same time
+    assert_eq!([way(3_700_000_000, 1_700_000_000), way(3_699_999_999, 1_700_000_000)], [plain, packed.clone()]);
+    assert_eq!([way(3_300_000_000, 1_700_000_000), way(3_299_999_999, 1_700_000_000)], [packed, None]);
+}
+/// Needs 2 GB of free space in the folder for temporary files.
+#[cfg(unix)]
+#[test]
+fn the_copy_is_plain_and_goes_away_in_every_case() {
+    use sluggers::{dolphin, fail::Fail};
+    let p = save("locked.iso", &data(true).0);
+    let out = std::env::temp_dir().join(format!("sluggers-characters-copy-{}", std::process::id()));
+    // the made-up tool writes down what it was asked for
+    let asked = tool("asked.sh", "echo \"$*\" > \"$7\"");
+    let (rvz, work) = dolphin::convert(&p, &out, &asked.1, &|_, _, _| true).unwrap();
+    let words = std::fs::read_to_string(&rvz).unwrap();
+    assert!(words.trim_end().ends_with("-f rvz -b 131072 -c none"), "{words}");
+    assert!(rvz.starts_with(&out));
+    drop(work);
+    assert!(!out.exists(), "after success");
+    let bad = tool("half.sh", "echo half > \"$7\"; echo no; exit 1");
+    let e = dolphin::convert(&p, &out, &bad.1, &|_, _, _| true).err().unwrap().to_string();
+    assert!(e.contains("could not open the disc image") && e.contains("(no)") && !out.exists(), "after an error: {e}");
+    // Stop while the tool is at work. It would take a minute
+    let (slow, start) = (tool("slow.sh", "echo half > \"$7\"; exec sleep 60"), std::time::Instant::now());
+    let half = |_: usize, _: usize, _: &str| !std::fs::read_dir(out.join("sluggers-characters-temporary")).unwrap().flatten().any(|d| d.path().join("disc.rvz").is_file());
+    assert!(matches!(dolphin::convert(&p, &out, &slow.1, &half), Err(Fail::Stopped)));
+    assert!(!out.exists() && start.elapsed().as_secs() < 30, "after Stop");
 }

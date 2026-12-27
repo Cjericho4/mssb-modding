@@ -59,7 +59,7 @@ If there is no Dolphin, ask your human for one of these:
 - In Dolphin, right-click Mario Super Sluggers, Convert File, format RVZ, compression Zstandard. The program reads the new `.rvz` without any tool. This does not work in Project Rio: it hides Wii games.
 - For a `.wbfs` or `.ciso` file, Dolphin does not offer Convert File. There: right-click the game, Properties, Filesystem, right-click the disc, Extract Entire Disc. Give the program that folder.
 
-With DolphinTool, `.wbfs` (also split into `.wbf1` and so on: give the `.wbfs`) and `.ciso` work like an `.iso` since version 2.1.1. Older versions failed on them, or a box asked "Ignore and continue?". Update the program then. 2.1.1 makes the same mod as 2.1.0, with the same match codes: the two play together, and nobody has to build again.
+With DolphinTool, `.wbfs` (also split into `.wbf1` and so on: give the `.wbfs`) and `.ciso` work like an `.iso` since version 2.1.1. Older versions failed on them, or a box asked "Ignore and continue?". Update the program then. 2.1.0, 2.1.1 and 2.1.2 make the same mod, with the same match codes: they play together, and nobody has to build again.
 
 **3. Find characters**
 
@@ -75,7 +75,7 @@ sluggers-characters list --json
 sluggers-characters export "SLUGGERS.iso" 74 "Red Yoshi" --out "OUT" --json
 ```
 
-Options: `--clips all|none|field,bat,run,pitch,catch,mvp,menu,file13,file14`, `--bat left|right`, `--glove left|right`, `--fps 30`, `--no-sounds`. `all` instead of names exports everybody (about 30 seconds and 560 MB, 43 MB of that are the sounds).
+Options: `--clips all|none|field,bat,run,pitch,catch,mvp,menu,file13,file14`, `--bat left|right`, `--glove left|right`, `--fps 30`, `--no-sounds`, `--jobs N` (characters at a time; the usual number is that of the processor's threads, 8 at most). `all` instead of names exports everybody: 560 MB, 43 MB of that are the sounds. On a desktop computer with 12 cores and Linux that takes about 4 seconds from an unpacked folder, 12 from an `.iso` and 15 from a `.wbfs`; with fewer cores it takes longer. It needs about 1 GB of memory, with `--jobs 2` 0.3 GB.
 
 The sounds come along by default. Use `--no-sounds` only if your human does not want them.
 
@@ -111,7 +111,7 @@ How to put edited sounds into the mod: step 4c, `--edited-sounds`.
 sluggers-characters build "MSSB.iso" "SLUGGERS.iso" --out "MOD" --json
 ```
 
-The two discs may be given in either order. Options: `--characters "funky,kritter"` (default: all 17), `--stock-hitboxes` (leaves the new hitboxes out; changes the match code), `--no-sounds` (leaves the new voices out: they speak like the characters whose places they take; changes the match code), `--edited-sounds FOLDER` (see below), `--numbers FILE`, `--dolphin-tool PATH`. It takes seconds on a fast computer.
+The two discs may be given in either order. Options: `--characters "funky,kritter"` (default: all 17), `--stock-hitboxes` (leaves the new hitboxes out; changes the match code), `--no-sounds` (leaves the new voices out: they speak like the characters whose places they take; changes the match code), `--edited-sounds FOLDER` (see below), `--numbers FILE`, `--dolphin-tool PATH`. It takes about 3 seconds from an unpacked folder, 8 from an `.iso` and 14 from a `.wbfs`, on a desktop computer with 12 cores and Linux, and about 1 GB of memory.
 
 ```
 {"ok": true, "folder": "MOD", "match_code": "0F338AAC", "characters": [...], "new_hitboxes": true, "own_voices": true, "edited_sounds": [], "notes": [], "differs_from_reference": [], "warnings": [], "exit_code": 0}
@@ -167,7 +167,7 @@ Rio must be closed. It deletes only the four files that `build` made; `left` nam
 | 2 | wrong command line | read the message, `--help` |
 | 3 | a disc, folder, name, number or DolphinTool is not right; `error` says which | fix the input; never change the disc |
 | 4 | cannot write there, too little space, or the folder belongs to something else | choose another folder |
-| 130 | stopped with Ctrl+C | nothing is left behind |
+| 130 | stopped with Ctrl+C | no temporary files are left. `export` works on several characters at a time: after a stop or an error, a few that come later in your list may be there already |
 | 5 | a fault in the program | report `error` to your human |
 
 | Message | Cause |

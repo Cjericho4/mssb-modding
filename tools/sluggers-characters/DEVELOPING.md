@@ -208,6 +208,7 @@ We chose `convert` and not `extract` for two reasons: `extract` cannot take out 
 - Through a copy and then DolphinTool: Wii `.wbfs` (also split) and `.ciso`, see below.
 - Dolphin's Mac app contains the tool since release 2612. Rio's Mac app does not.
 - `dolphin::find` lists the places it looks at. It starts the tool with `-u`, so that Dolphin's own files stay in the temporary folder too.
+- The copy is not packed (`-c none`). For Dolphin that makes no difference (4.3 seconds, packed 4.3 to 4.4), but this program must unpack what it reads, and it reads almost everything twice, for the checksums and for the work: opening a packed copy and exporting one character took 4.1 to 4.7 seconds, with a plain one 0.7 to 1.0. The plain copy has 1.63 GB, the packed one 1.25 GB. `dolphin::way` decides: packed only if there is not enough space for the other. For a `.wbfs` or `.ciso` it counts the GCZ file too, which is there at the same time.
 - `dolphin::Work` deletes the temporary folder when the disc is closed. `dolphin::guard` does the same for Ctrl+C and a closed text window.
 
 **WBFS and CISO** leave out the unused parts of the disc and do not say how big it was. Dolphin's `convert` checks the opposite with `ASSERT(infile->GetDataSizeType() == DataSizeType::Accurate)` in `WIABlob.cpp`. On Windows a box asks "Ignore and continue?"; without a window the answer is always no, and the tool crashes. Dolphin's own window does not offer *Convert File* for these files. So `container.rs` reads them itself and first writes a GCZ file into the temporary folder, a format that states its size: used blocks as they are, empty ones packed to a few bytes each. It is about as big as the container, and the tool converts it without a question. An `.iso` with holes would need no format at all, but on Windows it takes the full 4.7 GB. The size is that of a Wii disc with one layer, or with two if something is used behind the first. A new version of this part must be tested with a tool that has no window: only there the fault cannot be clicked away. `examples/container_copy.rs` writes the copy alone.
@@ -218,13 +219,15 @@ RVZ stores the disc's padding as a recipe for random numbers. We fill in zeros, 
 
 The program serves one page on `127.0.0.1`, on a free port, and opens the browser. The address holds a random key after the `#`; every request must carry it, and the `Host` must be right. So no other website can use the program. The page may load nothing from elsewhere (Content-Security-Policy) and stores nothing in the browser.
 
+`export` and `sounds` work on several characters at a time, like `build`. `workers::in_order` gives out the characters in order and hands back the results in order, so text, progress and errors look as if one thread had done it. If one character fails, all before it are finished. Some after it may be there too.
+
 Long work runs in a thread; the page asks `/api/job` five times a second. The program ends with *Quit*, or after two hours without use.
 
 The idea comes from Park Editor in the same repository.
 
 ## Build and release
 
-You need Rust (edition 2024). For the test of the window also Node 22 or newer and Chrome, Chromium or Edge. No game.
+You need Rust (edition 2024). The Linux program for others is built with `--target x86_64-unknown-linux-musl`, and for that also `musl-gcc` (package `musl-tools`). For the test of the window also Node 22 or newer and Chrome, Chromium or Edge. No game.
 
 ```
 cd app
@@ -237,7 +240,7 @@ node tests/window.mjs target/release/sluggers-characters    # the window in a re
 python3 third_party.py           # after a change to Cargo.toml: writes THIRD-PARTY.md
 ```
 
-Six tests need your own discs. They are left out unless you ask for them, and write only into a temporary folder:
+Seven tests need your own discs. They are left out unless you ask for them, and write only into a temporary folder:
 
 ```
 export MSSB=.../baseball.iso  SLUGGERS=.../sluggers.rvz  SLUGGERS_FOLDER=.../unpacked  BRSAR=.../unpacked/DATA/files/sound_NA/MY2.brsar
@@ -252,7 +255,7 @@ The workflow `.github/workflows/build-sluggers-characters.yml` does this on GitH
 |---|---|
 | Windows | `sluggers-characters.exe` for x64, with the C runtime inside |
 | macOS | one program for Apple's chip and Intel, macOS 11 or newer, signed only for itself ("ad hoc"), not by Apple |
-| Linux | x64, linked with musl, so that it starts on any distribution |
+| Linux | x64, linked with musl, so that it starts on any distribution. With the allocator mimalloc: in musl's own, all threads wait for one lock, and most of the time was lost there. The other systems keep theirs |
 
 All three hold the guides, the licences and the checksums. A release: raise the version, run the workflow, build the mod once with real discs from each download, compare the match code, then publish these files.
 
@@ -266,7 +269,7 @@ Never commit or upload what `export` or `build` write. `.gitignore` names the us
 | Single original instructions of Superstar Baseball, 4 bytes each: 118 places, 58 different ones | `data/loader.json`, `loader/` | the loader compares them before it changes a place, and does the replaced ones itself. Every Gecko code holds the same kind of data |
 | Addresses and offsets in both games | `loader.json`, `sluggers`, `baseball`, `pack` | to find things on the player's disc |
 | Joint numbers, clip numbers, material words, two play sizes, 13 short lengths at the hands, places in the Yoshi pictures | recipes, `table.rs`, `names.rs` | facts about the games that a converter needs |
-| Libraries | `Cargo.toml`, `THIRD-PARTY.md` | compression, checksums, JSON, `libm`, Ctrl+C, free space |
+| Libraries | `Cargo.toml`, `THIRD-PARTY.md` | compression, checksums, JSON, `libm`, Ctrl+C, free space, memory on Linux |
 | Two fonts, Inter and Rajdhani | `ui/` | Open Font License |
 
 The loader's machine code, the small letters it shows and its message are ours. Its source, in C and assembler, is in `loader/`, with a README of its own. It gives exactly the `loader.json` that the program uses.
@@ -275,7 +278,7 @@ Nintendo's models, pictures, animations, sounds and program code are not in here
 
 ## Tests so far
 
-Only what was really done. "Real discs" means both USA discs. A row without a version was done with 2.0.0. The mod files are the same in 2.0.0 to 2.0.2; 2.1.0 has new ones, because of the voices, and 2.1.1 has those of 2.1.0.
+Only what was really done. "Real discs" means both USA discs. A row without a version was done with 2.0.0. The mod files are the same in 2.0.0 to 2.0.2; 2.1.0 has new ones, because of the voices, and 2.1.1 and 2.1.2 have those of 2.1.0.
 
 The window of 2.0.0 and 2.0.1 did not work: a typing mistake in `app.js`, made after the window had been tested. Nothing was published with it. Since 2.0.2, `tests/window.mjs` opens the window in a browser on every system. If you change anything in `ui/`, run it, and go through the whole window once by hand.
 
@@ -326,13 +329,16 @@ The window of 2.0.0 and 2.0.1 did not work: a typing mistake in `app.js`, made a
 | | The window in Chromium with the split `.wbfs` and the other game as `.ciso`: exports, sounds, the mod with a changed sound | right, no script error | once |
 | | Containers cut off, a missing second part, a `.wbf1` chosen, 1.6 and 2.6 GB of space, Ctrl+C at four moments of both steps | refused with the reason, or stopped. Nothing left behind | once each |
 | | A made-up disc without a game as `.wbfs` and `.ciso`: the tool alone, and with our copy | alone it asks and crashes; the copy converts, and the SHA-1 of the whole disc is right | once |
+| Linux x64, 12-core desktop (Ryzen 9 3900X), real discs, version 2.1.2 from the workflow, 8 characters at a time, against 2.1.1 | The mod with all 17, from: unpacked folder; `.iso`; `.wbfs` | 0F338AAC each time. 3.1 seconds, 2.1.1 needed 17; 8 against 27; 14 against 34 | 26 Dec 2026, twice each |
+| | Export of all 77, from the same three | 1,506 of 1,506 files match `checksums/` each time. 3.5 seconds, 2.1.1 needed 36; 12 against 49; 15 against 56 (middle values). In one round 2.1.2 needed 21 and 29 from the images, while the disk was probably still writing older files | folder twice, images five times |
+| | The two other kinds of the mod; export of all with `--jobs` 1, 2, 4 and 8 | right, the same files. 20, 11, 6 and 4 seconds; 0.2, 0.3, 0.6 and 1.0 GB of memory at most. Building needs 1.0 GB, with 2.1.1 0.5 | once each |
 | Windows and macOS in NetPlay over a private connection, our own test version of Rio based on 2.3.0 | One inning with 2.0.2, one inning with 2.1.0. The inputs came from a script. With 2.1.0 Kritter, Funky Kong and a stock DK in one game; the last run was a walk | the same statistics on both sides, no desync | one game each |
 | | The recorded sound of the game with 2.1.0 | 805 seconds in common, the same bytes on both. In it: seven voices of the team screen, `charge`, `throw`, `perfect_pitch`, `strikeout_cheer`, `hurt` after a strikeout, `annoyed` after a walk, `win`. Found by comparing the waveform, nobody listened to all of it | once |
 | | Tiny Kong's and Wiggler's bats, on Metal and Direct3D 12 | closed, and the grip is there, from the angles that the game showed | once |
 
 The older Python export (1.0) was used with real discs on a Mac with Apple's chip and on Windows 11, by others. The content was the same as on Linux, but the files were not: other last digits. That is why the rules above exist.
 
-What the automatic tests cover: messages and exit codes; the window in a real browser (77 characters, both folders, every button that chooses something, a refused file, *Quit*, no script error); its protection; `remove`; RVZ files in 24 forms that the test writes itself, and 400 damaged ones; the calculation checksums; and a search for long runs of data in the source files.
+What the automatic tests cover: messages and exit codes; that several threads give the same results, order and errors as one; how the disc copy is written, and that it goes away after success, error and *Stop*; the window in a real browser (77 characters, both folders, every button that chooses something, a refused file, *Quit*, no script error); its protection; `remove`; RVZ files in 24 forms that the test writes itself, and 400 damaged ones; the calculation checksums; and a search for long runs of data in the source files.
 
 ## Open points
 

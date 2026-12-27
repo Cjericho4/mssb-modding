@@ -47,6 +47,12 @@ jobs:
           components: rustfmt, clippy
           targets: ${{ matrix.target }}
 
+      - name: The C compiler for musl, for the memory allocator of the Linux program
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+
       - name: Set up Node.js, only for the test of the window
         uses: actions/setup-node@v4
         with:
@@ -58,6 +64,12 @@ jobs:
           node --check ui/app.js
           node --check tests/window.mjs
           cargo clippy --release --locked --all-targets --target ${{ matrix.target }} -- -D warnings
+
+      - name: The list of licences fits the libraries
+        if: runner.os == 'Linux'
+        run: |
+          python3 third_party.py
+          git diff --exit-code -- ../THIRD-PARTY.md
 
       - name: Tests
         run: cargo test --release --locked --target ${{ matrix.target }}
@@ -92,6 +104,17 @@ jobs:
           tr -d '\r' < AGENTS.md | diff - ../guide.md
           code=0; ./$exe check nowhere.iso --json || code=$?
           test "$code" = 3
+
+      # Debian 8 is from 2015. A container has its libraries, but the kernel of this computer
+      - name: The Linux program is static and starts in an old distribution
+        if: runner.os == 'Linux'
+        run: |
+          file download/sluggers-characters
+          file download/sluggers-characters | grep -qE 'static(ally|-pie) linked'
+          if readelf -d download/sluggers-characters | grep NEEDED; then exit 1; fi
+          docker run --rm -v "$PWD/download:/program:ro" debian:8 sh -c 'cat /etc/debian_version >&2; /program/sluggers-characters list --json' > old.json
+          cmp old.json list.json
+          rm old.json
 
       # the finished program in the browser that is on this computer
       - name: Open the window and use it

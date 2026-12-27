@@ -21,7 +21,7 @@ Would you rather let an AI agent do it? Give it `AGENTS.md`.
 
 Making disc images of your own discs: https://dolphin-emu.org/docs/guides/ripping-games/
 
-Space: 1.6 GB for a short time while the Wii disc is open, about 15 MB for the mod, about 7 MB per exported character (0.6 MB of that are the sounds).
+Space: 1.6 GB for a short time while the Wii disc is open, about 15 MB for the mod, about 7 MB per exported character (0.6 MB of that are the sounds). Memory: about 1 GB.
 
 ## 2. Start the program
 
@@ -168,9 +168,9 @@ The normal entry still starts the normal game.
 
 **With friends:** everybody builds from their own discs, with the same version, the same characters and the same two settings (hitboxes and voices). If somebody uses edited sounds, everybody needs the same ones, see part 4. The program shows a **match code**. It must be the same for everybody. All 17 characters give `0F338AAC`. With "New hitboxes" switched off it is `646E89FF`, with "Their own voices" switched off `E8586004`.
 
-**Version 2.1.0 does not play together with 2.0.2 or older ones,** because the mod has new voices now, and the bats of Tiny Kong and Wiggler are repaired: hers had holes, his had no handle. Everybody has to build again with 2.1.0 or 2.1.1.
+**Version 2.1.0 does not play together with 2.0.2 or older ones,** because the mod has new voices now, and the bats of Tiny Kong and Wiggler are repaired: hers had holes, his had no handle. Everybody has to build again with 2.1.0 or newer.
 
-**Version 2.1.1 plays together with 2.1.0.** It makes exactly the same mod, with the same match codes. If you have a mod from 2.1.0, keep it.
+**Versions 2.1.0, 2.1.1 and 2.1.2 play together.** They make exactly the same mod, with the same match codes. If you have a mod from one of them, keep it.
 
 The folder and the place of the disc may be different on each computer.
 
@@ -235,6 +235,8 @@ How the mod works inside: https://mssb.coltonjbradshaw.com/custom-characters/tec
 **On Linux, with real discs:** the export of all 77 characters; the mod with all 17, from disc images and from an unpacked folder; the whole window in Firefox and Chromium (version 2.0.2); damaged and wrong discs; and removing the mod. With version 2.1.0, the sounds of all 77 characters, from the disc image and from an unpacked folder: all 942 files are complete, and the image and the folder give the same ones. In Project Rio 2.3.0, offline, with version 2.1.0: everybody's voice on the team screen, and three games with all kinds of new characters, in which each spoke with his own voice and a stock Donkey Kong with his. An edited voice of Funky Kong was heard in a game too. Three normal games played only the game's own sounds. With earlier versions: two short games with ten different new characters, each followed by a normal game that was as it always is.
 
 **A `.wbfs`, a split one and a `.ciso`,** with version 2.1.1 on Linux and real discs: the mod had the right match code from each of them, and the exports were the same as from the `.iso`. On Windows, with a made-up disc image without a game: the converters of Dolphin 2612 and Project Rio 2.3.0 showed the box for the `.wbfs` and the `.ciso` itself, and took the copy that the program makes of them without a question. Every byte was right.
+
+**Version 2.1.2, on Linux and with real discs:** the mod in its three kinds and the export of all 77 characters, from the unpacked folder, the `.iso` and a `.wbfs`. Every file is the same as with 2.1.1.
 
 **On Windows and on a Mac with Apple's chip, with version 2.1.0 and real discs:** the mod with all 17 characters got the right match code on both, and the export of two characters with their sounds was the same on both. The same edited sound file gave the same match code on Windows, Mac and Linux.
 

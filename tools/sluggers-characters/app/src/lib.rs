@@ -33,3 +33,4 @@ pub mod sluggers;
 pub mod sounds;
 pub mod table;
 pub mod thin;
+pub mod workers;

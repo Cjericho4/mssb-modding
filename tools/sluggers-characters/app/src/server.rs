@@ -1,6 +1,6 @@
 //! The window: a page in the browser, served by this program to this computer only.
 use crate::fail::*;
-use crate::{dolphin, edited, export, make, names, sluggers};
+use crate::{dolphin, edited, export, make, names, sluggers, workers};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -199,8 +199,13 @@ impl Server {
         Ok(Value::Null)
     }
     fn export(&self, v: &Value) -> Res<Value> {
-        let who: Vec<usize> =
-            v["characters"].as_array().into_iter().flatten().filter_map(|x| x.as_u64()).map(|x| x as usize).filter(|n| names::NAMES.iter().any(|x| x.0 == *n)).collect();
+        let mut who: Vec<usize> = vec![];
+        for n in v["characters"].as_array().into_iter().flatten().filter_map(|x| x.as_u64()).map(|x| x as usize) {
+            // nobody twice: two threads must not write the same files
+            if names::NAMES.iter().any(|x| x.0 == n) && !who.contains(&n) {
+                who.push(n);
+            }
+        }
         if who.is_empty() {
             return input("Choose at least one character.");
         }
@@ -218,28 +223,31 @@ impl Server {
             let disc = make::Opener { out: &out, tool: tool.as_deref(), say }.sluggers(&folder)?;
             let archive = if sounds { Some(disc.archive()?) } else { None };
             let (mut done, mut count, mut kept) = (vec![], 0, vec![]);
-            for (i, n) in who.iter().enumerate() {
-                if !say(i, who.len(), names::name(*n)) {
-                    return Err(Fail::Stopped);
-                }
-                let d = match &archive {
+            // the name is the first one that is not finished
+            let go_on = |i: usize| if who.get(i).is_none_or(|n| say(i, who.len(), names::name(*n))) { Ok(()) } else { Err(Fail::Stopped) };
+            let options = export::Options { clips, ..Default::default() };
+            let one = |n: &usize| -> Res<Value> {
+                match &archive {
                     Some(a) if only => {
                         let (list, stayed) = export::sounds(&disc, a, *n, &out)?;
-                        json!({"sounds": list.as_array().map_or(0, Vec::len), "kept_sounds": stayed})
+                        Ok(json!({"sounds": list.as_array().map_or(0, Vec::len), "kept_sounds": stayed}))
                     }
-                    a => export::write(&disc, a.as_ref(), *n, &out, &export::Options { clips: clips.clone(), ..Default::default() })?,
-                };
+                    a => export::write(&disc, a.as_ref(), *n, &out, &options),
+                }
+            };
+            go_on(0)?;
+            workers::in_order(workers::usual(), &who, one, |i, d| {
                 count += d["sounds"].as_u64().unwrap_or(0);
-                kept.extend(d["kept_sounds"].as_array().into_iter().flatten().filter_map(|f| Some(format!("{}: {}", names::name(*n), f.as_str()?))));
+                kept.extend(d["kept_sounds"].as_array().into_iter().flatten().filter_map(|f| Some(format!("{}: {}", names::name(who[i]), f.as_str()?))));
                 done.push(d);
-            }
+                go_on(i + 1)
+            })?;
             let bad: Vec<&Value> = done.iter().filter(|d| d["faults"].as_array().is_some_and(|f| !f.is_empty())).collect();
             Ok(json!({"kind": "export", "folder": out, "count": done.len(), "sounds": count, "kept_sounds": kept, "faults": bad}))
         })
     }
     fn build(&self, v: &Value) -> Res<Value> {
         let keys: Vec<&str> = v["characters"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).collect();
-        let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
         let o = make::Order {
             baseball: text(v, "baseball").into(),
             sluggers: text(v, "sluggers").into(),
@@ -250,7 +258,7 @@ impl Server {
             numbers: None,
             tool: Some(text(v, "tool")).filter(|t| !t.is_empty()).map(PathBuf::from),
             out: text(v, "out").into(),
-            threads: cores.min(8),
+            threads: workers::usual(),
         };
         if o.out.as_os_str().is_empty() {
             return input("Choose where the mod should go.");

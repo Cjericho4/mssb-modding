@@ -40,6 +40,9 @@ fn help_and_wrong_words() {
         let text = String::from_utf8_lossy(&o.stdout);
         assert!(o.status.success() && text.starts_with("  build") && text.contains("--stock-hitboxes") && text.contains("Exit codes") && !text.contains("agent-guide"), "{text}");
     }
+    for command in ["export", "sounds", "build"] {
+        assert!(String::from_utf8(run(&[command, "--help"]).stdout).unwrap().contains("--jobs N"), "{command}");
+    }
     let text = String::from_utf8(run(&["sounds", "--help"]).stdout).unwrap();
     assert!(text.starts_with("  sounds") && text.contains(".wav") && !text.contains("--clips"), "{text}");
     assert_eq!(String::from_utf8_lossy(&run(&["--version"]).stdout).trim(), env!("CARGO_PKG_VERSION"));
@@ -109,6 +112,8 @@ fn clear_refusals() {
         (&["export", &p("nowhere"), "kong"], 3, "fits several"),
         (&["export", &p("nowhere"), "74", "--clips", "bat,foo"], 3, "no group"),
         (&["export", &p("nowhere"), "74", "--bat", "up"], 3, "left or right"),
+        (&["export", &p("nowhere"), "74", "--jobs", "0"], 3, "above 0"),
+        (&["sounds", &p("nowhere"), "74", "--jobs", "two"], 3, "above 0"),
         (&["build", &p("short.iso"), &p("nowhere"), "--edited-sounds", d.to_str().unwrap(), "--no-sounds", "--out", &p("o")], 3, "Leave out one of the two"),
         (&["build", &p("short.iso"), &p("nowhere"), "--edited-sounds", &p("none"), "--out", &p("o")], 3, "with edited sounds"),
         (&["build", &p("short.iso"), &p("nowhere"), "--characters", "mario", "--out", &p("o")], 3, "cannot be added"),
@@ -308,6 +313,41 @@ fn sounds_come_along_and_alone_from_folder_and_image() {
         let (code, v) = json(&[command, &folder_, "76", "--out", &p("all")]);
         assert_eq!((code, &v["exported"][0]["kept_sounds"]), (0, &serde_json::json!(["win.wav"])), "{command}");
         assert!(std::fs::read(&mine).unwrap() == b"edited" && std::fs::read(&gone).unwrap() == all["76_kritter/sounds/lose.wav"], "{command}");
+    }
+}
+
+/// Whether one character at a time or eight: the same files, the same text in the same order, the same error.
+#[cfg(unix)]
+#[test]
+#[ignore = "needs your own discs"]
+fn an_export_with_many_threads_is_the_same_as_with_one() {
+    let d = folder("threads");
+    let out = d.join("out");
+    let (disc, to) = (own("SLUGGERS_FOLDER"), out.to_str().unwrap().to_string());
+    // big and small ones mixed; Blooper and the Kritters take different times
+    let who = ["74", "Red Yoshi", "76", "18", "Blooper", "Tiny Kong", "19", "Wiggler", "Baby DK", "91"];
+    let go = |command: &str, jobs: &str, before: &dyn Fn()| {
+        let _ = std::fs::remove_dir_all(&out);
+        std::fs::create_dir(&out).unwrap();
+        before();
+        let o = run(&[&[command, &disc][..], &who, &["--jobs", jobs, "--out", &to]].concat());
+        (o.status.code(), String::from_utf8(o.stdout).unwrap(), String::from_utf8(o.stderr).unwrap(), files(&out))
+    };
+    for command in ["export", "sounds"] {
+        let one = go(command, "1", &|| {});
+        let names: Vec<&str> = one.1.lines().filter_map(|l| l.split("  ").next()).take(3).collect();
+        assert!(one.0 == Some(0) && names == ["Funky Kong", "Red Yoshi", "Kritter"], "{}", one.1);
+        for jobs in ["3", "8"] {
+            let many = go(command, jobs, &|| {});
+            assert_eq!((many.0, &many.1, &many.2), (one.0, &one.1, &one.2), "{command} with {jobs}");
+            assert!(many.3 == one.3, "{command} with {jobs} threads writes other files");
+        }
+        // two folders cannot be made: the first one in the order counts, and everybody before it is complete
+        let block = || ["18_mario", "19_luigi"].iter().for_each(|n| std::fs::write(out.join(n), "in the way").unwrap());
+        let (one, many) = (go(command, "1", &block), go(command, "8", &block));
+        assert!(one.0 == Some(4) && one.2.contains("18_mario"), "{}", one.2);
+        assert_eq!((many.0, &many.1, &many.2), (one.0, &one.1, &one.2), "{command}: the same error");
+        assert!(one.3.iter().all(|(n, b)| many.3.get(n) == Some(b)), "{command}: what one thread had finished is there");
     }
 }
 

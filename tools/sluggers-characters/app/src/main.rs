@@ -1,9 +1,14 @@
 //! Command line, and the window if nothing else is asked for.
 #![forbid(unsafe_code)]
+/// The Linux program is linked with musl, so that it starts everywhere. In musl's own allocator all threads wait for one lock.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static HEAP: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use serde_json::{Value, json};
 use sluggers::fail::*;
 use sluggers::image::{self, Kind};
-use sluggers::{dolphin, edited, export, make, names, sluggers as wii};
+use sluggers::{dolphin, edited, export, make, names, sluggers as wii, workers};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -22,8 +27,10 @@ Both discs are only read. The program never uses the internet.
              --clips all|none|bat,run,...   field, bat, run, pitch, catch, mvp, menu, file13, file14
              --bat left|right  --glove left|right  --fps 30
              --no-sounds                    leave out the sounds. Without this they come along as .wav files
+             --jobs N                       characters at a time. Less memory with fewer
   sounds  SLUGGERS WHO [WHO ...]            only the sounds, as .wav files to hear or edit. Same places and names as with \"export\"
              --out FOLDER                   default: sluggers_characters
+             --jobs N                       characters at a time
   build   MSSB SLUGGERS                     make the mod for Project Rio. The order of the discs does not matter
              --out FOLDER                   default: custom_characters
              --characters all|NAME,NAME     default: all 17
@@ -40,7 +47,7 @@ Both discs are only read. The program never uses the internet.
   agent-guide                               instructions for an AI agent
 
 MSSB, SLUGGERS = your disc images (.iso, .rvz and the others that Dolphin reads). SLUGGERS can also be the folder of the unpacked disc.
-A Wii disc is locked. Only your own Dolphin can open it: its DolphinTool copies the image to .rvz inside the --out folder, 1.3 GB for a
+A Wii disc is locked. Only your own Dolphin can open it: its DolphinTool copies the image to .rvz inside the --out folder, 1.6 GB for a
 short time. The program finds the tool itself, or: --dolphin-tool PATH with \"check\", \"export\", \"sounds\" and \"build\". An .rvz with Zstandard needs no tool.
 --json with any command: one JSON object instead of text.
 Exit codes: 0 done, 1 finished but something does not match, 2 wrong command line, 3 a disc, folder or name is not right,
@@ -208,6 +215,11 @@ fn list(l: &Line) -> Res<(i32, Value)> {
     }
     Ok((0, json!({"ok": true, "characters": rows})))
 }
+/// How many characters at a time.
+fn jobs(l: &Line) -> Res<usize> {
+    let n = l.get("--jobs").map_or(Some(workers::usual()), |v| v.parse().ok()).filter(|n| *n > 0);
+    n.ok_or_else(|| Fail::Input("--jobs must be a whole number above 0.".into()))
+}
 fn side(l: &Line, k: &str) -> Res<Option<bool>> {
     match l.get(k) {
         None => Ok(None),
@@ -240,7 +252,7 @@ fn kept(l: &Line, names: &Value) {
     }
 }
 fn sounds(l: &Line) -> Res<(i32, Value)> {
-    let (folder, who) = (Path::new(&l.words[0]), who(l)?);
+    let (folder, who, jobs) = (Path::new(&l.words[0]), who(l)?, jobs(l)?);
     let out = PathBuf::from(l.get("--out").unwrap_or("sluggers_characters"));
     make::may_write(&out, folder, false)?;
     let tool = l.get("--dolphin-tool").map(PathBuf::from);
@@ -248,19 +260,21 @@ fn sounds(l: &Line) -> Res<(i32, Value)> {
     let disc = make::Opener { out: &out, tool: tool.as_deref(), say: &|n, of, text| steps.say(l, n, of, text) }.sluggers(folder)?;
     let archive = disc.archive()?;
     let mut done = vec![];
-    for n in who {
-        let (list, stayed) = export::sounds(&disc, &archive, n, &out)?;
+    let one = |n: &usize| export::sounds(&disc, &archive, *n, &out);
+    workers::in_order(jobs, &who, one, |i, (list, stayed)| {
+        let n = who[i];
         let to = out.join(export::key(n)).join("sounds");
         l.say(format!("{:<18} {} sounds -> {}", names::name(n), list.as_array().map_or(0, Vec::len), to.display()));
         let v = json!({"number": n, "name": names::name(n), "folder": out.join(export::key(n)), "sounds": list, "kept_sounds": stayed});
         kept(l, &v["kept_sounds"]);
         done.push(v);
-    }
+        Ok(())
+    })?;
     l.say(KEEP);
     Ok((0, json!({"ok": true, "exported": done})))
 }
 fn export_(l: &Line) -> Res<(i32, Value)> {
-    let (folder, who) = (Path::new(&l.words[0]), who(l)?);
+    let (folder, who, jobs) = (Path::new(&l.words[0]), who(l)?, jobs(l)?);
     let clips = match l.get("--clips").unwrap_or("all") {
         "all" => (6..15).collect(),
         "none" => vec![],
@@ -286,11 +300,11 @@ fn export_(l: &Line) -> Res<(i32, Value)> {
     let disc = make::Opener { out: &out, tool: tool.as_deref(), say: &say }.sluggers(folder)?;
     let (mut done, mut bad) = (vec![], false);
     let sounds = if l.get("--no-sounds").is_some() { None } else { Some(disc.archive()?) };
-    for n in who {
-        let v = export::write(&disc, sounds.as_ref(), n, &out, &o)?;
+    let one = |n: &usize| export::write(&disc, sounds.as_ref(), *n, &out, &o);
+    workers::in_order(jobs, &who, one, |i, v| {
         l.say(format!(
             "{:<18} {} joints, {} triangles, {} pictures, {} clips, {} sounds, height {} -> {}",
-            names::name(n),
+            names::name(who[i]),
             v["joints"],
             v["triangles"],
             v["pictures"],
@@ -305,7 +319,8 @@ fn export_(l: &Line) -> Res<(i32, Value)> {
             l.say(format!("   WRONG: {}", f.as_str().unwrap()));
         }
         done.push(v);
-    }
+        Ok(())
+    })?;
     l.say(KEEP);
     Ok((i32::from(bad), json!({"ok": !bad, "exported": done})))
 }
@@ -323,7 +338,6 @@ fn changed(l: &Line, v: &Value) {
     }
 }
 fn build(l: &Line) -> Res<(i32, Value)> {
-    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
     let (baseball, sluggers) = make::in_order(l.words[0].as_ref(), l.words[1].as_ref());
     let o = make::Order {
         baseball,
@@ -335,7 +349,7 @@ fn build(l: &Line) -> Res<(i32, Value)> {
         numbers: l.get("--numbers").map(PathBuf::from),
         tool: l.get("--dolphin-tool").map(PathBuf::from),
         out: l.get("--out").unwrap_or("custom_characters").into(),
-        threads: l.get("--jobs").map_or(Some(cores.min(8)), |v| v.parse().ok()).filter(|n| *n > 0).ok_or_else(|| Fail::Input("--jobs must be a whole number above 0.".into()))?,
+        threads: jobs(l)?,
     };
     let steps = Steps::default();
     let v = make::build(&o, &|n, of, text| steps.say(l, n, of, text))?;
@@ -414,8 +428,8 @@ type Command = (&'static str, usize, usize, &'static [&'static str], &'static [&
 const COMMANDS: [Command; 9] = [
     ("check", 1, 2, &["--dolphin-tool"], &[], check),
     ("list", 0, 1, &[], &[], list),
-    ("export", 2, 99, &["--out", "--clips", "--fps", "--bat", "--glove", "--dolphin-tool"], &["--no-sounds"], export_),
-    ("sounds", 2, 99, &["--out", "--dolphin-tool"], &[], sounds),
+    ("export", 2, 99, &["--out", "--clips", "--fps", "--bat", "--glove", "--jobs", "--dolphin-tool"], &["--no-sounds"], export_),
+    ("sounds", 2, 99, &["--out", "--jobs", "--dolphin-tool"], &[], sounds),
     ("build", 2, 2, &["--out", "--characters", "--edited-sounds", "--numbers", "--jobs", "--dolphin-tool"], &["--stock-hitboxes", "--no-sounds"], build),
     ("verify", 1, 999, &[], &[], verify),
     ("remove", 1, 1, &[], &[], remove),

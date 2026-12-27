@@ -11,8 +11,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 const WORK: &str = "sluggers-characters-temporary";
-/// Room for the copy of either disc, with some to spare.
-const ROOM: u64 = 1_600_000_000;
+/// Room for the copy of either disc, with some to spare: as it is, or packed. The copies have about 1.63 and 1.25 GB.
+const ROOM: u64 = 2_000_000_000;
+const ROOM_PACKED: u64 = 1_600_000_000;
 const NAMES: [&str; 5] = ["DolphinTool.exe", "dolphin-tool", "dolphin-emu-tool", "Contents/Helpers/dolphin-tool", "Contents/MacOS/dolphin-tool"];
 
 /// Work folders and the running tool, for the case that the program is stopped from outside.
@@ -161,26 +162,42 @@ fn reason(messages: &str) -> &str {
     messages.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("no message")
 }
 
+/// How the tool writes the copy, and about how many millions of bytes it gets. Reading a packed copy costs this program seconds, reading
+/// a plain one almost nothing: so it is packed only if there is too little space otherwise. None: not even then is there enough.
+/// `copy` = bytes of the GCZ file that is there at the same time, see container.rs.
+pub fn way(free: u64, copy: u64) -> Option<(&'static [&'static str], usize)> {
+    if free >= ROOM + copy {
+        Some((&["-c", "none"], 1630))
+    } else if free >= ROOM_PACKED + copy {
+        Some((&["-c", "zstd", "-l", "1"], 1250))
+    } else {
+        None
+    }
+}
+
 /// Copies an image into an RVZ file in a new work folder below `out`.
 pub fn convert(image: &Path, out: &Path, tool: &Tool, say: Say) -> Res<(PathBuf, Work)> {
+    // `OPEN` has a place for one running tool. A second caller waits until the first copy is finished
+    static TURN: Mutex<()> = Mutex::new(());
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     // a WBFS or CISO file is copied first, see container.rs
     let container = Container::open(image)?;
     let copy = container.as_ref().map_or(0, Container::room);
     let work = Work::new(out)?;
-    if let Ok(free) = fs4::available_space(&work.0.path)
-        && free < ROOM + copy
-    {
+    // a system that does not say how much is free: just try
+    let free = fs4::available_space(&work.0.path).unwrap_or(u64::MAX);
+    let Some((packing, size)) = way(free, copy) else {
         return Err(Fail::Write(format!(
             "Not enough space: opening the disc image needs {:.1} GB for a short time, and {} has {:.1} GB free.",
-            (ROOM + copy) as f64 / 1e9,
+            (ROOM_PACKED + copy) as f64 / 1e9,
             out.display(),
             free as f64 / 1e9
         )));
-    }
+    };
     let (name, hint) = (image.display(), by_hand(image));
     // both steps in one bar, in millions of bytes. The size of the finished copy is known roughly
     let first = copy.div_ceil(1_000_000) as usize;
-    let whole = first + if first > 0 { 1250 } else { fs::metadata(image).map_or(1250, |m| m.len() / 1_000_000).clamp(1, 1250) as usize };
+    let whole = first + if first > 0 { size } else { fs::metadata(image).map_or(size, |m| (m.len() / 1_000_000) as usize).clamp(1, size) };
     let mut image: PathBuf = image.canonicalize().map(crate::make::plain).unwrap_or(image.into());
     if let Some(c) = container {
         image = work.0.path.join("disc.gcz");
@@ -201,7 +218,7 @@ pub fn convert(image: &Path, out: &Path, tool: &Tool, say: Say) -> Res<(PathBuf,
     let messages = fs::File::create(&log).map_err(|e| Fail::Write(format!("Cannot write to {}: {e}", out.display())))?;
     // -u keeps Dolphin's own files in the work folder too
     c.args(["convert", "-u"]).arg(work.0.path.join("user")).arg("-i").arg(&image).arg("-o").arg(&to);
-    c.args(["-f", "rvz", "-b", "131072", "-c", "zstd", "-l", "1"]).stdin(Stdio::null()).stdout(messages.try_clone().map_err(cannot)?).stderr(messages);
+    c.args(["-f", "rvz", "-b", "131072"]).args(packing).stdin(Stdio::null()).stdout(messages.try_clone().map_err(cannot)?).stderr(messages);
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // no black window
     open().1 = Some(c.spawn().map_err(cannot)?);
