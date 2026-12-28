@@ -160,8 +160,12 @@ fn page(menu: &[u8], stadiums: &[(&Stadium, sluggers::Picture)]) -> Res<Vec<u8>>
     }
     Ok(out)
 }
+/// Checksum over the picture of a stadium.
+pub fn digest(p: &sluggers::Picture) -> String {
+    sha(p.px.as_flattened())[..16].into()
+}
 /// The picture of a stadium, from Super Sluggers' menu or drawn.
-fn shot(s: &Stadium, new: &sluggers::Disc) -> Res<sluggers::Picture> {
+pub fn shot(s: &Stadium, new: &sluggers::Disc) -> Res<sluggers::Picture> {
     let p = match s.face.shot {
         Some(n) => {
             let b = new.file(SHOTS, n)?;
@@ -187,6 +191,8 @@ pub struct Pages {
     pictures: u32,
     /// All music in one piece, in the order of the stadiums, each as long as the game's own.
     pub music: Option<Vec<u8>>,
+    /// Checksums of their pictures.
+    pub shots: Vec<String>,
 }
 impl Pages {
     /// Puts the pictures into the store.
@@ -204,7 +210,8 @@ impl Pages {
             let e = store.raw(&b);
             first.get_or_insert(e[2]);
         }
-        Ok(Pages { stadiums, things, pictures: first.unwrap(), music })
+        let shots = shots.iter().map(|s| digest(&s.1)).collect();
+        Ok(Pages { stadiums, things, pictures: first.unwrap(), music, shots })
     }
     /// The lines of the mod file that put the code into the game.
     pub fn lines(&self, disc: &Disc) -> Vec<String> {

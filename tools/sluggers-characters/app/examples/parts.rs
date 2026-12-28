@@ -1,5 +1,6 @@
-//! For tests: writes the finished files of some characters into folders. parts KEYS ISO FOLDER OUT
-use sluggers::{baseball, make, sluggers as wii};
+//! For tests: writes the finished files of some characters into folders, and prints all checksums for data/expected.json. With "all" also
+//! those of the stadiums, which takes some minutes. parts KEYS ISO FOLDER OUT
+use sluggers::{baseball, make, music, pages, sluggers as wii, stadium};
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let (b, s) = (baseball::Disc::open(a[2].as_ref()).unwrap(), wii::Disc::open(a[3].as_ref()).unwrap());
@@ -17,5 +18,13 @@ fn main() {
         sums.push(format!("  \"{key}\": \"{}\"", make::digest(&p)));
     }
     let voices: Vec<String> = voices.iter().map(|(w, s)| format!("    \"{w}\": \"{s}\"")).collect();
-    println!("{{\n{},\n  \"voices\": {{\n{}\n  }}\n}}", sums.join(",\n"), voices.join(",\n"));
+    let mut parks = vec![];
+    for p in stadium::ALL.iter().filter(|_| a[1] == "all") {
+        let file = stadium::make(p, &s, &b, &|_, _, _| true).unwrap().digest();
+        let song = music::stream(&music::read(&s.music(p.music).unwrap()).unwrap(), music::SIZE).unwrap();
+        let (song, shot) = (&sluggers::bytes::sha(&song)[..16], pages::digest(&pages::shot(p, &s).unwrap()));
+        parks.push(format!("    \"{}\": {{ \"file\": \"{file}\", \"music\": \"{song}\", \"picture\": \"{shot}\" }}", p.id));
+    }
+    let list = |name: &str, l: Vec<String>| format!("  \"{name}\": {{\n{}\n  }}", l.join(",\n"));
+    println!("{{\n{},\n{},\n{}\n}}", sums.join(",\n"), list("voices", voices), list("stadiums", parks));
 }

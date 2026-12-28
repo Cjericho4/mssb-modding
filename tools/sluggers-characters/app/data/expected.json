@@ -27,5 +27,17 @@
     "tiny": "9774aa31c150d8e8",
     "wiggler": "963698fe5e534099",
     "yossy": "18aa40168b2b0c04"
+  },
+  "stadiums": {
+    "mario-stadium": { "file": "5447ae7d059a9834", "music": "b8526d92a8ccc6e0", "picture": "d9263f75fe266a45" },
+    "bowser-castle": { "file": "d074877317af77f9", "music": "4248ccc02ddd0cfe", "picture": "9f6f00c4b67d1d39" },
+    "wario-city": { "file": "0dd85c372e883259", "music": "f1ac1476fa50b44b", "picture": "b0007331d56da3ba" },
+    "yoshi-park": { "file": "73c1d39413ef48e8", "music": "e7158757f0ed82b8", "picture": "bf573ec4d02450fc" },
+    "peach-ice-garden": { "file": "c1df6dc419cc0317", "music": "59fc6466fa64b197", "picture": "4f35b246795c18de" },
+    "dk-jungle": { "file": "a98569946b3e675d", "music": "8773ecacdfc80d1b", "picture": "9e108a664da47da2" },
+    "luigis-mansion": { "file": "f9e2267f10923ef2", "music": "d75dead224601b15", "picture": "33e98b7276bd9344" },
+    "daisy-cruiser": { "file": "6adc99ba78d6f2c1", "music": "a0955ab911c82343", "picture": "0b4745d581235a67" },
+    "bowser-jr-playroom": { "file": "d073e34b6416309b", "music": "9c8fd918f8a7ad89", "picture": "38a7437e2a0bd431" },
+    "toy-field": { "file": "8c741dc000aebaee", "music": "9dd41b9be024921c", "picture": "dda74e8b09a549ae" }
   }
 }

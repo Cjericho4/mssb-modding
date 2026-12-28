@@ -253,6 +253,24 @@ pub fn in_order(first: &Path, second: &Path) -> (PathBuf, PathBuf) {
     if turned { (second.into(), first.into()) } else { (first.into(), second.into()) }
 }
 
+/// The room that the mod needs at most: characters and voices, and for each stadium its file and its music.
+fn size(stadiums: usize, music: bool) -> u64 {
+    20_000_000 + stadiums as u64 * (stadium::MOST_PACKED as u64 + if music { music::SIZE as u64 } else { 0 })
+}
+/// Comes before the long work: a full disk at the end would be a pity. An earlier mod in the same folder makes room.
+fn space(out: &Path, need: u64) -> Res<()> {
+    let there = |p: &Path| p.metadata().map_or(0, |m| m.len());
+    let old: u64 = ["custom.bin", "music.adp"].iter().map(|n| there(&out.join(pack::FOLDER).join(n))).sum();
+    // the folder may not exist yet. A system that does not say how much is free: just try
+    let full = std::path::absolute(out).unwrap_or(out.into());
+    let free = full.ancestors().find(|p| p.is_dir()).and_then(|p| fs4::available_space(p).ok()).unwrap_or(u64::MAX);
+    if free.saturating_add(old) >= need {
+        return Ok(());
+    }
+    let mb = |x: u64| x.div_ceil(1_000_000);
+    Err(Fail::Write(format!("Not enough space: the mod needs up to {} MB, and {} has {} MB free.", mb(need), out.display(), free / 1_000_000)))
+}
+
 /// The voices of a mod: per family, with the person's changes in them.
 #[derive(Default)]
 struct Speech {
@@ -298,8 +316,10 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     let opener = Opener { out: &o.out, tool: o.tool.as_deref(), say };
     let b = opener.baseball(&o.baseball)?;
     let s = opener.sluggers(&o.sluggers)?;
+    let count = o.stadiums.list().len();
+    space(&o.out, size(count, o.music))?;
     let Speech { voices, family, edited, changed } = speech(o, &b, &s)?;
-    let (mut parks, mut music) = (vec![], vec![]);
+    let (mut parks, mut music) = (vec![], Vec::with_capacity(if o.music { count * music::SIZE } else { 0 }));
     for p in o.stadiums.list() {
         parks.push(stadium::make(p, &s, &b, &|n, of, text| say(n, of, &format!("{}: {text}", p.name)))?);
         if o.music {
@@ -309,6 +329,7 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
             music.extend(music::stream(&music::read(&s.music(p.music)?)?, music::SIZE)?);
         }
     }
+    let songs: Vec<String> = music.chunks(music::SIZE).map(|m| sha(m)[..16].into()).collect();
     let music = (!music.is_empty()).then_some(music);
     // the coloured Kritters need the green one
     let mut need = o.characters.clone();
@@ -419,6 +440,13 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     let want: Value = serde_json::from_str(include_str!("../data/expected.json")).unwrap_or_default();
     let mut differ: Vec<String> = need.iter().filter(|k| want[**k].as_str().is_some_and(|w| w != done[*k].1)).map(|k| recipe(k)["name"].as_str().unwrap().into()).collect();
     differ.extend(voices.values().filter(|v| edited.names(v.family).is_empty() && want["voices"][v.word()] != v.digest()).map(|v| format!("the voices {}", v.word())));
+    for (i, p) in o.stadiums.list().iter().enumerate() {
+        let shot = if let Some(Parks::Pages(e)) = &extra { e.shots.get(i) } else { None };
+        let made = [("file", Some(&parks[i].digest())), ("music", songs.get(i)), ("picture", shot)];
+        if made.iter().any(|(k, d)| d.is_some_and(|d| want["stadiums"][p.id][k] != **d)) {
+            differ.push(format!("the stadium {}", p.name));
+        }
+    }
     say(steps - 1, steps, "Writing the mod");
     let folder = o.out.join(pack::FOLDER);
     fs::create_dir_all(&folder).map_err(|e| Fail::Write(format!("Cannot write to {}: {e}", o.out.display())))?;
@@ -570,4 +598,20 @@ pub fn guess() -> Option<PathBuf> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn too_little_space_is_noticed_before_the_work() {
+        let d = std::env::temp_dir().join(format!("sluggers space {}", std::process::id()));
+        // ten stadiums with music: the real mod with all of them and all characters has 198 MB
+        assert!((198_000_000..230_000_000).contains(&size(10, true)));
+        assert!(size(0, true) < size(1, false) && size(1, false) < size(1, true));
+        // the folder does not exist yet: the one above counts
+        assert!(space(&d.join("new"), 1).is_ok());
+        let Err(Fail::Write(e)) = space(&d.join("new"), u64::MAX) else { panic!("no refusal") };
+        assert!(e.starts_with("Not enough space: the mod needs up to") && e.contains("MB free"), "{e}");
+    }
 }

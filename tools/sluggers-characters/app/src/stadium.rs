@@ -80,7 +80,7 @@ pub fn pick(text: &str) -> Res<Vec<&'static Stadium>> {
 /// The memory for a stadium's file, and for its packed form.
 const MOST: usize = 2_500_000;
 /// The hard limit is 971,840 bytes.
-const MOST_PACKED: usize = 965_840;
+pub const MOST_PACKED: usize = 965_840;
 
 /// A finished stadium.
 pub struct Made {
@@ -92,6 +92,13 @@ pub struct Made {
     pub quality: f64,
     /// Pictures that lost half their size.
     pub halved: usize,
+}
+
+impl Made {
+    /// Checksum over the file as it goes into the mod.
+    pub fn digest(&self) -> String {
+        sha(&self.packed)[..16].into()
+    }
 }
 
 /// Makes the park.
