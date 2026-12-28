@@ -35,12 +35,14 @@ PAGE_HOOKS = [
     [0x800092E4, 0x4809EA99, 0x48000001, "on_frame"],
     [0x800A70FC, 0x7C781B78, 0x48000000, "on_file"],
     [0x800A8D4C, 0x93BE0718, 0x48000000, "on_music"],
+    [0x800A89F8, 0x4BFCF7C9, 0x48000001, "on_play"],
 ]
 # what pages.s uses of the game
 GAME = dict(
     memcpy=0x800054F4,
     updateCharacterSelectProcessCode=0x800625A4,
     DCFlushRange=0x8006E894,
+    DVDPrepareStreamAsync=0x800781C0,
     ARAMTransfer=0x800A70DC,
     initDrawCallbackList=0x800A7D7C,
     sndFXStartEx=0x800C836C,

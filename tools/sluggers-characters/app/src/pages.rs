@@ -236,8 +236,8 @@ impl Pages {
         for h in made["hooks"].as_array().unwrap() {
             let (at, original, new) = (int(&h[0]), int(&h[1]), int(&h[2]));
             assert_eq!(u32be(&disc.dol, disc.place(at)), original, "the game's program");
-            // the last one is for the music
-            if at != MUSIC_HOOK || self.music.is_some() {
+            // the last two are for the music
+            if !MUSIC_HOOKS.contains(&at) || self.music.is_some() {
                 lines.push(crate::pack::memory(disc, at, &new.to_be_bytes()));
             }
         }
@@ -248,7 +248,8 @@ impl Pages {
         self.stadiums.iter().position(|s| s.0.tall_grass).map(|i| i as u32 + 1)
     }
 }
-const MUSIC_HOOK: u32 = 0x800A8D4C;
+/// A stream is opened, and it starts.
+const MUSIC_HOOKS: [u32; 2] = [0x800A8D4C, 0x800A89F8];
 
 #[cfg(test)]
 mod tests {
@@ -271,7 +272,8 @@ mod tests {
             let to = from.wrapping_add((((new & 0x3FFFFFC) << 6) as i32 >> 6) as u32);
             assert!((at..at + code.len() as u32).contains(&to));
         }
-        assert_eq!(made["hooks"][3][0], MUSIC_HOOK);
+        assert!(MUSIC_HOOKS.iter().enumerate().all(|(i, h)| made["hooks"][3 + i][0] == *h));
+        assert_eq!(made["hooks"].as_array().unwrap().len(), 5);
     }
     #[test]
     fn pictures_have_the_order_of_the_game() {

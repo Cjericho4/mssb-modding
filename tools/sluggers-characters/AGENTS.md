@@ -118,7 +118,7 @@ The two discs may be given in either order. Options: `--characters "funky,kritte
 {"ok": true, "folder": "MOD", "match_code": "0F338AAC", "characters": [...], "new_hitboxes": true, "own_voices": true, "edited_sounds": [], "notes": [], "differs_from_reference": [], "warnings": [], "exit_code": 0}
 ```
 
-All 17 characters give `0F338AAC`, `646E89FF` with `--stock-hitboxes`, `E8586004` with `--no-sounds`, or `CE45B6E3` with `--stadiums all`, unless `--numbers` or edited sounds are used. Mods from 2.0.2 and older (`E8FF8FE2`) do not play together with these: everybody has to build again. `warnings` names a Gecko code in Rio that would stop the game: tell your human.
+All 17 characters give `0F338AAC`, `646E89FF` with `--stock-hitboxes`, `E8586004` with `--no-sounds`, or `F3116D02` with `--stadiums all`, unless `--numbers` or edited sounds are used. Mods from 2.0.2 and older (`E8FF8FE2`) do not play together with these: everybody has to build again. `warnings` names a Gecko code in Rio that would stop the game: tell your human.
 
 If `differs_from_reference` is not empty, this computer got other results than the makers of the program. Playing alone is fine. Report it, and do not use it online unless the match codes are equal.
 

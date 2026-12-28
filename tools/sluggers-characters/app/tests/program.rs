@@ -464,7 +464,7 @@ fn a_stadium_with_a_page_and_one_without() {
     };
     // toy-field is the quickest: its pictures need no work
     let page = build(&["--stadiums", "toy-field"]);
-    assert_eq!((&page["stadium"], &page["stadiums"][0], &page["match_code"]), (&Value::Null, &Value::from("Toy Field"), &Value::from("90ED15BF")));
+    assert_eq!((&page["stadium"], &page["stadiums"][0], &page["match_code"]), (&Value::Null, &Value::from("Toy Field"), &Value::from("C4268282")));
     assert!(out.join("Custom characters (mod files)/music.adp").exists() && !out.join("Custom characters (mod files)/props.bin").exists());
     // the way of 2.2.0, with its match code
     let instead = build(&["--stadium", "toy-field"]);
