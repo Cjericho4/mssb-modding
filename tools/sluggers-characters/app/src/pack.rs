@@ -1,7 +1,7 @@
 //! Finished files of the characters + the player's disc -> the mod for Rio: custom.bin (files), customs.xml (loader and code), and one
 //! .json that Rio lists as a game. The .json names the player's own disc image; customs.xml makes Rio append custom.bin to the game's
 //! archive and put the loader into memory, both only while this entry runs. No Gecko codes, no Rio settings.
-use crate::baseball::{Disc, Entry, ZZZZ_SIZE};
+use crate::baseball::{Disc, Entry, PARK, PROPS, ZZZZ_SIZE};
 use crate::bytes::*;
 use crate::fail::*;
 use crate::sounds;
@@ -91,6 +91,17 @@ pub struct Speech {
     pub file: Entry,
     pub family: usize,
     pub iron_bat: bool,
+}
+/// A stadium of Super Sluggers in the place of Mario Stadium.
+pub struct Park {
+    pub name: &'static str,
+    pub file: Entry,
+    /// Mario Stadium's own moving things, made invisible. Packed, as long as the original.
+    pub props: Vec<u8>,
+    /// See `marker`.
+    pub tall_grass: bool,
+    /// Music for the place of `MUSIC`, as long as that.
+    pub music: Option<Vec<u8>>,
 }
 pub struct Mod {
     pub xml: String,
@@ -235,8 +246,8 @@ fn squares(class: u64) -> Vec<u8> {
     std::iter::once(empty).chain(rest).collect()
 }
 
-/// `menu`: the sound file of the menus with the new voices, if there are any.
-pub fn assemble(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc) -> Res<Mod> {
+/// The lines that put the loader into memory. `menu`: the sound file of the menus with the new voices, if there are any.
+fn loader(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc) -> Res<Vec<String>> {
     let n = rows.len();
     let names: Vec<&str> = rows.iter().map(|r| &r.name[..]).collect();
     let l: Value = serde_json::from_str(include_str!("../data/loader.json")).expect("the loader");
@@ -379,11 +390,67 @@ pub fn assemble(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc) -> 
     let sum = o.0.chunks(4).fold(0u32, |x, w| x.rotate_left(5).wrapping_add(u32be(w, 0)));
     o.put32(size + 0x14, sum as usize);
     let main = int(&l["main"]);
-    let lines = [
+    Ok(vec![
         format!("<memory offset=\"0x80000034\" value=\"{base:08X}\"/>"),
         format!("<memory offset=\"0x{base:08X}\" value=\"{}\"/>", hex(&o.0).to_uppercase()),
         format!("<memory offset=\"0x{main:08X}\" value=\"{:08X}\" original=\"{:08X}\"/>", jump(main, r("entry")), word(main)),
-    ];
+    ])
+}
+/// Where the game draws the players in a match, after the stadium and before the ball and its markers.
+const PLAYERS: u32 = 0x8001EED8;
+/// A task for the memory card that the game never starts: room for our own code.
+const SPARE: u32 = 0x8003AECC;
+/// The drop spot of a fly ball lies 6 cm above the ground, so tall grass hides it. This code draws the two markers (2 and 3 of the ball's
+/// models) once more, before the players, seen through a camera matrix times 0.94: that leaves the picture as it is, but brings the depth
+/// 6 % nearer, in front of the grass. No depth is written, so the players stand in front of the marker. Only in Mario Stadium's place.
+///
+/// ```text
+/// save r27-r31; if (settings.stadium == 0 && (t = models.tables[1])) {
+///     for (i = 0; i < 12; i++) m[i] = camera[i] * 0.94;
+///     GXSetZMode(1, LEQUAL, 0); GXSetCullMode(BACK); GXSetBlendMode(BLEND, SRCALPHA, INVSRCALPHA, CLEAR);
+///     for (e = &t->entries[2]; e < &t->entries[4]; e++) if (e->actor && e->applyControl) drawActorObjectEntry(e, m);
+/// } restore; goto drawCharacterActors;
+/// ```
+#[rustfmt::skip]
+const MARKER: [u32; 59] = [
+    0x9421FF90, 0x7C0802A6, 0x90010074, 0xBF61005C, 0x7C7B1B78, 0x7C9C2378, 0x7CBD2B78, 0x3C60800F,
+    0x88038705, 0x28000000, 0x408200A0, 0x3C608037, 0x83C3E5AC, 0x281E0000, 0x41820090, 0x3800000C,
+    0x7C0903A6, 0x387DFFFC, 0x3881000C, 0x3CA08004, 0xC025AFB4, 0xC4030004, 0xEC000072, 0xD4040004,
+    0x4200FFF4, 0x38600001, 0x38800003, 0x38A00000, 0x48054961, 0x38600002, 0x48051A29, 0x38600001,
+    0x38800004, 0x38A00005, 0x38C00000, 0x48054899, 0x3BFE0154, 0x3BC00002, 0x801F0000, 0x28000000,
+    0x4182001C, 0x881F006C, 0x28000000, 0x41820010, 0x7FE3FB78, 0x38810010, 0x48082B11, 0x3BFF0090,
+    0x37DEFFFF, 0x4082FFD4, 0x7F63DB78, 0x7F84E378, 0x7FA5EB78, 0xBB61005C, 0x80010074, 0x7C0803A6,
+    0x38210070, 0x4BFE3128, 0x3F70A3D7,
+];
+/// The lines that put this code into memory.
+fn marker(disc: &Disc) -> Vec<String> {
+    let old = |from: u32, n: usize| (0..n as u32).map(|i| format!("{:08X}", u32be(&disc.dol, disc.place(from + 4 * i)))).collect::<String>();
+    let call = 0x48000001 | (SPARE - PLAYERS);
+    [(SPARE, MARKER.map(|w| format!("{w:08X}")).concat(), MARKER.len()), (PLAYERS, format!("{call:08X}"), 1)]
+        .map(|(at, new, n)| format!("<memory offset=\"0x{at:08X}\" value=\"{new}\" original=\"{}\"/>", old(at, n)))
+        .into()
+}
+/// The music of Mario Stadium, day and night.
+const MUSIC: &str = "/snd/my_snd_h/mario_01_h.adp";
+/// The mod for characters, for a stadium, or for both.
+pub fn assemble(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc, park: Option<&Park>) -> Res<Mod> {
+    let mut names: Vec<&str> = rows.iter().map(|r| &r.name[..]).collect();
+    let mut lines = vec![];
+    if let Some(p) = park {
+        let text = |e: &Entry| e.map(|w| format!("{w:08X}")).concat();
+        names.push(p.name);
+        lines.push(format!("<!-- props.bin SHA-256 {} -->\n<file disc=\"/ZZZZ.dat\" external=\"props.bin\" offset=\"{}\" resize=\"false\"/>", sha(&p.props), PROPS[2]));
+        lines.push(format!("<memory offset=\"0x{PARK:08X}\" value=\"{}\" original=\"{}\"/>", text(&p.file), text(&disc.words(PARK))));
+        if p.tall_grass {
+            lines.extend(marker(disc));
+        }
+        if let Some(m) = &p.music {
+            lines.push(format!("<!-- music.adp SHA-256 {} -->\n<file disc=\"{MUSIC}\" external=\"music.adp\" resize=\"true\"/>", sha(m)));
+        }
+    }
+    if !rows.is_empty() {
+        lines.extend(loader(rows, bin, menu, disc)?);
+    }
     let xml = format!(
         "<wiidisc version=\"1\">\n<!-- {}. custom.bin SHA-256 {}: two players with different characters do not pass Rio's NetPlay check. -->\n<id game=\"GYQE01\"/>\n<options><section name=\"Custom characters\"><option name=\"Custom characters\" default=\"1\"><choice name=\"On\"><patch id=\"customs\"/></choice></option></section></options>\n<patch id=\"customs\">\n<file disc=\"/ZZZZ.dat\" external=\"custom.bin\" offset=\"{ZZZZ_SIZE}\" resize=\"true\"/>\n{}\n</patch>\n</wiidisc>\n",
         names.join(", "),
@@ -403,4 +470,16 @@ pub fn descriptor(iso: &str, names: &[String]) -> String {
         "riivolution": {"patches": [{"xml": format!("{FOLDER}/customs.xml"), "options": [{"section-name": "Custom characters", "option-name": "Custom characters", "choice": 1}]}]},
     });
     format!("{v:#}\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_marker_code_calls_the_right_places() {
+        // every branch out of it: depth, sides, blending, drawing, and at the end the players
+        let out: Vec<u32> = (0u32..).zip(MARKER).filter(|(_, w)| w >> 26 == 18).map(|(i, w)| (SPARE + 4 * i).wrapping_add((((w & 0x3FFFFFC) << 6) as i32 >> 6) as u32)).collect();
+        assert_eq!(out, [0x8008F89C, 0x8008C96C, 0x8008F7F0, 0x800BDA94, 0x8001E0D8]);
+        assert_eq!(f32::from_bits(MARKER[MARKER.len() - 1]), 0.94);
+    }
 }

@@ -1,6 +1,6 @@
 //! The window: a page in the browser, served by this program to this computer only.
 use crate::fail::*;
-use crate::{dolphin, edited, export, make, names, sluggers, workers};
+use crate::{dolphin, edited, export, make, names, sluggers, stadium, workers};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -139,7 +139,8 @@ fn begin() -> Value {
         })
         .collect();
     let home = std::env::home_dir().unwrap_or_default().join("Sluggers Characters");
-    json!({"version": env!("CARGO_PKG_VERSION"), "characters": all, "baseball": make::guess(), "exports": home.join("Blender files"), "mod": home.join("Custom characters")})
+    let stadiums: Vec<Value> = stadium::ALL.iter().map(|s| json!({"id": s.id, "name": s.name})).collect();
+    json!({"version": env!("CARGO_PKG_VERSION"), "characters": all, "stadiums": stadiums, "baseball": make::guess(), "exports": home.join("Blender files"), "mod": home.join("Custom characters")})
 }
 fn check(v: &Value) -> Value {
     const RIGHT: &str = "The right disc: USA. Everything used from it is unchanged.";
@@ -248,10 +249,13 @@ impl Server {
     }
     fn build(&self, v: &Value) -> Res<Value> {
         let keys: Vec<&str> = v["characters"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).collect();
+        let park = Some(text(v, "stadium")).filter(|t| !t.is_empty()).map(stadium::find).transpose()?;
         let o = make::Order {
             baseball: text(v, "baseball").into(),
             sluggers: text(v, "sluggers").into(),
-            characters: make::pick(&keys.join(","))?,
+            characters: if keys.is_empty() && park.is_some() { vec![] } else { make::pick(&keys.join(","))? },
+            stadium: park,
+            music: v["music"] != false,
             hitboxes: v["hitboxes"] != false,
             sounds: v["sounds"] != false,
             edited: edited::folder(Some(text(v, "edited_sounds")), v["sounds"] != false)?,

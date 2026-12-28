@@ -8,20 +8,21 @@ static HEAP: mimalloc::MiMalloc = mimalloc::MiMalloc;
 use serde_json::{Value, json};
 use sluggers::fail::*;
 use sluggers::image::{self, Kind};
-use sluggers::{dolphin, edited, export, make, names, sluggers as wii, workers};
+use sluggers::{dolphin, edited, export, make, names, sluggers as wii, stadium, workers};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const HELP: &str = "Sluggers Characters
 
 Takes characters out of your own Mario Super Sluggers disc (Wii, USA), as files for Blender with their sounds,
-and adds 17 of them to your own Mario Superstar Baseball (GameCube, USA) for Project Rio.
+and adds 17 of them to your own Mario Superstar Baseball (GameCube, USA) for Project Rio, with a stadium if you like.
 Both discs are only read. The program never uses the internet.
 
   sluggers-characters                       open the window
 
   check   DISC [DISC]                       are these the right, unchanged discs?
   list    [SLUGGERS]                        all characters
+  stadiums                                  all stadiums for \"build --stadium\"
   export  SLUGGERS WHO [WHO ...]            files for Blender. WHO = number, name or \"all\"
              --out FOLDER                   default: sluggers_characters
              --clips all|none|bat,run,...   field, bat, run, pitch, catch, mvp, menu, file13, file14
@@ -33,7 +34,10 @@ Both discs are only read. The program never uses the internet.
              --jobs N                       characters at a time
   build   MSSB SLUGGERS                     make the mod for Project Rio. The order of the discs does not matter
              --out FOLDER                   default: custom_characters
-             --characters all|NAME,NAME     default: all 17
+             --characters all|none|NAME,NAME   default: all 17. \"none\" only with a stadium
+             --stadium NAME                 this stadium takes the place of Mario Stadium in the day. Its music comes along.
+                                            This changes the match code
+             --no-music                     with --stadium: keep the music of Mario Stadium. This changes the match code
              --stock-hitboxes               leave out the new hitboxes. This changes the match code
              --no-sounds                    leave out their voices: they speak like the characters whose places they take.
                                             This changes the match code
@@ -73,7 +77,13 @@ struct Line {
     json: bool,
 }
 fn count(n: usize) -> String {
-    if n == 1 { "1 character".into() } else { format!("{n} characters") }
+    if n == 0 {
+        "no new characters".into()
+    } else if n == 1 {
+        "1 character".into()
+    } else {
+        format!("{n} characters")
+    }
 }
 fn parse(args: &[String], known: &[&str], flags: &[&str]) -> Result<Line, String> {
     let mut l = Line { words: vec![], options: vec![], json: false };
@@ -112,7 +122,7 @@ impl Steps {
     fn say(&self, l: &Line, n: usize, of: usize, text: &str) -> bool {
         let mut last = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let tenth = n * 10 / of.max(1);
-        if of <= 100 || last.0 != text || last.1 != tenth {
+        if last.0 != text || last.1 != tenth {
             l.say(if of <= 100 { format!("{n:3} of {of}  {text}") } else { format!("{:3} %   {text}", tenth * 10) });
         }
         *last = (text.into(), tenth);
@@ -214,6 +224,10 @@ fn list(l: &Line) -> Res<(i32, Value)> {
         rows.push(row);
     }
     Ok((0, json!({"ok": true, "characters": rows})))
+}
+fn stadiums(l: &Line) -> Res<(i32, Value)> {
+    stadium::ALL.iter().for_each(|s| l.say(format!("{:<20} {}", s.id, s.name)));
+    Ok((0, json!({"ok": true, "stadiums": stadium::ALL.iter().map(|s| json!({"id": s.id, "name": s.name})).collect::<Vec<_>>()})))
 }
 /// How many characters at a time.
 fn jobs(l: &Line) -> Res<usize> {
@@ -326,8 +340,13 @@ fn export_(l: &Line) -> Res<(i32, Value)> {
 }
 /// What makes the match codes of two mods different, besides the characters.
 fn kind(v: &Value) -> String {
+    let park =
+        v["stadium"].as_str().map_or(String::new(), |s| format!("{s} for Mario Stadium, {}", if v["stadium_music"] == true { "with its music" } else { "without its music" }));
+    if v["characters"].as_array().is_none_or(Vec::is_empty) {
+        return park;
+    }
     let (h, s) = (if v["new_hitboxes"] == true { "new" } else { "stock" }, if v["own_voices"] == true { "their own" } else { "the old" });
-    format!("{h} hitboxes, {s} voices")
+    format!("{h} hitboxes, {s} voices{}{park}", if park.is_empty() { "" } else { ", " })
 }
 /// The voices that the person changed, one line per voice family.
 fn changed(l: &Line, v: &Value) {
@@ -343,6 +362,8 @@ fn build(l: &Line) -> Res<(i32, Value)> {
         baseball,
         sluggers,
         characters: make::pick(l.get("--characters").unwrap_or("all"))?,
+        stadium: l.get("--stadium").map(stadium::find).transpose()?,
+        music: l.get("--no-music").is_none(),
         hitboxes: l.get("--stock-hitboxes").is_none(),
         sounds: l.get("--no-sounds").is_none(),
         edited: edited::folder(l.get("--edited-sounds"), l.get("--no-sounds").is_none())?,
@@ -355,6 +376,9 @@ fn build(l: &Line) -> Res<(i32, Value)> {
     let v = make::build(&o, &|n, of, text| steps.say(l, n, of, text))?;
     l.say(format!("\nMATCH CODE  {}   ({}, {})", v["match_code"].as_str().unwrap(), count(o.characters.len()), kind(&v)));
     changed(l, &v);
+    if let Some(s) = o.stadium {
+        l.say(format!("In the game, choose Mario Stadium in the day: it is {} now. Its name and picture in the menu stay.", s.name));
+    }
     if o.edited.is_some() && v["edited_sounds"].as_array().is_some_and(Vec::is_empty) {
         l.say("No sound for these characters was changed in that folder: the mod has the original sounds.");
     }
@@ -386,7 +410,7 @@ fn verify(l: &Line) -> Res<(i32, Value)> {
             let bad: Vec<&str> = v["wrong"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
             l.say(if bad.is_empty() { format!("OK. MATCH CODE  {}", v["match_code"].as_str().unwrap()) } else { format!("WRONG: {}. Build again.", bad.join("; ")) });
             let who: Vec<&str> = v["characters"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-            l.say(format!("{}, {}: {}", count(who.len()), kind(&v), who.join(", ")));
+            l.say(format!("{}, {}{}{}", count(who.len()), kind(&v), if who.is_empty() { "" } else { ": " }, who.join(", ")));
             changed(l, &v);
             if l.words.len() == 1 {
                 return Ok((i32::from(!bad.is_empty()), v));
@@ -425,12 +449,13 @@ fn numbers(l: &Line) -> Res<(i32, Value)> {
 }
 
 type Command = (&'static str, usize, usize, &'static [&'static str], &'static [&'static str], fn(&Line) -> Res<(i32, Value)>);
-const COMMANDS: [Command; 9] = [
+const COMMANDS: [Command; 10] = [
     ("check", 1, 2, &["--dolphin-tool"], &[], check),
     ("list", 0, 1, &[], &[], list),
+    ("stadiums", 0, 0, &[], &[], stadiums),
     ("export", 2, 99, &["--out", "--clips", "--fps", "--bat", "--glove", "--jobs", "--dolphin-tool"], &["--no-sounds"], export_),
     ("sounds", 2, 99, &["--out", "--jobs", "--dolphin-tool"], &[], sounds),
-    ("build", 2, 2, &["--out", "--characters", "--edited-sounds", "--numbers", "--jobs", "--dolphin-tool"], &["--stock-hitboxes", "--no-sounds"], build),
+    ("build", 2, 2, &["--out", "--characters", "--stadium", "--edited-sounds", "--numbers", "--jobs", "--dolphin-tool"], &["--stock-hitboxes", "--no-sounds", "--no-music"], build),
     ("verify", 1, 999, &[], &[], verify),
     ("remove", 1, 1, &[], &[], remove),
     ("numbers", 1, 1, &[], &[], numbers),

@@ -10,7 +10,8 @@ use crate::job::*;
 use crate::pack::{self, Row, Store};
 use crate::skeleton::Skeleton;
 use crate::sounds::Voices;
-use crate::{edited, faces, hands, lzss, pictures, sluggers, sounds};
+use crate::stadium::{self, Stadium};
+use crate::{edited, faces, hands, lzss, music, pictures, sluggers, sounds};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -65,9 +66,12 @@ pub fn names() -> Vec<(&'static str, String)> {
 pub fn known(name: &str) -> bool {
     names().iter().any(|n| n.1 == name)
 }
-/// "all", or keys and names with commas.
+/// "all", "none", or keys and names with commas.
 pub fn pick(text: &str) -> Res<Vec<&'static str>> {
     let all = names();
+    if text.trim().eq_ignore_ascii_case("none") {
+        return Ok(vec![]);
+    }
     if text.trim().eq_ignore_ascii_case("all") {
         return Ok(all.iter().map(|n| n.0).collect());
     }
@@ -104,6 +108,10 @@ pub struct Order {
     pub baseball: PathBuf,
     pub sluggers: PathBuf,
     pub characters: Vec<&'static str>,
+    /// It takes the place of Mario Stadium.
+    pub stadium: Option<&'static Stadium>,
+    /// The stadium brings its music along.
+    pub music: bool,
     pub hitboxes: bool,
     /// Their own voices. Without them they speak like the characters whose places they take.
     pub sounds: bool,
@@ -240,7 +248,7 @@ struct Speech {
 /// Comes before the long work: whoever has changed sounds should know at once if one of them cannot be used.
 fn speech(o: &Order, b: &baseball::Disc, s: &sluggers::Disc) -> Res<Speech> {
     let mut v = Speech::default();
-    if !o.sounds {
+    if !o.sounds || o.characters.is_empty() {
         return Ok(v);
     }
     let a = s.archive()?;
@@ -264,6 +272,9 @@ fn speech(o: &Order, b: &baseball::Disc, s: &sluggers::Disc) -> Res<Speech> {
 
 pub fn build(o: &Order, say: Say) -> Res<Value> {
     let start = std::time::Instant::now();
+    if o.characters.is_empty() && o.stadium.is_none() {
+        return input("Choose at least one character, or a stadium.");
+    }
     may_write(&o.out, &o.sluggers, true)?;
     let numbers = numbers(o.numbers.as_deref())?;
     say(0, 1, "Checking both discs");
@@ -271,6 +282,15 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     let b = opener.baseball(&o.baseball)?;
     let s = opener.sluggers(&o.sluggers)?;
     let Speech { voices, family, edited, changed } = speech(o, &b, &s)?;
+    let park = match o.stadium {
+        Some(p) => Some((p, stadium::make(p, &s, &b, &|n, of, text| say(n, of, &format!("{}: {text}", p.name)))?, props(&b)?)),
+        None => None,
+    };
+    let music = match o.stadium.filter(|_| o.music) {
+        Some(p) if !say(0, 1, &format!("{}: writing the music", p.name)) => return Err(Fail::Stopped),
+        Some(p) => Some(music::stream(&music::read(&s.music(p.music)?)?, music::SIZE)?),
+        None => None,
+    };
     // the coloured Kritters need the green one
     let mut need = o.characters.clone();
     for k in &o.characters {
@@ -286,7 +306,7 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     let done: Mutex<HashMap<&str, (Packed, String)>> = Mutex::default();
     let failed: Mutex<Option<Fail>> = Mutex::default();
     std::thread::scope(|t| {
-        for _ in 0..o.threads.clamp(1, need.len()) {
+        for _ in 0..o.threads.min(need.len()) {
             t.spawn(|| {
                 while let Some(key) = need.get(next.fetch_add(1, Ordering::Relaxed)) {
                     if stop.load(Ordering::Relaxed) {
@@ -332,7 +352,8 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     }
     let done = done.into_inner().unwrap();
     let (mut store, mut rows) = (Store::default(), vec![]);
-    let menu = if o.sounds { Some(store.raw(&sounds::menu(&b.menu_sounds()?, &voices.values().collect::<Vec<_>>())?)) } else { None };
+    let speak = o.sounds && !o.characters.is_empty();
+    let menu = if speak { Some(store.raw(&sounds::menu(&b.menu_sounds()?, &voices.values().collect::<Vec<_>>())?)) } else { None };
     let spoken: HashMap<usize, baseball::Entry> = voices.values().map(|v| (v.family, store.raw(&v.file()))).collect();
     let groups: Vec<Vec<&str>> = GROUPS.iter().map(|g| g.iter().copied().filter(|k| o.characters.contains(k)).collect::<Vec<_>>()).filter(|g| g.len() > 1).collect();
     for key in &o.characters {
@@ -364,7 +385,9 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
             voices: family.get(key).map(|f| pack::Speech { file: spoken[f], family: *f, iron_bat: !voices[f].bat.is_empty() }),
         });
     }
-    let m = pack::assemble(&rows, &store.bin, menu.as_ref(), &b)?;
+    // behind the characters: they stay where they are without it
+    let park = park.map(|(p, m, props)| (pack::Park { name: p.name, file: store.add(&m.file, &m.packed), props, tall_grass: p.tall_grass, music }, m));
+    let m = pack::assemble(&rows, &store.bin, menu.as_ref(), &b, park.as_ref().map(|p| &p.0))?;
     let want: Value = serde_json::from_str(include_str!("../data/expected.json")).unwrap_or_default();
     let mut differ: Vec<String> = need.iter().filter(|k| want[**k].as_str().is_some_and(|w| w != done[*k].1)).map(|k| recipe(k)["name"].as_str().unwrap().into()).collect();
     differ.extend(voices.values().filter(|v| edited.names(v.family).is_empty() && want["voices"][v.word()] != v.digest()).map(|v| format!("the voices {}", v.word())));
@@ -372,27 +395,56 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     let folder = o.out.join(pack::FOLDER);
     fs::create_dir_all(&folder).map_err(|e| Fail::Write(format!("Cannot write to {}: {e}", o.out.display())))?;
     let names: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
+    let stadium = park.as_ref().map(|p| p.0.name);
+    let shown: Vec<String> = names.iter().cloned().chain(stadium.map(String::from)).collect();
     let mut note = json!({"made_by": concat!("sluggers-characters ", env!("CARGO_PKG_VERSION")), "state": "not finished"});
     save(&o.out.join(NOTE), note.to_string().as_bytes())?;
     save(&folder.join("custom.bin"), &store.bin)?;
     save(&folder.join("customs.xml"), m.xml.as_bytes())?;
+    let extra = [("props.bin", park.as_ref().map(|p| &p.0.props)), ("music.adp", park.as_ref().and_then(|p| p.0.music.as_ref()))];
+    for (name, b) in &extra {
+        let p = folder.join(name);
+        match b {
+            Some(b) => save(&p, b)?,
+            // from an earlier build
+            None if p.is_file() => fs::remove_file(&p).map_err(|e| Fail::Write(format!("Cannot delete {}: {e}", p.display())))?,
+            None => {}
+        }
+    }
     let iso = o.baseball.canonicalize().map(plain).unwrap_or(o.baseball.clone());
-    save(&o.out.join(pack::ENTRY), pack::descriptor(&iso.to_string_lossy(), &names).as_bytes())?;
-    let files = json!({format!("{}/custom.bin", pack::FOLDER): sha(&store.bin), format!("{}/customs.xml", pack::FOLDER): sha(m.xml.as_bytes())});
+    save(&o.out.join(pack::ENTRY), pack::descriptor(&iso.to_string_lossy(), &shown).as_bytes())?;
+    let mut files = json!({format!("{}/custom.bin", pack::FOLDER): sha(&store.bin), format!("{}/customs.xml", pack::FOLDER): sha(m.xml.as_bytes())});
+    for (name, b) in &extra {
+        if let Some(b) = b {
+            files[format!("{}/{name}", pack::FOLDER)] = sha(b).into();
+        }
+    }
     note["state"] = "finished".into();
     note["match_code"] = m.code.clone().into();
     note["characters"] = names.clone().into();
+    note["stadium"] = stadium.into();
+    note["stadium_music"] = extra[1].1.is_some().into();
     note["new_hitboxes"] = o.hitboxes.into();
-    note["own_voices"] = o.sounds.into();
+    note["own_voices"] = speak.into();
     note["edited_sounds"] = changed.clone().into();
     note["files"] = files.clone();
     save(&o.out.join(NOTE), format!("{note:#}\n").as_bytes())?;
     say(steps, steps, "Finished");
     let place = o.out.canonicalize().map(plain).unwrap_or(o.out.clone());
     Ok(
-        json!({"ok": differ.is_empty(), "folder": place, "entry": pack::ENTRY, "match_code": m.code, "characters": names, "new_hitboxes": o.hitboxes, "own_voices": o.sounds, "edited_sounds": changed, "notes": edited.notes, "files": files,
+        json!({"ok": differ.is_empty(), "folder": place, "entry": pack::ENTRY, "match_code": m.code, "characters": names, "stadium": stadium, "stadium_music": extra[1].1.is_some(), "stadium_quality": park.as_ref().map(|p| decimals(p.1.quality)), "new_hitboxes": o.hitboxes, "own_voices": speak, "edited_sounds": changed, "notes": edited.notes, "files": files,
         "differs_from_reference": differ, "warnings": warnings(), "seconds": decimals(start.elapsed().as_secs_f64())}),
     )
+}
+/// Mario Stadium's own moving things, made invisible. They replace the original in its place, so they must not be longer.
+fn props(b: &baseball::Disc) -> Res<Vec<u8>> {
+    let mut z = lzss::pack(&stadium::clear_props(&b.props()?)?);
+    let room = baseball::PROPS[3] as usize;
+    if z.len() > room {
+        return fault("the cleared parts of Mario Stadium are too long");
+    }
+    z.resize(room, 0);
+    Ok(z)
 }
 fn decimals(x: f64) -> f64 {
     (x * 10.0).round() / 10.0
@@ -425,7 +477,7 @@ pub fn verify(folder: &Path) -> Res<Value> {
         _ => {}
     }
     Ok(
-        json!({"ok": wrong.is_empty(), "wrong": wrong, "match_code": code, "characters": v["characters"], "new_hitboxes": v["new_hitboxes"], "own_voices": v["own_voices"] == true, "edited_sounds": v["edited_sounds"], "warnings": warnings()}),
+        json!({"ok": wrong.is_empty(), "wrong": wrong, "match_code": code, "characters": v["characters"], "stadium": v["stadium"], "stadium_music": v["stadium_music"] == true, "new_hitboxes": v["new_hitboxes"], "own_voices": v["own_voices"] == true, "edited_sounds": v["edited_sounds"], "warnings": warnings()}),
     )
 }
 /// Deletes what `build` made, nothing else.
@@ -434,7 +486,7 @@ pub fn remove(folder: &Path) -> Res<Value> {
     let mut gone = vec![];
     let cannot = |p: &Path, e: std::io::Error| Fail::Write(format!("Cannot delete {}: {e}. Is Rio still running?", p.display()));
     let mods = folder.join(pack::FOLDER);
-    for p in [mods.join("custom.bin"), mods.join("customs.xml"), folder.join(pack::ENTRY), folder.join(NOTE)] {
+    for p in [mods.join("custom.bin"), mods.join("props.bin"), mods.join("music.adp"), mods.join("customs.xml"), folder.join(pack::ENTRY), folder.join(NOTE)] {
         if p.is_file() {
             fs::remove_file(&p).map_err(|e| cannot(&p, e))?;
             gone.push(p.file_name().unwrap().to_string_lossy().into_owned());

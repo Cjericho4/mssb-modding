@@ -92,6 +92,8 @@ pub struct Disc {
     lists: Vec<u32>,
     /// The sound archive, if it is there: another file, or a place in the same image.
     sounds: Option<(Option<Image>, u64, u64)>,
+    /// The folder of an unpacked disc.
+    folder: Option<PathBuf>,
 }
 
 impl Disc {
@@ -108,7 +110,8 @@ impl Disc {
         let cannot = |p: &Path, e: std::io::Error| Fail::Input(format!("Cannot read {}: {e}", p.display()));
         let size = |p: &Path| p.metadata().map(|m| m.len()).map_err(|e| cannot(p, e));
         let archive = files.get(2).map(|p| Ok((Some(Image::plain(p)?), 0, size(p)?))).transpose()?;
-        Disc::new(std::fs::read(dol).map_err(|e| cannot(dol, e))?, Image::plain(dat)?, 0, size(dat)?, archive)
+        let d = Disc::new(std::fs::read(dol).map_err(|e| cannot(dol, e))?, Image::plain(dat)?, 0, size(dat)?, archive)?;
+        Ok(Disc { folder: Some(path.into()), ..d })
     }
     pub fn from(image: Image) -> Res<Disc> {
         let (dol, files) = image.find(true, &["dt_na.dat", "MY2.brsar"])?;
@@ -118,7 +121,7 @@ impl Disc {
         Disc::new(dol, image, from, size as u64, Some((None, sounds.0, sounds.1 as u64)))
     }
     fn new(dol: Vec<u8>, dat: Image, from: u64, size: u64, sounds: Option<(Option<Image>, u64, u64)>) -> Res<Disc> {
-        let mut d = Disc { dol, dat, from, size, lists: Vec::new(), sounds };
+        let mut d = Disc { dol, dat, from, size, lists: Vec::new(), sounds, folder: None };
         let other = || Fail::Input("This main.dol is not the USA version of Mario Super Sluggers.".into());
         d.lists = (0..FOLDERS).map(|i| d.place(LIST + 4 * i).map(|o| u32be(&d.dol, o))).collect::<Option<_>>().ok_or_else(other)?;
         if d.records(18).is_none_or(|r| r.len() != 15) {
@@ -139,6 +142,26 @@ impl Disc {
     pub fn archive(&self) -> Res<Archive> {
         let Some((image, from, size)) = &self.sounds else { return input(NO_SOUNDS) };
         Archive::read(image.as_ref().unwrap_or(&self.dat).read(*from, *size as usize)?)
+    }
+    /// A music file, `name.brstm`.
+    pub fn music(&self, name: &str) -> Res<Vec<u8>> {
+        fn look(dir: &Path, name: &str, depth: usize) -> Option<PathBuf> {
+            let mut l: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).collect();
+            l.sort();
+            let here = l.iter().find(|p| p.is_file() && p.file_name().is_some_and(|n| n.eq_ignore_ascii_case(name))).cloned();
+            here.or_else(|| l.iter().filter(|p| depth > 0 && p.is_dir() && !p.is_symlink()).find_map(|p| look(p, name, depth - 1)))
+        }
+        let name = format!("{name}.brstm");
+        if let Some(f) = &self.folder {
+            let Some(p) = look(f, &name, 6) else {
+                return input(format!(
+                    "This folder has no music: the file {name} is missing. Use the disc image or unpack the whole disc again, or build without the music of the stadium."
+                ));
+            };
+            return std::fs::read(&p).map_err(|e| Fail::Input(format!("Cannot read {}: {e}", p.display())));
+        }
+        let Some((from, size)) = self.dat.find(true, &[&name])?.1[0] else { return input(format!("This disc image of Mario Super Sluggers has no file {name}.")) };
+        self.dat.read(from, size as usize)
     }
     /// The voices of a character. Colours share those of their family.
     pub fn voices(&self, a: &Archive, folder: usize) -> Res<Voices> {

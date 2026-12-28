@@ -3,7 +3,7 @@
 **Sluggers Characters** does two things with your own discs:
 
 - **Export for Blender:** any of the 77 characters, with bones, textures, animations and his sounds. Or only the sounds.
-- **Build the mod:** 17 characters, with their own voices, on a second page of the team screen in Mario Superstar Baseball, for Project Rio. Nobody is replaced.
+- **Build the mod:** 17 characters, with their own voices, on a second page of the team screen in Mario Superstar Baseball, for Project Rio. Nobody is replaced. A stadium of Super Sluggers can come along, or be the whole mod.
 
 The program contains no game files. It reads your discs and never changes them. **What it writes contains Nintendo's work and is for your own use. Do not share or upload it.** Your friends make their own.
 
@@ -158,6 +158,19 @@ Files that you did not change, or that are missing, give the original sound. If 
 
 Bodies, hands, bats, gloves, animations and voices are their own, from Super Sluggers. The coloured Yoshis are the older game's Yoshi in the colours of Super Sluggers. Where Super Sluggers has no fitting animation (the lead-off walk, the long trophy scene, for some the wall climb), the character moves like the one he is based on.
 
+### A stadium
+
+Choose one of the ten stadiums of Super Sluggers under *Stadium*, above *Build the mod*. In a terminal: `sluggers-characters build MSSB.iso SLUGGERS.iso --stadium daisy-cruiser`. `sluggers-characters stadiums` lists the names. For a mod with only a stadium, choose no characters, or add `--characters none`. It takes about half a minute longer.
+
+- It takes the place of **Mario Stadium in the day**. Choose Mario Stadium in the game. The name and the picture in the menu stay those of Mario Stadium.
+- Nothing in it moves, and nothing gets in the way of the ball. There is no crowd that moves and no scoreboard with numbers.
+- **Its music comes along,** as loud as that of Mario Stadium. It repeats for 5 minutes, fades and starts again, as in the older game. Mario Stadium at night has it too, because the game has one music file for both. To keep the music of Mario Stadium, switch off *With its own music*, or add `--no-music`. The music makes the mod 17 MB bigger.
+- The minigames in Mario Stadium lose their water, because the sea of Mario Stadium is made invisible.
+- Only the day version of each stadium.
+- The game has little room. The program makes the pictures of most stadiums a little coarser until they fit. Wario City, DK Jungle, Luigi's Mansion and Bowser Jr. Playroom lose the most.
+- In Luigi's Mansion, the drop spot of a fly ball is shown on top of the tall grass.
+- The stadium and its music change the match code.
+
 ## 6. Play the mod
 
 1. In Rio: *Options, Configuration, Paths, Add*, and choose the folder that the program shows at the end.
@@ -170,7 +183,7 @@ The normal entry still starts the normal game.
 
 **Version 2.1.0 does not play together with 2.0.2 or older ones,** because the mod has new voices now, and the bats of Tiny Kong and Wiggler are repaired: hers had holes, his had no handle. Everybody has to build again with 2.1.0 or newer.
 
-**Versions 2.1.0, 2.1.1 and 2.1.2 play together.** They make exactly the same mod, with the same match codes. If you have a mod from one of them, keep it.
+**Versions 2.1.0 to 2.2.0 play together, if the mod has no stadium.** They make exactly the same mod, with the same match codes. If you have a mod from one of them, keep it.
 
 The folder and the place of the disc may be different on each computer.
 
@@ -181,7 +194,7 @@ The folder and the place of the disc may be different on each computer.
 
 **Hitboxes:** "New hitboxes" is on at the start. Each new character then has a hitbox that fits his body. Switched off, he has the one of the character he is based on.
 
-**Back to normal:** close Rio. The button *Back to normal: remove the mod* deletes exactly the four files that the program made, and their folder if nothing else is in it. In a terminal: `sluggers-characters remove FOLDER`. Then take the folder out of Rio's *Paths*. The program never writes into Rio's own folders, and your discs were never changed.
+**Back to normal:** close Rio. The button *Back to normal: remove the mod* deletes exactly the files that the program made, and their folder if nothing else is in it. In a terminal: `sluggers-characters remove FOLDER`. Then take the folder out of Rio's *Paths*. The program never writes into Rio's own folders, and your discs were never changed.
 
 ## 7. Change the numbers
 
@@ -237,6 +250,8 @@ How the mod works inside: https://mssb.coltonjbradshaw.com/custom-characters/tec
 **A `.wbfs`, a split one and a `.ciso`,** with version 2.1.1 on Linux and real discs: the mod had the right match code from each of them, and the exports were the same as from the `.iso`. On Windows, with a made-up disc image without a game: the converters of Dolphin 2612 and Project Rio 2.3.0 showed the box for the `.wbfs` and the `.ciso` itself, and took the copy that the program makes of them without a question. Every byte was right.
 
 **Version 2.1.2, on Linux and with real discs:** the mod in its three kinds and the export of all 77 characters, from the unpacked folder, the `.iso` and a `.wbfs`. Every file is the same as with 2.1.1.
+
+**Stadiums, with version 2.2.0 on Windows 11 and real discs:** all ten were converted, and every triangle that was kept was found again in the finished file. In Project Rio 2.3.0, offline, all ten were played, each in part of a game against the computer: each alone, and Daisy Cruiser also in the mod with all 17 characters, but with none of them on a team. Not tested: whole games, a new character in a new stadium, online games, and the result on Linux and Mac.
 
 **On Windows and on a Mac with Apple's chip, with version 2.1.0 and real discs:** the mod with all 17 characters got the right match code on both, and the export of two characters with their sounds was the same on both. The same edited sound file gave the same match code on Windows, Mac and Linux.
 
