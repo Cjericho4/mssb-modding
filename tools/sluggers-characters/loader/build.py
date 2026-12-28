@@ -1,7 +1,8 @@
-"""Builds ../app/data/loader.json, the loader's machine code for 1 to 19 new characters, from the files in this folder.
+"""Builds ../app/data/loader.json, the loader's machine code for 1 to 19 new characters, and ../app/data/pages.json, the code for the
+extra pages of stadiums, from the files in this folder.
 
-    python3 build.py --dtk FOLDER            write ../app/data/loader.json
-    python3 build.py --dtk FOLDER --check    only compare with it
+    python3 build.py --dtk FOLDER            write both
+    python3 build.py --dtk FOLDER --check    only compare with them
 
 FOLDER is a copy of https://github.com/ProjectRio/mssb-dtk with three of its tools in it. README.md says how to get them.
 No disc is needed."""
@@ -18,6 +19,7 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 LOADER = HERE.parent / "app/data/loader.json"
+PAGES = HERE.parent / "app/data/pages.json"
 
 FILE_ROW, HAND_ROW, INFO_ROW = 304, 96, 64  # bytes per character in the three tables, see files.s
 FILE_ID = 108  # the first new character has the file ID 109
@@ -26,6 +28,26 @@ ROOT, ROOT_SIZE, ENTRY = 0x817FD9C0, 0x400, 0x80  # the root block, see root.s
 MAIN_LOOP = 0x800092D4  # here one hook has two jobs, see boot.s
 LINK_END = 0x80071930  # the last instruction of OSLink
 FIRST_MODULE_HOOK = 64  # numbers below are handled by page.c
+PAGES_AT, PAGES_END = 0x8003AFB8, 0x8003B5B0  # room for pages.s: a task that the game never starts, behind the code for the tall grass
+# where the game calls pages.s: address, original instruction, new one, its target
+PAGE_HOOKS = [
+    [0x800625A4, 0x9421FFF0, 0x48000000, "on_code"],
+    [0x800092E4, 0x4809EA99, 0x48000001, "on_frame"],
+    [0x800A70FC, 0x7C781B78, 0x48000000, "on_file"],
+    [0x800A8D4C, 0x93BE0718, 0x48000000, "on_music"],
+]
+# what pages.s uses of the game
+GAME = dict(
+    memcpy=0x800054F4,
+    updateCharacterSelectProcessCode=0x800625A4,
+    DCFlushRange=0x8006E894,
+    ARAMTransfer=0x800A70DC,
+    initDrawCallbackList=0x800A7D7C,
+    sndFXStartEx=0x800C836C,
+    back_code=0x800625A8,
+    back_file=0x800A7100,
+    back_music=0x800A8D50,
+)
 MODULES = ["hitbox", "sound"]  # .c and .json; the order is also in module.h and in ../app/src/pack.rs
 FLAGS = "-nodefaults -proc gekko -align powerpc -enum int -fp hardware -Cpp_exceptions off -O4,s -inline off -nosyspath -str reuse -use_lmw_stmw on -sdata 0 -sdata2 0"
 
@@ -233,19 +255,35 @@ def loader(tools):
     )
 
 
+def pages(tools):
+    """The extra pages of stadiums. The code always stands at the same address, so it is linked here."""
+    (tools.folder / "a.s").write_text(read("pages.s"))
+    tools.run(tools.binutils + "as", "-mgekko", "-mregnames", "-o", "a.o", "a.s")
+    names = [x for name, address in GAME.items() for x in ("--defsym", f"{name}={address:#x}")]
+    tools.run(tools.binutils + "ld", "-Ttext", hex(PAGES_AT), "-e", "on_frame", *names, "-o", "a.elf", "a.o")
+    tools.run(tools.binutils + "objcopy", "-O", "binary", "-j", ".text", "a.elf", "a.bin")
+    code, places = (tools.folder / "a.bin").read_bytes(), tools.symbols("a.elf")
+    assert PAGES_AT + len(code) == places["end"] <= PAGES_END, "no room for the code of the pages"
+    hooks = [[at, original, branch | places[to] - at & 0x3FFFFFC] for at, original, branch, to in PAGE_HOOKS]
+    return dict(format=1, at=PAGES_AT, code=base64.b64encode(code).decode(), fill=places["fill"] - PAGES_AT, hooks=hooks)
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--dtk", type=pathlib.Path, required=True, help="folder of mssb-dtk")
     a.add_argument("--check", action="store_true", help="write nothing, only compare")
     o = a.parse_args()
     with tempfile.TemporaryDirectory() as folder:
-        new = json.dumps(loader(Tools(folder, o.dtk.resolve())), separators=(",", ":"))
-    if o.check:
-        same = new == LOADER.read_text()
-        print("loader.json is exactly what this source gives" if same else "DIFFERENT: loader.json is not what this source gives")
-        sys.exit(0 if same else 1)
-    LOADER.write_text(new)
-    print("written:", LOADER)
+        tools = Tools(folder, o.dtk.resolve())
+        new = {file: json.dumps(made, separators=(",", ":")) for file, made in [(LOADER, loader(tools)), (PAGES, pages(tools))]}
+    for file, text in new.items():
+        if not o.check:
+            file.write_text(text)
+            print("written:", file)
+        elif text != file.read_text():
+            sys.exit(f"DIFFERENT: {file.name} is not what this source gives")
+        else:
+            print(file.name, "is exactly what this source gives")
 
 
 if __name__ == "__main__":

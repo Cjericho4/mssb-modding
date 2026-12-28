@@ -4,6 +4,7 @@ use crate::bytes::*;
 use crate::fail::*;
 use crate::make::Say;
 use crate::num::V3;
+use crate::pages::Face;
 use crate::park::{self, Object, Part, Picture, Tri};
 use crate::sight::{self, Place, Seen, Solid};
 use crate::sluggers;
@@ -23,21 +24,35 @@ pub struct Stadium {
     /// Grass as high as a player. It is drawn before the field behind it: its clear pixels must be left out, see `sight::skip_clear`. And it
     /// hides the drop spot, see `pack::marker`.
     pub tall_grass: bool,
+    /// What the menu shows on a page of its own.
+    pub face: Face,
 }
 const fn stadium(id: &'static str, name: &'static str, music: &'static str, directory: usize, ground: usize, sun: bool) -> Stadium {
-    Stadium { id, name, music, directory, ground, sun, tall_grass: directory == 13 }
+    // the pictures of the first nine follow each other, each in the day and at night
+    let shot = if directory < 16 { Some(51 + 2 * (directory - 7)) } else { None };
+    Stadium { id, name, music, directory, ground, sun, tall_grass: directory == 13, face: Face { shot, top: 0, text: [""; 2] } }
+}
+impl Stadium {
+    const fn shown(mut self, top: usize, text: [&'static str; 2]) -> Stadium {
+        (self.face.top, self.face.text) = (top, text);
+        self
+    }
+    /// The file with its model.
+    pub fn model(&self, disc: &sluggers::Disc) -> Res<Vec<u8>> {
+        disc.file(self.directory, 0)
+    }
 }
 pub const ALL: [Stadium; 10] = [
-    stadium("mario-stadium", "Mario Stadium", "bgm_st_mario", 7, 3, true),
-    stadium("bowser-castle", "Bowser Castle", "bgm_st_koopa", 8, 3, false),
-    stadium("wario-city", "Wario City", "bgm_st_wario_us", 9, 2, true),
-    stadium("yoshi-park", "Yoshi Park", "bgm_st_yoshi", 10, 3, true),
-    stadium("peach-ice-garden", "Peach Ice Garden", "bgm_st_peach", 11, 3, false),
-    stadium("dk-jungle", "DK Jungle", "bgm_st_donkey", 12, 3, true),
-    stadium("luigis-mansion", "Luigi's Mansion", "bgm_st_luigi", 13, 2, false),
-    stadium("daisy-cruiser", "Daisy Cruiser", "bgm_st_daisy", 14, 3, true),
-    stadium("bowser-jr-playroom", "Bowser Jr. Playroom", "bgm_st_koopajr", 15, 3, false),
-    stadium("toy-field", "Toy Field", "bgm_st_toy", 16, 2, false),
+    stadium("mario-stadium", "Mario Stadium", "bgm_st_mario", 7, 3, true).shown(147, ["A big ball park by the harbor,", "with a lighthouse behind it."]),
+    stadium("bowser-castle", "Bowser Castle", "bgm_st_koopa", 8, 3, false).shown(150, ["A fortress of stone", "between two volcanoes."]),
+    stadium("wario-city", "Wario City", "bgm_st_wario_us", 9, 2, true).shown(53, ["Bright lights, a rainbow,", "and Wario on every wall."]),
+    stadium("yoshi-park", "Yoshi Park", "bgm_st_yoshi", 10, 3, true).shown(27, ["An amusement park", "with a coaster overhead."]),
+    stadium("peach-ice-garden", "Peach Ice Garden", "bgm_st_peach", 11, 3, false).shown(30, ["A royal ice rink", "in front of a stage."]),
+    stadium("dk-jungle", "DK Jungle", "bgm_st_donkey", 12, 3, true).shown(100, ["A clearing", "deep in the jungle."]),
+    stadium("luigis-mansion", "Luigi's Mansion", "bgm_st_luigi", 13, 2, false).shown(60, ["A haunted yard at full moon.", "Mind the tall grass."]),
+    stadium("daisy-cruiser", "Daisy Cruiser", "bgm_st_daisy", 14, 3, true).shown(60, ["Play ball on deck,", "far out at sea."]),
+    stadium("bowser-jr-playroom", "Bowser Jr. Playroom", "bgm_st_koopajr", 15, 3, false).shown(110, ["A room full of blocks", "and giant toys."]),
+    stadium("toy-field", "Toy Field", "bgm_st_toy", 16, 2, false).shown(100, ["A field where everything", "is a toy."]),
 ];
 /// Finds a stadium by its name. Only letters and digits count.
 pub fn find(name: &str) -> Res<&'static Stadium> {
@@ -46,6 +61,20 @@ pub fn find(name: &str) -> Res<&'static Stadium> {
         Some(s) => Ok(s),
         None => input(format!("There is no stadium {name:?} in Mario Super Sluggers. The stadiums are: {}.", ALL.map(|s| s.id).join(", "))),
     }
+}
+
+/// "all", "none", or names with commas. In the order of the list, each once.
+pub fn pick(text: &str) -> Res<Vec<&'static Stadium>> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "all" => return Ok(ALL.iter().collect()),
+        "none" => return Ok(vec![]),
+        _ => {}
+    }
+    let chosen = text.split(',').filter(|t| !t.trim().is_empty()).map(find).collect::<Res<Vec<_>>>()?;
+    if chosen.is_empty() {
+        return input("Choose at least one stadium.");
+    }
+    Ok(ALL.iter().filter(|s| chosen.iter().any(|c| c.id == s.id)).collect())
 }
 
 /// The memory for a stadium's file, and for its packed form.
@@ -69,7 +98,7 @@ pub struct Made {
 pub fn make(s: &Stadium, new: &sluggers::Disc, old: &Disc, say: Say) -> Res<Made> {
     let tell = |m: &str| if say(0, 1, m) { Ok(()) } else { Err(Fail::Stopped) };
     tell("reading the stadium")?;
-    let source = new.file(s.directory, 0)?;
+    let source = s.model(new)?;
     let (mut objects, textures) = park::read(&source, false)?;
     park::raise_markings(&mut objects);
     if s.tall_grass {

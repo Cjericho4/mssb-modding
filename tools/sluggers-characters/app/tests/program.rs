@@ -123,6 +123,10 @@ fn clear_refusals() {
         (&["build", &p("short.iso"), &p("nowhere"), "--edited-sounds", d.to_str().unwrap(), "--no-sounds", "--out", &p("o")], 3, "Leave out one of the two"),
         (&["build", &p("short.iso"), &p("nowhere"), "--edited-sounds", &p("none"), "--out", &p("o")], 3, "with edited sounds"),
         (&["build", &p("short.iso"), &p("nowhere"), "--stadium", "daisy", "--out", &p("o")], 3, "There is no stadium"),
+        (&["build", &p("short.iso"), &p("nowhere"), "--stadiums", "toy-field,daisy", "--out", &p("o")], 3, "There is no stadium"),
+        (&["build", &p("short.iso"), &p("nowhere"), "--stadiums", ",", "--out", &p("o")], 3, "Choose at least one stadium"),
+        (&["build", &p("short.iso"), &p("nowhere"), "--stadiums", "all", "--stadium", "toy-field", "--out", &p("o")], 3, "Use either --stadiums"),
+        (&["build", &p("short.iso"), &p("nowhere"), "--stadiums", "none", "--characters", "none", "--out", &p("o")], 3, "or a stadium"),
         (&["build", &p("short.iso"), &p("nowhere"), "--characters", "none", "--out", &p("o")], 3, "or a stadium"),
         (&["build", &p("short.iso"), &p("nowhere"), "--characters", "mario", "--out", &p("o")], 3, "cannot be added"),
         (&["build", &p("short.iso"), &p("nowhere"), "--out", d.to_str().unwrap()], 4, "not empty"),
@@ -440,6 +444,32 @@ fn edited_sounds_go_into_the_mod() {
     refused(&["--edited-sounds", &p("sounds/74_funky_kong")], "not a folder inside it");
 }
 
+#[cfg(unix)]
+#[test]
+#[ignore = "needs your own discs"]
+fn a_stadium_with_a_page_and_one_without() {
+    let d = folder("stadium");
+    let out = d.join("mod");
+    let build = |more: &[&str]| {
+        let (code, v) = json(&[&["build", &own("MSSB"), &own("SLUGGERS_FOLDER"), "--characters", "none", "--out", out.to_str().unwrap()], more].concat());
+        assert_eq!((code, &v["ok"]), (0, &Value::Bool(true)), "{v}");
+        let same = json(&["verify", out.to_str().unwrap()]).1;
+        assert!(same["ok"] == true && ["match_code", "stadium", "stadiums"].iter().all(|k| same[*k] == v[*k]), "{same}");
+        v
+    };
+    // toy-field is the quickest: its pictures need no work
+    let page = build(&["--stadiums", "toy-field"]);
+    assert_eq!((&page["stadium"], &page["stadiums"][0], &page["match_code"]), (&Value::Null, &Value::from("Toy Field"), &Value::from("7F20650A")));
+    assert!(out.join("Custom characters (mod files)/music.adp").exists() && !out.join("Custom characters (mod files)/props.bin").exists());
+    // the way of 2.2.0, with its match code
+    let instead = build(&["--stadium", "toy-field"]);
+    assert_eq!((&instead["stadium"], instead["stadiums"].as_array().unwrap().len(), &instead["match_code"]), (&Value::from("Toy Field"), 0, &Value::from("CA3CEE2F")));
+    assert!(out.join("Custom characters (mod files)/props.bin").exists());
+    // nothing of the earlier build stays
+    build(&["--stadiums", "toy-field", "--no-music"]);
+    assert_eq!(std::fs::read_dir(out.join("Custom characters (mod files)")).unwrap().count(), 2);
+}
+
 /// One request to the window.
 fn ask(host: &str, line: &str, headers: &str, body: &str) -> String {
     let mut s = std::net::TcpStream::connect(host).unwrap();
@@ -481,7 +511,8 @@ fn nothing_from_a_game_inside() {
         walk(&root.join(d), &mut |p| {
             let kind = p.extension().unwrap_or_default().to_str().unwrap();
             assert!(["rs", "json", "html", "css", "js", "ttf", "txt", "c", "h", "s", "py", "md", ""].contains(&kind), "{}", p.display());
-            if kind == "ttf" || p.ends_with("loader.json") {
+            // the two .json files are our own machine code. Their source is in loader/
+            if kind == "ttf" || p.ends_with("loader.json") || p.ends_with("pages.json") {
                 return;
             }
             // no long runs of digits or letters, in which data could be hidden

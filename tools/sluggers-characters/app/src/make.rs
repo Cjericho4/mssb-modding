@@ -7,7 +7,8 @@ use crate::dolphin;
 use crate::fail::*;
 use crate::image::{self, Image, Kind};
 use crate::job::*;
-use crate::pack::{self, Row, Store};
+use crate::pack::{self, Parks, Row, Store};
+use crate::pages::Pages;
 use crate::skeleton::Skeleton;
 use crate::sounds::Voices;
 use crate::stadium::{self, Stadium};
@@ -104,13 +105,29 @@ pub fn numbers(file: Option<&Path>) -> Res<Value> {
 /// How far the work is. Return false to stop.
 pub type Say<'a> = &'a (dyn Fn(usize, usize, &str) -> bool + Sync);
 
+/// Stadiums of Super Sluggers for the mod.
+pub enum Stadiums {
+    None,
+    /// One takes the place of Mario Stadium in the day.
+    Instead(&'static Stadium),
+    /// They get pages of their own. No other stadium changes.
+    Pages(Vec<&'static Stadium>),
+}
+impl Stadiums {
+    pub fn list(&self) -> &[&'static Stadium] {
+        match self {
+            Stadiums::None => &[],
+            Stadiums::Instead(s) => std::slice::from_ref(s),
+            Stadiums::Pages(l) => l,
+        }
+    }
+}
 pub struct Order {
     pub baseball: PathBuf,
     pub sluggers: PathBuf,
     pub characters: Vec<&'static str>,
-    /// It takes the place of Mario Stadium.
-    pub stadium: Option<&'static Stadium>,
-    /// The stadium brings its music along.
+    pub stadiums: Stadiums,
+    /// The stadiums bring their music along.
     pub music: bool,
     pub hitboxes: bool,
     /// Their own voices. Without them they speak like the characters whose places they take.
@@ -272,7 +289,7 @@ fn speech(o: &Order, b: &baseball::Disc, s: &sluggers::Disc) -> Res<Speech> {
 
 pub fn build(o: &Order, say: Say) -> Res<Value> {
     let start = std::time::Instant::now();
-    if o.characters.is_empty() && o.stadium.is_none() {
+    if o.characters.is_empty() && o.stadiums.list().is_empty() {
         return input("Choose at least one character, or a stadium.");
     }
     may_write(&o.out, &o.sluggers, true)?;
@@ -282,15 +299,17 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     let b = opener.baseball(&o.baseball)?;
     let s = opener.sluggers(&o.sluggers)?;
     let Speech { voices, family, edited, changed } = speech(o, &b, &s)?;
-    let park = match o.stadium {
-        Some(p) => Some((p, stadium::make(p, &s, &b, &|n, of, text| say(n, of, &format!("{}: {text}", p.name)))?, props(&b)?)),
-        None => None,
-    };
-    let music = match o.stadium.filter(|_| o.music) {
-        Some(p) if !say(0, 1, &format!("{}: writing the music", p.name)) => return Err(Fail::Stopped),
-        Some(p) => Some(music::stream(&music::read(&s.music(p.music)?)?, music::SIZE)?),
-        None => None,
-    };
+    let (mut parks, mut music) = (vec![], vec![]);
+    for p in o.stadiums.list() {
+        parks.push(stadium::make(p, &s, &b, &|n, of, text| say(n, of, &format!("{}: {text}", p.name)))?);
+        if o.music {
+            if !say(0, 1, &format!("{}: writing the music", p.name)) {
+                return Err(Fail::Stopped);
+            }
+            music.extend(music::stream(&music::read(&s.music(p.music)?)?, music::SIZE)?);
+        }
+    }
+    let music = (!music.is_empty()).then_some(music);
     // the coloured Kritters need the green one
     let mut need = o.characters.clone();
     for k in &o.characters {
@@ -386,8 +405,17 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
         });
     }
     // behind the characters: they stay where they are without it
-    let park = park.map(|(p, m, props)| (pack::Park { name: p.name, file: store.add(&m.file, &m.packed), props, tall_grass: p.tall_grass, music }, m));
-    let m = pack::assemble(&rows, &store.bin, menu.as_ref(), &b, park.as_ref().map(|p| &p.0))?;
+    let mut stadiums: Vec<_> = o.stadiums.list().iter().zip(&parks).map(|(p, m)| (*p, store.add(&m.file, &m.packed))).collect();
+    let extra = match &o.stadiums {
+        Stadiums::None => None,
+        Stadiums::Instead(p) => Some(Parks::Instead(pack::Park { name: p.name, file: stadiums.remove(0).1, props: props(&b)?, tall_grass: p.tall_grass, music })),
+        Stadiums::Pages(_) => {
+            let things = stadium::clear_props(&b.props()?)?;
+            let things = store.add(&things, &lzss::pack(&things));
+            Some(Parks::Pages(Pages::new(stadiums, things, music, &mut store, &b, &s)?))
+        }
+    };
+    let m = pack::assemble(&rows, &store.bin, menu.as_ref(), &b, extra.as_ref())?;
     let want: Value = serde_json::from_str(include_str!("../data/expected.json")).unwrap_or_default();
     let mut differ: Vec<String> = need.iter().filter(|k| want[**k].as_str().is_some_and(|w| w != done[*k].1)).map(|k| recipe(k)["name"].as_str().unwrap().into()).collect();
     differ.extend(voices.values().filter(|v| edited.names(v.family).is_empty() && want["voices"][v.word()] != v.digest()).map(|v| format!("the voices {}", v.word())));
@@ -395,13 +423,21 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     let folder = o.out.join(pack::FOLDER);
     fs::create_dir_all(&folder).map_err(|e| Fail::Write(format!("Cannot write to {}: {e}", o.out.display())))?;
     let names: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
-    let stadium = park.as_ref().map(|p| p.0.name);
-    let shown: Vec<String> = names.iter().cloned().chain(stadium.map(String::from)).collect();
+    let shown: Vec<String> = names.iter().cloned().chain(o.stadiums.list().iter().map(|s| s.name.to_string())).collect();
+    // the one that takes the place of Mario Stadium, and those with pages of their own
+    let (instead, stadiums): (Option<&str>, Vec<&str>) = match &o.stadiums {
+        Stadiums::Instead(s) => (Some(s.name), vec![]),
+        other => (None, other.list().iter().map(|s| s.name).collect()),
+    };
     let mut note = json!({"made_by": concat!("sluggers-characters ", env!("CARGO_PKG_VERSION")), "state": "not finished"});
     save(&o.out.join(NOTE), note.to_string().as_bytes())?;
     save(&folder.join("custom.bin"), &store.bin)?;
     save(&folder.join("customs.xml"), m.xml.as_bytes())?;
-    let extra = [("props.bin", park.as_ref().map(|p| &p.0.props)), ("music.adp", park.as_ref().and_then(|p| p.0.music.as_ref()))];
+    let extra = match &extra {
+        Some(Parks::Instead(p)) => [("props.bin", Some(&p.props)), ("music.adp", p.music.as_ref())],
+        Some(Parks::Pages(p)) => [("props.bin", None), ("music.adp", p.music.as_ref())],
+        None => [("props.bin", None), ("music.adp", None)],
+    };
     for (name, b) in &extra {
         let p = folder.join(name);
         match b {
@@ -422,7 +458,8 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     note["state"] = "finished".into();
     note["match_code"] = m.code.clone().into();
     note["characters"] = names.clone().into();
-    note["stadium"] = stadium.into();
+    note["stadium"] = instead.into();
+    note["stadiums"] = stadiums.clone().into();
     note["stadium_music"] = extra[1].1.is_some().into();
     note["new_hitboxes"] = o.hitboxes.into();
     note["own_voices"] = speak.into();
@@ -432,7 +469,7 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     say(steps, steps, "Finished");
     let place = o.out.canonicalize().map(plain).unwrap_or(o.out.clone());
     Ok(
-        json!({"ok": differ.is_empty(), "folder": place, "entry": pack::ENTRY, "match_code": m.code, "characters": names, "stadium": stadium, "stadium_music": extra[1].1.is_some(), "stadium_quality": park.as_ref().map(|p| decimals(p.1.quality)), "new_hitboxes": o.hitboxes, "own_voices": speak, "edited_sounds": changed, "notes": edited.notes, "files": files,
+        json!({"ok": differ.is_empty(), "folder": place, "entry": pack::ENTRY, "match_code": m.code, "characters": names, "stadium": instead, "stadium_quality": instead.map(|_| decimals(parks[0].quality)), "stadiums": stadiums, "stadium_qualities": if instead.is_none() { parks.iter().map(|p| decimals(p.quality)).collect() } else { vec![] }, "stadium_music": extra[1].1.is_some(), "new_hitboxes": o.hitboxes, "own_voices": speak, "edited_sounds": changed, "notes": edited.notes, "files": files,
         "differs_from_reference": differ, "warnings": warnings(), "seconds": decimals(start.elapsed().as_secs_f64())}),
     )
 }
@@ -477,7 +514,7 @@ pub fn verify(folder: &Path) -> Res<Value> {
         _ => {}
     }
     Ok(
-        json!({"ok": wrong.is_empty(), "wrong": wrong, "match_code": code, "characters": v["characters"], "stadium": v["stadium"], "stadium_music": v["stadium_music"] == true, "new_hitboxes": v["new_hitboxes"], "own_voices": v["own_voices"] == true, "edited_sounds": v["edited_sounds"], "warnings": warnings()}),
+        json!({"ok": wrong.is_empty(), "wrong": wrong, "match_code": code, "characters": v["characters"], "stadium": v["stadium"], "stadiums": v["stadiums"].as_array().cloned().unwrap_or_default(), "stadium_music": v["stadium_music"] == true, "new_hitboxes": v["new_hitboxes"], "own_voices": v["own_voices"] == true, "edited_sounds": v["edited_sounds"], "warnings": warnings()}),
     )
 }
 /// Deletes what `build` made, nothing else.

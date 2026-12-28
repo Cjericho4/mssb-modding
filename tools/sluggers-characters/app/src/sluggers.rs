@@ -562,7 +562,7 @@ impl Picture {
     pub fn cmpr(d: &[u8], w: usize, h: usize) -> Res<Picture> {
         Picture::decode(d, w, h, 14, 0, (0, 0, 0))
     }
-    fn decode(b: &[u8], w: usize, h: usize, format: u8, mut o: usize, palette: (usize, usize, u8)) -> Res<Picture> {
+    pub(crate) fn decode(b: &[u8], w: usize, h: usize, format: u8, mut o: usize, palette: (usize, usize, u8)) -> Res<Picture> {
         let mut p = Picture::new(w, h);
         match format {
             14 => {

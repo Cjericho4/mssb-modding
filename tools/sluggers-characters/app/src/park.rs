@@ -6,6 +6,7 @@
 use crate::bytes::*;
 use crate::fail::*;
 use crate::num::*;
+use crate::sluggers::Picture as Pixels;
 use crate::strips;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -800,6 +801,14 @@ impl Picture {
     }
     pub fn indexed(&self) -> bool {
         matches!(self.format, 8 | 9)
+    }
+    /// The picture itself, without its smaller versions.
+    pub fn pixels(&self, t: &[u8]) -> Res<Pixels> {
+        let palette = if self.indexed() { self.palette + 2 * self.colours } else { 0 };
+        if t.len() < (self.from + size(self.format, self.w, self.h)?).max(palette) {
+            return Err(cut());
+        }
+        Pixels::decode(t, self.w, self.h, self.format, self.from, (self.palette, self.colours, self.palette_kind))
     }
 }
 /// The pictures that are drawn, with the spare ones in front of number 2. The others become blanks.

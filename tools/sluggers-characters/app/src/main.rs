@@ -22,7 +22,7 @@ Both discs are only read. The program never uses the internet.
 
   check   DISC [DISC]                       are these the right, unchanged discs?
   list    [SLUGGERS]                        all characters
-  stadiums                                  all stadiums for \"build --stadium\"
+  stadiums                                  all stadiums for \"build --stadiums\"
   export  SLUGGERS WHO [WHO ...]            files for Blender. WHO = number, name or \"all\"
              --out FOLDER                   default: sluggers_characters
              --clips all|none|bat,run,...   field, bat, run, pitch, catch, mvp, menu, file13, file14
@@ -35,9 +35,10 @@ Both discs are only read. The program never uses the internet.
   build   MSSB SLUGGERS                     make the mod for Project Rio. The order of the discs does not matter
              --out FOLDER                   default: custom_characters
              --characters all|none|NAME,NAME   default: all 17. \"none\" only with a stadium
-             --stadium NAME                 this stadium takes the place of Mario Stadium in the day. Its music comes along.
-                                            This changes the match code
-             --no-music                     with --stadium: keep the music of Mario Stadium. This changes the match code
+             --stadiums all|NAME,NAME       put these stadiums on extra pages of Select Ball Park. Their music comes along.
+                                            The game's own stadiums stay. This changes the match code
+             --stadium NAME                 instead of that: this one stadium takes the place of Mario Stadium in the day
+             --no-music                     the stadiums keep the music of Mario Stadium. This changes the match code
              --stock-hitboxes               leave out the new hitboxes. This changes the match code
              --no-sounds                    leave out their voices: they speak like the characters whose places they take.
                                             This changes the match code
@@ -340,8 +341,14 @@ fn export_(l: &Line) -> Res<(i32, Value)> {
 }
 /// What makes the match codes of two mods different, besides the characters.
 fn kind(v: &Value) -> String {
-    let park =
-        v["stadium"].as_str().map_or(String::new(), |s| format!("{s} for Mario Stadium, {}", if v["stadium_music"] == true { "with its music" } else { "without its music" }));
+    let parks: Vec<&str> = v["stadiums"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let music = if v["stadium_music"] == true { "with" } else { "without" };
+    let park = match (v["stadium"].as_str(), &parks[..]) {
+        (Some(s), _) => format!("{s} for Mario Stadium, {music} its music"),
+        (None, []) => String::new(),
+        (None, [s]) => format!("{s} on a page of its own, {music} its music"),
+        (None, _) => format!("{} new stadiums, {music} their music: {}", parks.len(), parks.join(", ")),
+    };
     if v["characters"].as_array().is_none_or(Vec::is_empty) {
         return park;
     }
@@ -362,7 +369,12 @@ fn build(l: &Line) -> Res<(i32, Value)> {
         baseball,
         sluggers,
         characters: make::pick(l.get("--characters").unwrap_or("all"))?,
-        stadium: l.get("--stadium").map(stadium::find).transpose()?,
+        stadiums: match (l.get("--stadium"), l.get("--stadiums").map(stadium::pick).transpose()?) {
+            (Some(_), Some(_)) => return input("Use either --stadiums, for pages of their own, or --stadium, for the place of Mario Stadium."),
+            (Some(s), None) => make::Stadiums::Instead(stadium::find(s)?),
+            (None, Some(l)) if !l.is_empty() => make::Stadiums::Pages(l),
+            _ => make::Stadiums::None,
+        },
         music: l.get("--no-music").is_none(),
         hitboxes: l.get("--stock-hitboxes").is_none(),
         sounds: l.get("--no-sounds").is_none(),
@@ -376,8 +388,10 @@ fn build(l: &Line) -> Res<(i32, Value)> {
     let v = make::build(&o, &|n, of, text| steps.say(l, n, of, text))?;
     l.say(format!("\nMATCH CODE  {}   ({}, {})", v["match_code"].as_str().unwrap(), count(o.characters.len()), kind(&v)));
     changed(l, &v);
-    if let Some(s) = o.stadium {
-        l.say(format!("In the game, choose Mario Stadium in the day: it is {} now. Its name and picture in the menu stay.", s.name));
+    match &o.stadiums {
+        make::Stadiums::None => {}
+        make::Stadiums::Instead(s) => l.say(format!("In the game, choose Mario Stadium in the day: it is {} now. Its name and picture in the menu stay.", s.name)),
+        make::Stadiums::Pages(_) => l.say("In the game, press Down on Select Ball Park for the new stadiums. The first page stays as it is."),
     }
     if o.edited.is_some() && v["edited_sounds"].as_array().is_some_and(Vec::is_empty) {
         l.say("No sound for these characters was changed in that folder: the mod has the original sounds.");
@@ -455,7 +469,14 @@ const COMMANDS: [Command; 10] = [
     ("stadiums", 0, 0, &[], &[], stadiums),
     ("export", 2, 99, &["--out", "--clips", "--fps", "--bat", "--glove", "--jobs", "--dolphin-tool"], &["--no-sounds"], export_),
     ("sounds", 2, 99, &["--out", "--jobs", "--dolphin-tool"], &[], sounds),
-    ("build", 2, 2, &["--out", "--characters", "--stadium", "--edited-sounds", "--numbers", "--jobs", "--dolphin-tool"], &["--stock-hitboxes", "--no-sounds", "--no-music"], build),
+    (
+        "build",
+        2,
+        2,
+        &["--out", "--characters", "--stadium", "--stadiums", "--edited-sounds", "--numbers", "--jobs", "--dolphin-tool"],
+        &["--stock-hitboxes", "--no-sounds", "--no-music"],
+        build,
+    ),
     ("verify", 1, 999, &[], &[], verify),
     ("remove", 1, 1, &[], &[], remove),
     ("numbers", 1, 1, &[], &[], numbers),

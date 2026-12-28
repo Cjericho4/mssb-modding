@@ -4,6 +4,7 @@
 use crate::baseball::{Disc, Entry, PARK, PROPS, ZZZZ_SIZE};
 use crate::bytes::*;
 use crate::fail::*;
+use crate::pages::Pages;
 use crate::sounds;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
@@ -102,6 +103,11 @@ pub struct Park {
     pub tall_grass: bool,
     /// Music for the place of `MUSIC`, as long as that.
     pub music: Option<Vec<u8>>,
+}
+/// Stadiums of Super Sluggers: one instead of Mario Stadium, or up to ten on pages of their own.
+pub enum Parks {
+    Instead(Park),
+    Pages(Pages),
 }
 pub struct Mod {
     pub xml: String,
@@ -422,30 +428,47 @@ const MARKER: [u32; 59] = [
     0x37DEFFFF, 0x4082FFD4, 0x7F63DB78, 0x7F84E378, 0x7FA5EB78, 0xBB61005C, 0x80010074, 0x7C0803A6,
     0x38210070, 0x4BFE3128, 0x3F70A3D7,
 ];
-/// The lines that put this code into memory.
-fn marker(disc: &Disc) -> Vec<String> {
-    let old = |from: u32, n: usize| (0..n as u32).map(|i| format!("{:08X}", u32be(&disc.dol, disc.place(from + 4 * i)))).collect::<String>();
+/// The lines that put this code into memory. With pages, not the game's stadium counts but the number of the chosen one, see `pages.s`.
+fn marker(disc: &Disc, page: Option<u32>) -> [String; 2] {
+    let mut code = MARKER;
+    if let Some(n) = page {
+        (code[8], code[9]) = (0x88038753, 0x28000000 | n);
+    }
     let call = 0x48000001 | (SPARE - PLAYERS);
-    [(SPARE, MARKER.map(|w| format!("{w:08X}")).concat(), MARKER.len()), (PLAYERS, format!("{call:08X}"), 1)]
-        .map(|(at, new, n)| format!("<memory offset=\"0x{at:08X}\" value=\"{new}\" original=\"{}\"/>", old(at, n)))
-        .into()
+    [memory(disc, SPARE, &code.map(u32::to_be_bytes).concat()), memory(disc, PLAYERS, &call.to_be_bytes())]
+}
+/// A line that changes the game's program. Only if the place holds what it should.
+pub fn memory(disc: &Disc, at: u32, new: &[u8]) -> String {
+    let old = &disc.dol[disc.place(at)..][..new.len()];
+    format!("<memory offset=\"0x{at:08X}\" value=\"{}\" original=\"{}\"/>", hex(new).to_uppercase(), hex(old).to_uppercase())
 }
 /// The music of Mario Stadium, day and night.
 const MUSIC: &str = "/snd/my_snd_h/mario_01_h.adp";
-/// The mod for characters, for a stadium, or for both.
-pub fn assemble(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc, park: Option<&Park>) -> Res<Mod> {
+/// The mod for characters, for stadiums, or for both.
+pub fn assemble(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc, parks: Option<&Parks>) -> Res<Mod> {
     let mut names: Vec<&str> = rows.iter().map(|r| &r.name[..]).collect();
     let mut lines = vec![];
-    if let Some(p) = park {
+    if let Some(Parks::Instead(p)) = parks {
         let text = |e: &Entry| e.map(|w| format!("{w:08X}")).concat();
         names.push(p.name);
         lines.push(format!("<!-- props.bin SHA-256 {} -->\n<file disc=\"/ZZZZ.dat\" external=\"props.bin\" offset=\"{}\" resize=\"false\"/>", sha(&p.props), PROPS[2]));
         lines.push(format!("<memory offset=\"0x{PARK:08X}\" value=\"{}\" original=\"{}\"/>", text(&p.file), text(&disc.words(PARK))));
         if p.tall_grass {
-            lines.extend(marker(disc));
+            lines.extend(marker(disc, None));
         }
         if let Some(m) = &p.music {
             lines.push(format!("<!-- music.adp SHA-256 {} -->\n<file disc=\"{MUSIC}\" external=\"music.adp\" resize=\"true\"/>", sha(m)));
+        }
+    }
+    if let Some(Parks::Pages(p)) = parks {
+        names.extend(p.stadiums.iter().map(|s| s.0.name));
+        lines.extend(p.lines(disc));
+        if let Some(n) = p.tall_grass() {
+            lines.extend(marker(disc, Some(n)));
+        }
+        if let Some(m) = &p.music {
+            // behind the game's own music
+            lines.push(format!("<!-- music.adp SHA-256 {} -->\n<file disc=\"{MUSIC}\" external=\"music.adp\" offset=\"{}\" resize=\"true\"/>", sha(m), crate::music::SIZE));
         }
     }
     if !rows.is_empty() {

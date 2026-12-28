@@ -452,7 +452,7 @@ pub fn recolour(job: &Job) -> Res<[Vec<u8>; 2]> {
 // ---- 16-bit colours of the menus ----
 
 /// 5 bits each without transparency, or 4 bits each with 3 bits of it.
-fn colour16(p: [u8; 4]) -> u16 {
+pub(crate) fn colour16(p: [u8; 4]) -> u16 {
     let [r, g, b, a] = p.map(|x| x as u16);
     if a >= 0xE0 {
         0x8000 | (r >> 3) << 10 | (g >> 3) << 5 | b >> 3
@@ -470,7 +470,7 @@ fn channels(v: u16) -> [i64; 4] {
     }
 }
 /// Maps colours to at most `most` of them: the set is split where it is widest, again and again.
-fn fewer(values: &[u16], most: usize) -> HashMap<u16, u16> {
+pub(crate) fn fewer(values: &[u16], most: usize) -> HashMap<u16, u16> {
     let mut count: BTreeMap<u16, i64> = BTreeMap::new();
     values.iter().for_each(|v| *count.entry(*v).or_insert(0) += 1);
     if count.len() <= most {

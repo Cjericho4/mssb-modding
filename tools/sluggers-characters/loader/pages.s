@@ -1,0 +1,376 @@
+# The extra pages of "Select Ball Park": up to ten stadiums of Super Sluggers behind the six of the game.
+#
+# A stadium of a new page is played as Mario Stadium in the day (stadium 0), with other files. Which one it is stands in CHOICE, a byte of
+# the game's settings that the game itself never uses: 0 = none, the game is untouched; 1 to 10 = the stadium with this number. Only an
+# exhibition game in stadium 0 in the day looks at it. So demos, challenge mode, minigames, Toy Field and practice always get their own.
+#
+# Four places of main.dol are hooked. None of them is used by the loader or by Rio's own codes:
+#   on_code   every step of the menu goes through here: chosen, cursor moved
+#   on_frame  once per frame, between reading the controllers and the game's tasks: up and down, and the pictures of a page
+#   on_file   every file that the game loads: other entries for the stadium and its moving things
+#   on_music  every stream that the game opens: the right part of the music file of Mario Stadium
+#
+# This code stands in a task for the memory card that the game never starts. The program puts it there and fills the tables at the end.
+
+	.set CHOICE,0x57                # in the settings
+	.set MODE,7                     # 0 = exhibition
+	.set STADIUM,9                  # and behind it: 0 = day
+	.set PLAYERS,0x50               # which controllers play
+	.set MENU,0x80                  # the menu's own state: step (4 = running), screen, state of the screen
+	.set RUNNING,4                  # the step of the menu
+	.set PARKS,0xC                  # screens: Select Ball Park
+	.set RULES,0xD                  # the game settings behind it
+	.set START,5                    # the main menu
+
+	.set PROCESS,0x5D               # in the steps of the menu: the movement that is running
+	.set LOCKED,0x55                # two bytes: the buttons of a side do nothing
+	.set DONE,0xD5D                 # also from there, the disc reader: 1 = nothing is being read
+	.set READING,0xD64              # the entry that was read last
+	.set FREE,0x11EC                # where free memory starts, 0x803C789C
+
+	# in the menu's file, the pictures of the six stadiums are the first 43
+	.set BLOCK,0xF60                # they stand together, from here
+	.set BLOCK_SIZE,0x7D900-0xF60   # to the first of the second and third previews
+	.set STEP,500                   # KB from the pictures of one page to those of the next on the disc
+	.set VIEW,0x10300               # size of a preview
+	.set FIRST_VIEW,0x1C700
+	.set SECOND_VIEWS,0x7D900
+
+# ---- a step of the menu. r3 = side, r4 = step. Free: r0, r5 to r12
+	.global on_code
+on_code:
+	lis 12,vars@ha
+	addi 12,12,vars@l
+	lbz 6,page-vars(12)
+	lis 5,0x800F
+	subi 5,5,0x7904                 # the settings, 0x800E86FC
+	lis 7,0x8075
+	lwz 8,0x0C34(7)                 # the cursor, 0 to 5
+	cmpwi 4,0x25
+	beq 5f
+	cmpwi 4,0x28
+	bne 9f
+	# the cursor has moved. A page may have empty places at its end
+	cmpwi 6,0
+	beq 3f
+	lbz 9,count-vars(12)
+	mulli 10,6,6
+	subi 10,10,6
+	subf 9,10,9                     # stadiums from this page on
+	cmpw 8,9
+	blt 3f
+	lis 10,0x803D
+	lbz 10,-0x4328(10)              # 0x803CBCD8: R is rolling
+	cmpwi 10,0
+	beq 2f
+1:	subf 8,9,8                      # rolling: any other place
+	cmpw 8,9
+	bge 1b
+	b 3f
+2:	lbz 10,last-vars(12)            # left from the first place: the last one. Else right past the last one: the first
+	cmpwi 8,5
+	li 8,0
+	bne 3f
+	cmpwi 10,0
+	bne 3f
+	subi 8,9,1
+3:	stw 8,0x0C34(7)
+	stb 8,last-vars(12)
+	b 9f
+	# chosen
+5:	li 9,0
+	cmpwi 6,0
+	beq 6f
+	sth 9,STADIUM(5)                # and VARIANT: Rio's option for the night has just set it
+	mulli 9,6,6
+	subi 9,9,5
+	add 9,9,8
+6:	stb 9,CHOICE(5)
+9:	stwu 1,-16(1)                   # the replaced instruction
+	b back_code
+
+# ---- r9 = CHOICE. "Equal" if it does not count: none, or another mode, stadium or time of day. Uses r10
+choice:	lis 10,0x800F
+	subi 10,10,0x7904
+	lbz 9,CHOICE(10)
+	lwz 10,MODE(10)                 # the bytes 7, 8, 9 and 10: all but the second must be 0
+	cmpwi 1,9,0
+	rlwinm. 10,10,0,16,7
+	crorc 2,6,2
+	blr
+
+# ---- a file is loaded. r3 = its entry. Free: r0, r9 to r12. The game has saved lr
+	.global on_file
+on_file:
+	mr 24,3                         # the replaced instruction
+	bl choice
+	beq 9f
+	lis 12,tables@ha
+	addi 12,12,tables@l
+	lwz 11,8(3)                     # where it stands on the disc
+	lwz 10,park-tables(12)
+	cmpw 10,11
+	bne 1f
+	slwi 9,9,4
+	add 24,12,9                     # entry 1 to 10
+	b 9f
+1:	lwz 10,things-tables(12)
+	cmpw 10,11
+	bne 9f
+	mr 24,12                        # entry 0
+9:	b back_file
+
+# ---- a stream is opened. r25 = its description, r31 = the stream. Free: r0, r3 to r12. The game has saved lr
+	.global on_music
+on_music:
+	stw 29,0x718(30)                # the replaced instruction
+	lis 3,0x800F
+	subi 3,3,0x784C                 # 0x800E87B4: the music of Mario Stadium
+	cmpw 3,25
+	bne 9f
+	bl choice
+	bne 1f
+	li 9,0                          # the game's own piece. The file is longer than that now, so it needs its length as well
+1:	lis 12,music@ha
+	lwz 4,music@l(12)               # every piece is as long as the game's own, which comes first
+	mullw 9,9,4
+	lwz 5,0x40(31)                  # where the file starts on the disc
+	add 5,5,9
+	stw 5,0x40(31)
+	stw 4,0x44(31)
+9:	b back_music
+
+# ---- once per frame
+	.global on_frame
+on_frame:
+	stwu 1,-64(1)
+	mflr 0
+	stw 0,68(1)
+	stmw 24,24(1)
+	stw 3,8(1)
+	lis 31,vars@ha
+	addi 31,31,vars@l
+	lis 30,0x800F
+	subi 30,30,0x7904               # the settings
+	lis 29,0x803C
+	addi 29,29,0x66B0               # the steps of the menu
+	lwz 5,MENU(30)
+	xoris 5,5,RUNNING
+	cmplwi 5,START
+	bne 1f
+	li 0,0
+	stb 0,CHOICE(30)                # the main menu: nothing of the last game stays
+	b leave
+1:	cmplwi 7,5,PARKS                # cr7: equal = Select Ball Park
+	beq 7,2f
+	cmplwi 5,RULES
+	bne leave
+2:	lbz 0,MODE(30)
+	cmpwi 0,0
+	bne leave
+	# the list of the menu's pictures: the file with the tag 6
+	lis 5,0x8024
+	subi 5,5,0x2942                 # tags, 0x8023D6C0, minus one step
+	lis 6,0x803C
+	addi 6,6,0x4BD8                 # files, 0x803C4BE0 + 0x34, minus one step
+	li 0,20
+	mtctr 0
+3:	lhau 0,2(5)
+	lwzu 27,0x3C(6)
+	cmpwi 0,6
+	beq 4f
+	bdnz 3b
+	b leave
+4:	addi 26,27,4                    # r27 = the list, r26 = its first row: pixels, palette, 32 bytes a row
+	lwz 0,31*32(26)
+	addis 5,27,SECOND_VIEWS@ha
+	addi 5,5,SECOND_VIEWS@l
+	lbz 25,page-vars(31)            # r25 = the page
+	cmplw 0,5
+	blt 5f
+	li 25,0                         # a new copy of the file: the first page
+	stb 25,page-vars(31)
+5:	# Bowser's Castle may still be locked. That must not hold for the sixth place of a new page
+	lis 5,0x8036
+	addi 5,5,0x1C15
+	lbz 0,0(5)
+	bne 7,6f
+	cmpwi 25,0
+	beq 6f
+	cmpwi 0,0
+	bne 7f
+	li 0,2
+	stb 0,0(5)
+	b 7f
+6:	cmpwi 0,2
+	bne 7f
+	li 0,0
+	stb 0,0(5)
+7:	bne 7,leave                     # the rest is for Select Ball Park
+
+	lbz 0,DONE(29)
+	cmpwi 0,1
+	bne leave                       # the disc is still busy
+	lbz 4,loading-vars(31)
+	cmpwi 4,0
+	beq wait
+	# the pictures of a page are here
+	subi 25,4,1
+	addi 3,31,pages-vars
+	lwz 0,READING(29)
+	cmpw 0,3
+	bne load                        # something else was read instead: once more
+	addi 3,27,BLOCK
+	lwz 4,scratch-vars(31)
+	lis 5,BLOCK_SIZE@ha
+	addi 5,5,BLOCK_SIZE@l
+	bl memcpy
+	addi 3,27,BLOCK
+	lis 4,BLOCK_SIZE@ha
+	addi 4,4,BLOCK_SIZE@l
+	bl DCFlushRange
+	# a new page has one preview for each stadium instead of three
+	addi 5,26,30*32
+	addi 6,31,owners-vars-1
+	li 7,-1
+	li 9,12
+	mtctr 9
+2:	addi 7,7,1
+	lbzu 8,1(6)
+	addis 9,27,FIRST_VIEW@ha
+	addi 9,9,FIRST_VIEW@l
+	cmpwi 25,0
+	bne 3f
+	mr 8,7
+	addis 9,27,SECOND_VIEWS@ha
+	addi 9,9,SECOND_VIEWS@l
+3:	mulli 8,8,VIEW>>8
+	slwi 8,8,8
+	add 9,9,8
+	stwu 9,32(5)
+	bdnz 2b
+	li 0,0
+	stb 25,page-vars(31)
+	stb 0,loading-vars(31)
+	sth 0,LOCKED(29)
+	# the cursor must not stand on an empty place
+	cmpwi 25,0
+	beq leave
+	lbz 5,count-vars(31)
+	mulli 6,25,6
+	subi 6,6,5
+	subf 5,6,5                      # the last place
+	lis 7,0x8075
+	lwz 8,0x0C34(7)
+	stb 8,last-vars(31)
+	cmpw 8,5
+	ble leave
+	stw 5,0x0C34(7)
+	li 3,0
+	li 4,0x28
+	bl updateCharacterSelectProcessCode
+	b leave
+
+wait:	# for a button, while nothing moves
+	lhz 0,MENU+4(30)
+	cmpwi 0,2
+	bne leave
+	lbz 0,PROCESS(29)
+	lhz 5,LOCKED(29)
+	lis 6,0x803D
+	lbz 6,-0x4328(6)                # R is rolling
+	or 0,0,5
+	or. 0,0,6
+	bne leave
+	li 4,0
+	lis 5,0x8035
+	addi 5,5,0x3098                 # the controllers of the two sides
+	li 6,2
+1:	lbz 7,0(5)
+	lbz 0,PLAYERS(30)
+	cmpw 0,7
+	beq 2f
+	lbz 0,PLAYERS+1(30)
+	cmpw 0,7
+	bne 3f
+2:	cmplwi 7,3
+	bgt 3f
+	slwi 7,7,5
+	addis 7,7,0x803C
+	lhz 7,0x77BA(7)                 # what was pressed now
+	or 4,4,7
+3:	addi 5,5,1
+	subic. 6,6,1
+	bne 1b
+	lbz 6,pages_last-vars(31)
+	andi. 0,4,4                     # down
+	beq 4f
+	addi 25,25,1
+	cmpw 25,6
+	bgt 7f
+	b 6f
+4:	andi. 0,4,8                     # up
+	beq 5f
+	subic. 25,25,1
+	bge 6f
+	mr 25,6
+	b 6f
+5:	andi. 0,4,0x200                 # B on a new page: back to the first
+	beq leave
+	cmpwi 25,0
+	beq leave
+7:	li 25,0
+6:	li 3,0x1B7                      # the sound of the cursor
+	lis 4,0x8010
+	lbz 4,-0x45C(4)
+	li 5,0x3F
+	li 6,0
+	bl sndFXStartEx
+	addi 0,25,1
+	stb 0,loading-vars(31)
+	li 0,0x101
+	sth 0,LOCKED(29)
+load:	# into free memory first, so that a page changes at once
+	lwz 5,FREE(29)
+	addis 5,5,0x10
+	rlwinm 4,5,0,0,26
+	stw 4,scratch-vars(31)
+	mulli 5,25,STEP
+	slwi 5,5,10
+	lwz 6,first-vars(31)
+	add 5,5,6
+	addi 3,31,pages-vars
+	stw 5,8(3)
+	li 5,1
+	li 6,0
+	bl ARAMTransfer
+leave:	lwz 3,8(1)
+	li 4,16                         # as at the hooked place
+	lmw 24,24(1)
+	lwz 0,68(1)
+	mtlr 0
+	addi 1,1,64
+	b initDrawCallbackList
+
+	.balign 4
+vars:
+page:	.byte 0                         # 0 = the page of the game
+loading: .byte 0                        # 1 + the page that is being read
+last:	.byte 0                         # where the cursor was
+	.balign 4
+scratch: .long 0
+owners:	.byte 0,1,1,2,3,4,5,0,2,3,4,5   # whose the second and third previews are, in the order of the file
+	.balign 4
+park:	.long 0x06CFD000                # Mario Stadium in the day
+things:	.long 0x07684800                # its sea, boat and palm trees
+pages:	.long 0,BLOCK_SIZE,0,BLOCK_SIZE # the entry for them. Not packed
+	.global fill
+fill:	# the rest is for the program
+music:	.long 0                         # length of a piece of music
+count:	.byte 0                         # stadiums
+pages_last: .byte 0                     # new pages
+	.balign 4
+tables:	.space 11*16                    # the things of Mario Stadium, invisible; then the stadiums
+first:	.long 0                         # the pictures of the game's own page on the disc. Those of the new pages follow
+	.global end
+end:

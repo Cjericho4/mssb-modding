@@ -20,7 +20,7 @@ fn asset(url: &str) -> Option<(&'static str, &'static [u8])> {
         "/style.css" => ("text/css", include_bytes!("../ui/style.css")),
         "/Inter-Regular.ttf" => ("font/ttf", include_bytes!("../ui/Inter-Regular.ttf")),
         "/Inter-SemiBold.ttf" => ("font/ttf", include_bytes!("../ui/Inter-SemiBold.ttf")),
-        "/Rajdhani-Bold.ttf" => ("font/ttf", include_bytes!("../ui/Rajdhani-Bold.ttf")),
+        "/Rajdhani-Bold.ttf" => ("font/ttf", crate::font::RAJDHANI),
         _ => return None,
     })
 }
@@ -249,12 +249,12 @@ impl Server {
     }
     fn build(&self, v: &Value) -> Res<Value> {
         let keys: Vec<&str> = v["characters"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).collect();
-        let park = Some(text(v, "stadium")).filter(|t| !t.is_empty()).map(stadium::find).transpose()?;
+        let parks = v["stadiums"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).map(stadium::find).collect::<Res<Vec<_>>>()?;
         let o = make::Order {
             baseball: text(v, "baseball").into(),
             sluggers: text(v, "sluggers").into(),
-            characters: if keys.is_empty() && park.is_some() { vec![] } else { make::pick(&keys.join(","))? },
-            stadium: park,
+            characters: if keys.is_empty() && !parks.is_empty() { vec![] } else { make::pick(&keys.join(","))? },
+            stadiums: if parks.is_empty() { make::Stadiums::None } else { make::Stadiums::Pages(parks) },
             music: v["music"] != false,
             hitboxes: v["hitboxes"] != false,
             sounds: v["sounds"] != false,

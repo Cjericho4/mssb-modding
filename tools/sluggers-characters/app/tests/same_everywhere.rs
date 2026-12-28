@@ -149,6 +149,47 @@ fn text_of_numbers() {
 }
 /// The functions of the system's own mathematics give other last digits on other systems.
 #[test]
+fn letters_and_views() {
+    use sluggers::font::{Font, Ink, RAJDHANI};
+    use sluggers::park::{Object, Part, Picture as Entry};
+    use sluggers::view::{Camera, take};
+    let mut ink = Ink::new(200, 24);
+    ink.write(&Font::new(RAJDHANI), "Luigi's Mansion", [100.0, 18.0], 22.0, 1.3, 194.0);
+    is("letters", bits(ink.px.iter().map(|x| snap(*x))), "b900ea9feb1a8262");
+    // a level floor with a picture on it, looked at from above
+    let mut o = sluggers::bytes::Out::default();
+    let p = picture(16, 16, 9);
+    o.h(1).zeros(30);
+    o.put32(4, 32);
+    o.put32(12, 16 << 16 | 16);
+    o.0[27] = 14;
+    o.bytes(&compress(&Img::from(&p)));
+    assert_eq!(Entry::read(&o.0, 0).pixels(&o.0).unwrap().w, 16);
+    let corner = |i: u32| {
+        let mut c = [0; 10];
+        (c[0], c[1], c[2]) = (i, i % 2, i);
+        c
+    };
+    let floor = Object {
+        parts: vec![Part {
+            mode: 0x374,
+            shadow: false,
+            ops: vec![0],
+            masks: vec![false],
+            tex: vec![0],
+            tris: vec![[corner(0), corner(1), corner(2)], [corner(2), corner(1), corner(3)]],
+        }],
+        points: vec![[-20.0, 0.0, -20.0], [-20.0, 0.0, 60.0], [20.0, 0.0, -20.0], [20.0, 0.0, 60.0]],
+        colour_format: 0,
+        colours: vec![[255, 255], [0x84, 0x10]],
+        coords: vec![vec![[0.0, 0.0], [0.0, 8.0], [4.0, 0.0], [4.0, 8.0]]],
+    };
+    let v = take(&[floor], &o.0, &Camera { eye: [0.0, -10.0, -10.0], look: [0.0, 0.0, 20.0], half: 1.0 }, 64, 40).unwrap();
+    // the floor is seen from above, and nothing is above the horizon
+    assert!(v.px[36 * 64 + 32] != [0, 0, 0, 255] && v.px[32] == [0, 0, 0, 255]);
+    is("view", sha(v.px.as_flattened())[..16].into(), "35f700e739e7eba0");
+}
+#[test]
 fn no_mathematics_from_the_system() {
     for f in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap().flatten() {
         let text = std::fs::read_to_string(f.path()).unwrap();
