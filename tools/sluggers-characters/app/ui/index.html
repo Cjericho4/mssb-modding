@@ -55,10 +55,15 @@
   </section>
 
   <section aria-labelledby="h3">
-    <h2 id="h3">Stadium</h2>
-    <p class="lead">For the mod: choose the stadium that takes the place of Mario Stadium in the day. For a mod with only the stadium, choose None under Characters.</p>
-    <div class="stadiums" id="stadiums" role="radiogroup" aria-labelledby="h3"></div>
-    <label class="tick"><input type="checkbox" id="music" checked> With its own music</label>
+    <h2 id="h3">Stadiums</h2>
+    <p class="lead">For the mod: they get pages of their own on Select Ball Park. The game's own stadiums stay as they are. For a mod with only stadiums, choose None under Characters. Each stadium takes about a minute to build.</p>
+    <div class="bar">
+      <button id="parks-all">All ten</button>
+      <button id="parks-none">No stadium</button>
+      <span id="parks" role="status"></span>
+    </div>
+    <div class="stadiums" id="stadiums" role="group" aria-labelledby="h3"></div>
+    <label class="tick"><input type="checkbox" id="music" checked> With their own music</label>
   </section>
 
   <section class="two" aria-label="What to make">
@@ -76,7 +81,7 @@
     </div>
     <div class="card">
       <h2>Build the mod</h2>
-      <p>Puts the chosen characters on a second page of the team screen, for Project Rio, with their own voices. Nobody is replaced. The chosen stadium takes the place of Mario Stadium.</p>
+      <p>Puts the chosen characters on a second page of the team screen, for Project Rio, with their own voices. The chosen stadiums get pages of their own too. Nobody and nothing is replaced.</p>
       <label class="tick"><input type="checkbox" id="hitboxes" checked> New hitboxes</label>
       <label class="tick"><input type="checkbox" id="voices" checked> Their own voices</label>
       <small>Everybody in an online game needs the same settings.</small>
@@ -93,7 +98,7 @@
         <ul>
           <li><b>"No Game Mode" only.</b> Never ranked games, leagues or public statistics: Rio saves the character that a new one is based on.</li>
           <li>New characters cannot be captains.</li>
-          <li>A stadium replaces Mario Stadium in the day. The menu still shows Mario Stadium. The new music plays there at night too. Nothing moves in the new stadium. The minigames in Mario Stadium lose their water.</li>
+          <li>A new stadium is played in the day only, and nothing moves in it. For Rio's statistics it is Mario Stadium.</li>
           <li>RetroAchievements hardcore mode switches the mod off.</li>
           <li>Fielding and dives with the new hitboxes were not tested in Rio itself.</li>
         </ul>
