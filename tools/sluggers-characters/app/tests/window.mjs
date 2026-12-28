@@ -108,6 +108,17 @@ try {
   assert.equal((await run(park)).build, 'Build the mod with Daisy Cruiser');
   await run(() => { document.getElementById('pick-mod').click(); document.querySelector('#stadiums label').click(); });
   assert.equal((await run(park)).build, 'Build the mod with 17');
+  // the colours that can be picked: one rule at a time, and as before unless somebody says so
+  const rule = () => [...document.querySelectorAll('#picks [name=picks]')].map(i => i.value + (i.checked ? ' on' : ''));
+  assert.deepEqual(await run(rule), ['mixed on', 'superstar', 'sluggers']);
+  await run(() => document.querySelector('#picks [value=sluggers]').click());
+  assert.deepEqual(await run(rule), ['mixed', 'superstar', 'sluggers on']);
+  // the box for the Yoshis belongs to one of them, and is off unless somebody says so
+  const yoshi = () => { const y = document.getElementById('one-yoshi'); return [y.checked, y.disabled]; };
+  assert.deepEqual(await run(yoshi), [false, true]);
+  await run(() => document.querySelector('#picks [value=superstar]').click());
+  assert.deepEqual(await run(yoshi), [false, false]);
+  await run(() => document.querySelector('#picks [value=mixed]').click());
   // every button that chooses something opens the folder list
   const names = await run(() => [...document.querySelectorAll('[data-choose]')].map(b => b.dataset.choose));
   assert.deepEqual([...names].sort(), ['baseball', 'edited', 'exports', 'mod', 'sluggers', 'tool']);

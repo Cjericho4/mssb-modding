@@ -8,7 +8,7 @@ static HEAP: mimalloc::MiMalloc = mimalloc::MiMalloc;
 use serde_json::{Value, json};
 use sluggers::fail::*;
 use sluggers::image::{self, Kind};
-use sluggers::{dolphin, edited, export, make, names, sluggers as wii, stadium, workers};
+use sluggers::{dolphin, edited, export, make, names, picks, sluggers as wii, stadium, workers};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -34,10 +34,15 @@ Both discs are only read. The program never uses the internet.
              --jobs N                       characters at a time
   build   MSSB SLUGGERS                     make the mod for Project Rio. The order of the discs does not matter
              --out FOLDER                   default: custom_characters
-             --characters all|none|NAME,NAME   default: all 17. \"none\" only with a stadium
+             --characters all|none|NAME,NAME   default: all 17. \"none\" only with a stadium or \"--picks sluggers\"
              --stadium NAME                 this stadium takes the place of Mario Stadium in the day. Its music comes along.
                                             This changes the match code
              --no-music                     with --stadium: keep the music of Mario Stadium. This changes the match code
+             --picks mixed|superstar|sluggers   who can be picked on the team screen, by both teams together. This changes the match code
+                                            superstar: one colour of each character. sluggers: every colour once
+                                            mixed (default): every colour once for the new characters, one colour for the others
+             --one-yoshi                    with --picks superstar: the coloured Yoshis are colours of the game's own Yoshi, so only one
+                                            of them all can be picked. This changes the match code
              --stock-hitboxes               leave out the new hitboxes. This changes the match code
              --no-sounds                    leave out their voices: they speak like the characters whose places they take.
                                             This changes the match code
@@ -342,11 +347,15 @@ fn export_(l: &Line) -> Res<(i32, Value)> {
 fn kind(v: &Value) -> String {
     let park =
         v["stadium"].as_str().map_or(String::new(), |s| format!("{s} for Mario Stadium, {}", if v["stadium_music"] == true { "with its music" } else { "without its music" }));
+    let picks = v["picks"].as_str().filter(|p| *p != "mixed").map_or(String::new(), |p| {
+        format!("picks as in {}{}", if p == "sluggers" { "Super Sluggers" } else { "Superstar Baseball" }, if v["one_yoshi"] == true { " with one Yoshi" } else { "" })
+    });
+    let rest = [park, picks].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", ");
     if v["characters"].as_array().is_none_or(Vec::is_empty) {
-        return park;
+        return rest;
     }
     let (h, s) = (if v["new_hitboxes"] == true { "new" } else { "stock" }, if v["own_voices"] == true { "their own" } else { "the old" });
-    format!("{h} hitboxes, {s} voices{}{park}", if park.is_empty() { "" } else { ", " })
+    format!("{h} hitboxes, {s} voices{}{rest}", if rest.is_empty() { "" } else { ", " })
 }
 /// The voices that the person changed, one line per voice family.
 fn changed(l: &Line, v: &Value) {
@@ -364,6 +373,8 @@ fn build(l: &Line) -> Res<(i32, Value)> {
         characters: make::pick(l.get("--characters").unwrap_or("all"))?,
         stadium: l.get("--stadium").map(stadium::find).transpose()?,
         music: l.get("--no-music").is_none(),
+        picks: picks::Rule::find(l.get("--picks").unwrap_or("mixed"))?,
+        one_yoshi: l.get("--one-yoshi").is_some(),
         hitboxes: l.get("--stock-hitboxes").is_none(),
         sounds: l.get("--no-sounds").is_none(),
         edited: edited::folder(l.get("--edited-sounds"), l.get("--no-sounds").is_none())?,
@@ -455,7 +466,14 @@ const COMMANDS: [Command; 10] = [
     ("stadiums", 0, 0, &[], &[], stadiums),
     ("export", 2, 99, &["--out", "--clips", "--fps", "--bat", "--glove", "--jobs", "--dolphin-tool"], &["--no-sounds"], export_),
     ("sounds", 2, 99, &["--out", "--jobs", "--dolphin-tool"], &[], sounds),
-    ("build", 2, 2, &["--out", "--characters", "--stadium", "--edited-sounds", "--numbers", "--jobs", "--dolphin-tool"], &["--stock-hitboxes", "--no-sounds", "--no-music"], build),
+    (
+        "build",
+        2,
+        2,
+        &["--out", "--characters", "--stadium", "--picks", "--edited-sounds", "--numbers", "--jobs", "--dolphin-tool"],
+        &["--stock-hitboxes", "--no-sounds", "--no-music", "--one-yoshi"],
+        build,
+    ),
     ("verify", 1, 999, &[], &[], verify),
     ("remove", 1, 1, &[], &[], remove),
     ("numbers", 1, 1, &[], &[], numbers),

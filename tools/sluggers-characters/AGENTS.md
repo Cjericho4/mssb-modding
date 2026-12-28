@@ -60,7 +60,7 @@ If there is no Dolphin, ask your human for one of these:
 - In Dolphin, right-click Mario Super Sluggers, Convert File, format RVZ, compression Zstandard. The program reads the new `.rvz` without any tool. This does not work in Project Rio: it hides Wii games.
 - For a `.wbfs` or `.ciso` file, Dolphin does not offer Convert File. There: right-click the game, Properties, Filesystem, right-click the disc, Extract Entire Disc. Give the program that folder.
 
-With DolphinTool, `.wbfs` (also split into `.wbf1` and so on: give the `.wbfs`) and `.ciso` work like an `.iso` since version 2.1.1. Older versions failed on them, or a box asked "Ignore and continue?". Update the program then. 2.1.0 to 2.2.0 make the same mod if it has no stadium, with the same match codes: they play together, and nobody has to build again.
+With DolphinTool, `.wbfs` (also split into `.wbf1` and so on: give the `.wbfs`) and `.ciso` work like an `.iso` since version 2.1.1. Older versions failed on them, or a box asked "Ignore and continue?". Update the program then. 2.1.0 to 2.3.0 make the same mod if it has no stadium and no `--picks`, with the same match codes: they play together, and nobody has to build again.
 
 **3. Find characters**
 
@@ -112,7 +112,7 @@ How to put edited sounds into the mod: step 4c, `--edited-sounds`.
 sluggers-characters build "MSSB.iso" "SLUGGERS.iso" --out "MOD" --json
 ```
 
-The two discs may be given in either order. Options: `--characters "funky,kritter"` (default: all 17), `--stock-hitboxes` (leaves the new hitboxes out; changes the match code), `--no-sounds` (leaves the new voices out: they speak like the characters whose places they take; changes the match code), `--edited-sounds FOLDER` (see below), `--stadium NAME` (see below), `--numbers FILE`, `--dolphin-tool PATH`. It takes about 3 seconds from an unpacked folder, 8 from an `.iso` and 14 from a `.wbfs`, on a desktop computer with 12 cores and Linux, and about 1 GB of memory.
+The two discs may be given in either order. Options: `--characters "funky,kritter"` (default: all 17), `--stock-hitboxes` (leaves the new hitboxes out; changes the match code), `--no-sounds` (leaves the new voices out: they speak like the characters whose places they take; changes the match code), `--edited-sounds FOLDER` (see below), `--stadium NAME` (see below), `--picks RULE` (see below), `--numbers FILE`, `--dolphin-tool PATH`. It takes about 3 seconds from an unpacked folder, 8 from an `.iso` and 14 from a `.wbfs`, on a desktop computer with 12 cores and Linux, and about 1 GB of memory.
 
 ```
 {"ok": true, "folder": "MOD", "match_code": "0F338AAC", "characters": [...], "new_hitboxes": true, "own_voices": true, "edited_sounds": [], "notes": [], "differs_from_reference": [], "warnings": [], "exit_code": 0}
@@ -123,6 +123,13 @@ All 17 characters give `0F338AAC`, `646E89FF` with `--stock-hitboxes`, or `E8586
 If `differs_from_reference` is not empty, this computer got other results than the makers of the program. Playing alone is fine. Report it, and do not use it online unless the match codes are equal.
 
 **A stadium:** `--stadium daisy-cruiser` puts that stadium of Super Sluggers in the place of Mario Stadium. `sluggers-characters stadiums --json` lists the ten names. `--characters none` makes a mod with only the stadium. Its music comes along, unless you add `--no-music`; the answer says so in `stadium_music`. The match code is another one then. The answer has `stadium` (its name, or null) and `stadium_quality`: how close the coarsest picture is to the original, in decibels. Above 32 nobody sees a difference, 99 means unchanged.
+
+**Which colours can be picked:** `--picks RULE`, for both teams together. Every rule but `mixed` changes the match code, and the answer has it in `picks`.
+
+- `mixed` (default, as in older versions): every colour of a new character once, one colour of a character of the older game.
+- `superstar`: one colour of each character, as in the older game. One Kritter, one coloured Yoshi, and the game's own green Yoshi besides. With `--one-yoshi` the green one counts as a colour too: only one of them all. The answer has it in `one_yoshi`.
+- `sluggers`: every colour of each character once, as in Super Sluggers. Also Toads, Hammer, Fire and Boomerang Bro, Nokis and so on. Works with `--characters none` and without a stadium too.
+- The same colour twice, or Mario on both teams: that is what the Gecko code "All Duplicate Characters" is for. It works with every rule and switches the rule off while it is on.
 
 **Edited sounds:** `--edited-sounds "OUT"`, with exactly the folder that `export` or `sounds` wrote, the one that holds `74_funky_kong` and so on. Not together with `--no-sounds`.
 

@@ -28,6 +28,7 @@ pub mod names;
 pub mod num;
 pub mod pack;
 pub mod park;
+pub mod picks;
 pub mod pictures;
 pub mod rig;
 pub mod server;

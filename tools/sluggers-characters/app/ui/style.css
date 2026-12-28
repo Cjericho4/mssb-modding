@@ -53,6 +53,9 @@ details .list { margin-top: 8px; }
 .card .bar { margin-top: 0; }
 .tick { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
 .tick input { align-self: center; }
+.stadiums.wide { grid-template-columns: 1fr; }
+.stadiums .below { margin-left: 28px; }
+.stadiums .below:has(:disabled) { opacity: .55; cursor: default; }
 .stadiums + .tick { margin-top: 12px; }
 .where { font-size: 14px; }
 .why { color: var(--ink-2); font-size: 14px; min-height: 21px; }

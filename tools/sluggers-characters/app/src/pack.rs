@@ -4,6 +4,7 @@
 use crate::baseball::{Disc, Entry, PARK, PROPS, ZZZZ_SIZE};
 use crate::bytes::*;
 use crate::fail::*;
+use crate::picks::{self, Rule};
 use crate::sounds;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
@@ -146,7 +147,7 @@ fn wrong(name: &str, what: &str) -> Fail {
 }
 
 /// A character's record for the menu code: pictures, changed numbers, chemistry.
-fn definition(r: &Row, page: u8, cell: u8, art: usize, names: &[&str], stock: &[u8]) -> Res<Vec<u8>> {
+fn definition(r: &Row, rule: Rule, page: u8, cell: u8, art: usize, names: &[&str], stock: &[u8]) -> Res<Vec<u8>> {
     let s = &r.numbers["numbers"];
     let num = |v: &Value, what: &str| v.as_u64().filter(|x| *x < 256).map(|x| x as u8).ok_or_else(|| wrong(&r.name, &format!("\"{what}\" must be a whole number from 0 to 255")));
     let side = |k: &str| match s[k].as_str() {
@@ -196,7 +197,15 @@ fn definition(r: &Row, page: u8, cell: u8, art: usize, names: &[&str], stock: &[
     }
     let b = r.base;
     let mut o = Out::default();
-    o.b(b).b(cell as usize).b(page as usize).b(patch.len()).b(most as usize).b(r.group.0 as usize).b(r.group.1 as usize).b(usize::from(r.group.0 > 0)).w(art);
+    o.b(b)
+        .b(cell as usize)
+        .b(page as usize)
+        .b(patch.len())
+        .b(most as usize)
+        .b(r.group.0 as usize)
+        .b(r.group.1 as usize)
+        .b(usize::from(r.group.0 > 0 && rule != Rule::Superstar))
+        .w(art);
     for v in [153 + b, if b < 29 { b } else { b + 28 }, 4 + b, 30 + b, 53 + b] {
         o.h(v);
     }
@@ -246,8 +255,9 @@ fn squares(class: u64) -> Vec<u8> {
     std::iter::once(empty).chain(rest).collect()
 }
 
-/// The lines that put the loader into memory. `menu`: the sound file of the menus with the new voices, if there are any.
-fn loader(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc) -> Res<Vec<String>> {
+/// The lines that put the loader into memory, and the square of the coloured Yoshis. `menu`: the sound file of the menus with the new voices,
+/// if there are any.
+fn loader(rows: &[Row], rule: Rule, bin: &[u8], menu: Option<&Entry>, disc: &Disc) -> Res<(Vec<String>, Option<picks::Square>)> {
     let n = rows.len();
     let names: Vec<&str> = rows.iter().map(|r| &r.name[..]).collect();
     let l: Value = serde_json::from_str(include_str!("../data/loader.json")).expect("the loader");
@@ -278,7 +288,7 @@ fn loader(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc) -> Res<Ve
         t.w(r.base).zeros(60);
     }
     let (mut used, mut at): (Vec<(u8, u8)>, HashMap<u8, (u8, u8)>) = Default::default();
-    let (mut defs, mut art, mut pages) = (vec![], vec![], 0);
+    let (mut defs, mut art, mut pages, mut yoshi) = (vec![], vec![], 0, None);
     for r in rows {
         // a colour group has one square, in the block of its first colour
         let first = rows.iter().find(|x| r.group.0 > 0 && x.group == (r.group.0, 0)).unwrap_or(r);
@@ -290,7 +300,10 @@ fn loader(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc) -> Res<Ve
         used.push((p, cell));
         at.insert(r.group.0, (p, cell));
         pages = pages.max(p as usize + 1);
-        defs.extend(definition(r, p, cell, art.len(), &names, &disc.chemistry(r.base)?)?);
+        if r.base == picks::YOSHI as usize {
+            yoshi = Some((p, cell));
+        }
+        defs.extend(definition(r, rule, p, cell, art.len(), &names, &disc.chemistry(r.base)?)?);
         if r.art.len() > 0x2400 {
             return fault(format!("{}: the menu pictures are too big", r.name));
         }
@@ -309,7 +322,7 @@ fn loader(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc) -> Res<Ve
     }
     t.bytes(&defs);
     t.bytes(&art);
-    let code = block.len() + code;
+    let (code, state) = (block.len() + code, block.len() + s);
     let mut o = Out(block);
     o.bytes(&t.0);
     o.align(4);
@@ -390,11 +403,14 @@ fn loader(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc) -> Res<Ve
     let sum = o.0.chunks(4).fold(0u32, |x, w| x.rotate_left(5).wrapping_add(u32be(w, 0)));
     o.put32(size + 0x14, sum as usize);
     let main = int(&l["main"]);
-    Ok(vec![
+    // the number of the page is the 4th byte of the loader's state, see `State` in page.c
+    let yoshi = yoshi.map(|(page, cell)| picks::Square { page, cell, shown: there(state) + 3 });
+    let lines = vec![
         format!("<memory offset=\"0x80000034\" value=\"{base:08X}\"/>"),
         format!("<memory offset=\"0x{base:08X}\" value=\"{}\"/>", hex(&o.0).to_uppercase()),
         format!("<memory offset=\"0x{main:08X}\" value=\"{:08X}\" original=\"{:08X}\"/>", jump(main, r("entry")), word(main)),
-    ])
+    ];
+    Ok((lines, yoshi))
 }
 /// Where the game draws the players in a match, after the stadium and before the ball and its markers.
 const PLAYERS: u32 = 0x8001EED8;
@@ -432,10 +448,10 @@ fn marker(disc: &Disc) -> Vec<String> {
 }
 /// The music of Mario Stadium, day and night.
 const MUSIC: &str = "/snd/my_snd_h/mario_01_h.adp";
-/// The mod for characters, for a stadium, or for both.
-pub fn assemble(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc, park: Option<&Park>) -> Res<Mod> {
+/// The mod for characters, for a stadium, or for both. `one_yoshi`: with `Rule::Superstar`, the game's own Yoshi counts as one of the coloured ones.
+pub fn assemble(rows: &[Row], rule: Rule, one_yoshi: bool, bin: &[u8], menu: Option<&Entry>, disc: &Disc, park: Option<&Park>) -> Res<Mod> {
     let mut names: Vec<&str> = rows.iter().map(|r| &r.name[..]).collect();
-    let mut lines = vec![];
+    let (mut lines, mut yoshi) = (vec![], None);
     if let Some(p) = park {
         let text = |e: &Entry| e.map(|w| format!("{w:08X}")).concat();
         names.push(p.name);
@@ -449,8 +465,11 @@ pub fn assemble(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc, par
         }
     }
     if !rows.is_empty() {
-        lines.extend(loader(rows, bin, menu, disc)?);
+        let (l, square) = loader(rows, rule, bin, menu, disc)?;
+        lines.extend(l);
+        yoshi = square.filter(|_| one_yoshi);
     }
+    lines.extend(picks::lines(rule, yoshi.as_ref(), disc)?);
     let xml = format!(
         "<wiidisc version=\"1\">\n<!-- {}. custom.bin SHA-256 {}: two players with different characters do not pass Rio's NetPlay check. -->\n<id game=\"GYQE01\"/>\n<options><section name=\"Custom characters\"><option name=\"Custom characters\" default=\"1\"><choice name=\"On\"><patch id=\"customs\"/></choice></option></section></options>\n<patch id=\"customs\">\n<file disc=\"/ZZZZ.dat\" external=\"custom.bin\" offset=\"{ZZZZ_SIZE}\" resize=\"true\"/>\n{}\n</patch>\n</wiidisc>\n",
         names.join(", "),

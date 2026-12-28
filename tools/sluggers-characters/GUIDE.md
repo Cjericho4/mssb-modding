@@ -171,6 +171,24 @@ Choose one of the ten stadiums of Super Sluggers under *Stadium*, above *Build t
 - In Luigi's Mansion, the drop spot of a fly ball is shown on top of the tall grass.
 - The stadium and its music change the match code.
 
+### Character Selection Behavior
+
+*Character Selection Behavior*, below the characters, decides which colours of a character can be picked, by both teams together. In a terminal: `--picks`.
+
+| Choice | `--picks` | New characters | Characters of Superstar Baseball |
+|---|---|---|---|
+| Hybrid | `mixed` | every colour once | one colour |
+| MSSB | `superstar` | one colour: one Kritter, one coloured Yoshi | one colour |
+| MSS | `sluggers` | every colour once | every colour once: Toads, Bros, Nokis, Piantas, Koopas, Paratroopas, Magikoopas, Shy Guys, Dry Bones |
+
+- With *MSSB*, captain Yoshi and the coloured Yoshis are two characters: he and one of them can be picked. Tick *Treat Slugger's Yoshis as variants of captain Yoshi* below it (`--one-yoshi`), and only one of them all can be picked.
+- With *MSS*, a square stays open until all its colours are taken, and shows one that is still free. **L** goes to the next free one, also on a character who is already in the team.
+- *Random* never takes a second colour of a character of the older game. It does not take the new characters, as before.
+- Challenge mode stays as it is.
+- **The same character twice,** such as Mario on both teams: use the Gecko code "All Duplicate Characters". It works with all three choices. While it is on, everybody can be picked as often as you like.
+- All but the first change the match code.
+- For the last choice alone you need no new character and no stadium.
+
 ## 6. Play the mod
 
 1. In Rio: *Options, Configuration, Paths, Add*, and choose the folder that the program shows at the end.
@@ -179,11 +197,11 @@ Choose one of the ten stadiums of Super Sluggers under *Stadium*, above *Build t
 
 The normal entry still starts the normal game.
 
-**With friends:** everybody builds from their own discs, with the same version, the same characters and the same two settings (hitboxes and voices). If somebody uses edited sounds, everybody needs the same ones, see part 4. The program shows a **match code**. It must be the same for everybody. All 17 characters give `0F338AAC`. With "New hitboxes" switched off it is `646E89FF`, with "Their own voices" switched off `E8586004`.
+**With friends:** everybody builds from their own discs, with the same version, the same characters and the same settings (hitboxes, voices, character selection behavior). If somebody uses edited sounds, everybody needs the same ones, see part 4. The program shows a **match code**. It must be the same for everybody. All 17 characters give `0F338AAC`. With "New hitboxes" switched off it is `646E89FF`, with "Their own voices" switched off `E8586004`.
 
 **Version 2.1.0 does not play together with 2.0.2 or older ones,** because the mod has new voices now, and the bats of Tiny Kong and Wiggler are repaired: hers had holes, his had no handle. Everybody has to build again with 2.1.0 or newer.
 
-**Versions 2.1.0 to 2.2.0 play together, if the mod has no stadium.** They make exactly the same mod, with the same match codes. If you have a mod from one of them, keep it.
+**Versions 2.1.0 to 2.3.0 play together, if the mod has no stadium and *Character Selection Behavior* is *Hybrid*.** They make exactly the same mod, with the same match codes. If you have a mod from one of them, keep it.
 
 The folder and the place of the disc may be different on each computer.
 

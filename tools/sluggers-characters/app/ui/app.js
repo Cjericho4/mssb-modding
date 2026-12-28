@@ -35,6 +35,7 @@ function make(tag, text, more = {}) {
 
 // ---- characters ----
 const chosen = () => all.filter(c => c.box.checked);
+const picks = () => (document.querySelector('[name=picks]:checked') || { value: '' }).value;
 const stadium = () => document.querySelector('[name=stadium]:checked') || { value: '', title: '' };
 function show() {
   const c = chosen(), mods = c.filter(x => x.mod).length, park = stadium().title, wait = busy ? 'Something is running.' : '';
@@ -45,11 +46,12 @@ function show() {
   if (!$('voices').checked) $('edited').checked = false;
   $('edited').disabled = !$('voices').checked;
   $('edited-more').hidden = !$('edited').checked;
-  no('build', wait || (!(good.sluggers && good.baseball) && 'Needs both discs.') || (!mods && !park && 'Choose at least one of the 17, or a stadium.') || ($('edited').checked && !paths.edited && 'Choose the folder with your edited sounds.') || '');
+  no('build', wait || (!(good.sluggers && good.baseball) && 'Needs both discs.') || (!mods && !park && picks() !== 'sluggers' && 'Choose at least one of the 17, or a stadium.') || ($('edited').checked && !paths.edited && 'Choose the folder with your edited sounds.') || '');
   $('export').textContent = c.length > 1 ? `Export ${c.length} characters` : 'Export for Blender';
   $('sounds').textContent = c.length > 1 ? `Only the sounds of ${c.length}` : 'Only the sounds';
   $('build').textContent = mods ? `Build the mod with ${mods}${park ? ' and ' + park : ''}` : park ? 'Build the mod with ' + park : 'Build the mod';
   $('music').disabled = !park;
+  if ($('one-yoshi')) $('one-yoshi').disabled = picks() !== 'superstar';
   $('remove').disabled = busy;
 }
 function choose(f) { all.forEach(c => { c.box.checked = f(c); }); show(); }
@@ -195,7 +197,7 @@ const exporting = only => run(async () => {
 $('export').onclick = exporting(false);
 $('sounds').onclick = exporting(true);
 $('build').onclick = run(async () => {
-  await call('build', { sluggers: paths.sluggers, tool: paths.tool, baseball: paths.baseball, characters: chosen().filter(c => c.mod).map(c => c.mod), out: paths.mod, stadium: stadium().value, music: $('music').checked, hitboxes: $('hitboxes').checked, sounds: $('voices').checked, edited_sounds: $('edited').checked ? paths.edited : '' });
+  await call('build', { sluggers: paths.sluggers, tool: paths.tool, baseball: paths.baseball, characters: chosen().filter(c => c.mod).map(c => c.mod), out: paths.mod, stadium: stadium().value, music: $('music').checked, picks: picks(), one_yoshi: picks() === 'superstar' && $('one-yoshi').checked, hitboxes: $('hitboxes').checked, sounds: $('voices').checked, edited_sounds: $('edited').checked ? paths.edited : '' });
   const r = await follow('Building the mod');
   const code = make('div', '', { className: 'code' });
   code.append(make('b', r.match_code), make('span', 'Match code. Everybody in an online game needs the same one.'),
@@ -241,6 +243,15 @@ run(async () => {
     const l = make('label');
     l.append(make('input', '', { type: 'radio', name: 'stadium', value: s.id, title: s.id && s.name, checked: !s.id, onchange: show }), make('span', s.id === 'mario-stadium' ? 'Mario Stadium (Sluggers)' : s.name));
     $('stadiums').append(l);
+  }
+  for (const p of v.picks) {
+    const l = make('label');
+    l.append(make('input', '', { type: 'radio', name: 'picks', value: p.id, checked: p.id === 'mixed', onchange: show }), make('span', p.name));
+    $('picks').append(l);
+    if (p.id !== 'superstar') continue;
+    const y = make('label', '', { className: 'below' });
+    y.append(make('input', '', { type: 'checkbox', id: 'one-yoshi' }), make('span', "Treat Slugger's Yoshis as variants of captain Yoshi: If checked, the colored Yoshis will not be selectable if captain Yoshi is already selected and vice versa"));
+    $('picks').append(y);
   }
   setPath('exports', v.exports);
   setPath('mod', v.mod);
