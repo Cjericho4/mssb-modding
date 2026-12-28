@@ -116,7 +116,7 @@ fn damaged_files() {
         let mut f = good.clone();
         for _ in 0..1 + d() % 4 {
             let i = d() as usize % f.len();
-            f[i] = if d() % 3 == 0 { 0xFF } else { d() as u8 };
+            f[i] = if d().is_multiple_of(3) { 0xFF } else { d() as u8 };
         }
         if let Ok(s) = wav(&f) {
             samples(&s, 32000);

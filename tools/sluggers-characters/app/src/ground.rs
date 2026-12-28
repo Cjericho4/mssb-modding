@@ -102,7 +102,7 @@ fn around(faces: &[Face]) -> Res<Vec<Face>> {
     let reach = |w: f64| [-0.4, 0.1, 0.4].map(|k| ray(w, k)).into_iter().fold(0.0, f64::max);
     let mut out = vec![];
     // every 3 degrees. The foul lines, at 45 and 135, are among them
-    let step = |k: usize| if k % 15 == 0 { PI / 4.0 * (k / 15) as f64 } else { k as f64 * PI / 60.0 };
+    let step = |k: usize| if k.is_multiple_of(15) { PI / 4.0 * (k / 15) as f64 } else { k as f64 * PI / 60.0 };
     for (w, v) in (0..120).map(|k| (step(k), step(k + 1))) {
         let r = (0..9).map(|k| reach(w + (v - w) * k as f64 / 8.0 + 1e-6)).fold(f64::MAX, f64::min) - 3.0;
         if r <= 0.0 {

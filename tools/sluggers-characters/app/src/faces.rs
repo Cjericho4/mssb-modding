@@ -237,7 +237,7 @@ fn read_name(b: &[u8], c: usize) -> Ink {
     let mut o = r.pixels * 2;
     for (by, bx) in (0..r.h).step_by(8).flat_map(|y| (0..r.w).step_by(8).map(move |x| (y, x))) {
         for (y, x) in (by..by + 8).flat_map(|y| (bx..bx + 8).map(move |x| (y, x))) {
-            let v = if o % 2 == 0 { b[o / 2] >> 4 } else { b[o / 2] & 15 };
+            let v = if o.is_multiple_of(2) { b[o / 2] >> 4 } else { b[o / 2] & 15 };
             o += 1;
             if x < r.w && y < r.h {
                 g[y][x] = v;

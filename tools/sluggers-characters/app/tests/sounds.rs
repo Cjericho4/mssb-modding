@@ -20,7 +20,7 @@ fn wave(samples: usize, rate: usize, seed: u32) -> Vec<u8> {
     o.w(32).w(0).w(0x100).w(0);
     // the description: 8 bytes in front of it
     o.zeros(8);
-    o.b(2).b(0).b(1).b(rate >> 16).h(rate & 0xFFFF).h(0).w(0).w(samples / 14 * 16 + if samples % 14 > 0 { samples % 14 + 2 } else { 0 }).w(0x1C).w(0).w(0);
+    o.b(2).b(0).b(1).b(rate >> 16).h(rate & 0xFFFF).h(0).w(0).w(samples / 14 * 16 + if samples.is_multiple_of(14) { 0 } else { samples % 14 + 2 }).w(0x1C).w(0).w(0);
     o.w(0x20).w(0).w(0x28 + 8).w(0);
     o.0.resize(40 + 0x20, 0);
     o.w(0).w(0x28).zeros(32 - 24);
