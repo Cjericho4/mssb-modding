@@ -71,6 +71,12 @@ fn all_characters() {
     assert_eq!(l.iter().find(|c| c["number"] == 84).unwrap()["colour_of"], "Yoshi");
 }
 #[test]
+fn all_stadiums() {
+    let (code, v) = json(&["stadiums"]);
+    let l = v["stadiums"].as_array().unwrap();
+    assert_eq!((code, l.len(), l.iter().filter(|s| s["id"] == "daisy-cruiser" && s["name"] == "Daisy Cruiser").count()), (0, 10, 1));
+}
+#[test]
 fn clear_refusals() {
     let d = folder("refusals");
     let p = |n: &str| d.join(n).to_str().unwrap().to_string();
@@ -116,6 +122,8 @@ fn clear_refusals() {
         (&["sounds", &p("nowhere"), "74", "--jobs", "two"], 3, "above 0"),
         (&["build", &p("short.iso"), &p("nowhere"), "--edited-sounds", d.to_str().unwrap(), "--no-sounds", "--out", &p("o")], 3, "Leave out one of the two"),
         (&["build", &p("short.iso"), &p("nowhere"), "--edited-sounds", &p("none"), "--out", &p("o")], 3, "with edited sounds"),
+        (&["build", &p("short.iso"), &p("nowhere"), "--stadium", "daisy", "--out", &p("o")], 3, "There is no stadium"),
+        (&["build", &p("short.iso"), &p("nowhere"), "--characters", "none", "--out", &p("o")], 3, "or a stadium"),
         (&["build", &p("short.iso"), &p("nowhere"), "--characters", "mario", "--out", &p("o")], 3, "cannot be added"),
         (&["build", &p("short.iso"), &p("nowhere"), "--out", d.to_str().unwrap()], 4, "not empty"),
         (&["verify", d.to_str().unwrap()], 3, "not a mod folder"),
@@ -232,14 +240,20 @@ fn remove_deletes_only_its_own() {
     let d = folder("remove");
     let mods = d.join("Custom characters (mod files)");
     std::fs::create_dir(&mods).unwrap();
-    for f in ["custom.bin", "customs.xml", "my notes.txt"] {
+    for f in ["custom.bin", "customs.xml", "props.bin", "music.adp", "my notes.txt"] {
         std::fs::write(mods.join(f), f).unwrap();
     }
     std::fs::write(d.join("other game.iso"), "x").unwrap();
     std::fs::write(d.join("sluggers-characters.json"), "{\"state\":\"finished\",\"files\":{}}").unwrap();
     let (code, v) = json(&["remove", d.to_str().unwrap()]);
     assert_eq!(code, 0, "{v}");
-    assert!(mods.join("my notes.txt").exists() && d.join("other game.iso").exists() && !mods.join("custom.bin").exists());
+    assert!(
+        mods.join("my notes.txt").exists()
+            && d.join("other game.iso").exists()
+            && !mods.join("custom.bin").exists()
+            && !mods.join("props.bin").exists()
+            && !mods.join("music.adp").exists()
+    );
     assert_eq!(v["left"].as_array().unwrap().len(), 2);
 }
 #[test]

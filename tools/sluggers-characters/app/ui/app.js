@@ -35,8 +35,9 @@ function make(tag, text, more = {}) {
 
 // ---- characters ----
 const chosen = () => all.filter(c => c.box.checked);
+const stadium = () => document.querySelector('[name=stadium]:checked') || { value: '', title: '' };
 function show() {
-  const c = chosen(), mods = c.filter(x => x.mod).length, wait = busy ? 'Something is running.' : '';
+  const c = chosen(), mods = c.filter(x => x.mod).length, park = stadium().title, wait = busy ? 'Something is running.' : '';
   $('count').textContent = c.length ? `${c.length} chosen` : 'Nobody chosen';
   const no = (id, why) => { $(id).disabled = !!why; $(id + '-why').textContent = why; };
   no('export', wait || (!good.sluggers && 'Choose Mario Super Sluggers first.') || (!c.length && 'Choose at least one character.') || '');
@@ -44,10 +45,11 @@ function show() {
   if (!$('voices').checked) $('edited').checked = false;
   $('edited').disabled = !$('voices').checked;
   $('edited-more').hidden = !$('edited').checked;
-  no('build', wait || (!(good.sluggers && good.baseball) && 'Needs both discs.') || (!mods && 'Choose at least one of the 17.') || ($('edited').checked && !paths.edited && 'Choose the folder with your edited sounds.') || '');
+  no('build', wait || (!(good.sluggers && good.baseball) && 'Needs both discs.') || (!mods && !park && 'Choose at least one of the 17, or a stadium.') || ($('edited').checked && !paths.edited && 'Choose the folder with your edited sounds.') || '');
   $('export').textContent = c.length > 1 ? `Export ${c.length} characters` : 'Export for Blender';
   $('sounds').textContent = c.length > 1 ? `Only the sounds of ${c.length}` : 'Only the sounds';
-  $('build').textContent = mods ? `Build the mod with ${mods}` : 'Build the mod';
+  $('build').textContent = mods ? `Build the mod with ${mods}${park ? ' and ' + park : ''}` : park ? 'Build the mod with ' + park : 'Build the mod';
+  $('music').disabled = !park;
   $('remove').disabled = busy;
 }
 function choose(f) { all.forEach(c => { c.box.checked = f(c); }); show(); }
@@ -193,18 +195,19 @@ const exporting = only => run(async () => {
 $('export').onclick = exporting(false);
 $('sounds').onclick = exporting(true);
 $('build').onclick = run(async () => {
-  await call('build', { sluggers: paths.sluggers, tool: paths.tool, baseball: paths.baseball, characters: chosen().filter(c => c.mod).map(c => c.mod), out: paths.mod, hitboxes: $('hitboxes').checked, sounds: $('voices').checked, edited_sounds: $('edited').checked ? paths.edited : '' });
+  await call('build', { sluggers: paths.sluggers, tool: paths.tool, baseball: paths.baseball, characters: chosen().filter(c => c.mod).map(c => c.mod), out: paths.mod, stadium: stadium().value, music: $('music').checked, hitboxes: $('hitboxes').checked, sounds: $('voices').checked, edited_sounds: $('edited').checked ? paths.edited : '' });
   const r = await follow('Building the mod');
   const code = make('div', '', { className: 'code' });
   code.append(make('b', r.match_code), make('span', 'Match code. Everybody in an online game needs the same one.'),
     make('button', 'Copy', { onclick: run(async () => { await navigator.clipboard.writeText(r.match_code); say('Copied.', true); }) }));
   const parts = [code, make('p', r.folder, { className: 'path' })];
+  if (r.stadium) parts.push(make('p', `${r.stadium}: choose Mario Stadium in the day. Its name and picture in the menu stay.${r.stadium_music ? ' It has its own music.' : ''}`));
   if (r.edited_sounds.length) parts.push(make('strong', 'Changed by you'), bullets(r.edited_sounds, 'ul'), make('p', 'Everybody who plays with you online needs the same edited files.'));
   if ($('edited').checked && !r.edited_sounds.length) parts.push(make('p', 'No sound for these characters was changed in that folder: the mod has the original sounds.'));
   for (const n of r.notes) parts.push(make('p', n, { className: 'bad' }));
   if (r.differs_from_reference.length) parts.push(make('p', 'These characters differ from the reference of this version: ' + r.differs_from_reference.join(', ') + '. Playing alone is fine.', { className: 'bad' }));
   for (const w of r.warnings) parts.push(make('p', w, { className: 'bad' }));
-  parts.push(make('strong', 'Next, in Project Rio'), bullets(['Options, Configuration, Paths, Add: this folder.', 'Start the second "Mario Superstar Baseball". Its maker begins with "with".', 'On the team screen, X shows the second page. L changes the colour of Kritter and Yoshi.', '"No Game Mode" only. Never ranked or league games.']), make('p', KEEP));
+  parts.push(make('strong', 'Next, in Project Rio'), bullets(['Options, Configuration, Paths, Add: this folder.', 'Start the second "Mario Superstar Baseball". Its maker begins with "with".', ...r.characters.length ? ['On the team screen, X shows the second page. L changes the colour of Kritter and Yoshi.'] : [], '"No Game Mode" only. Never ranked or league games.']), make('p', KEEP));
   result('The mod is ready', parts, r.folder);
 });
 $('remove').onclick = run(async () => {
@@ -233,6 +236,11 @@ run(async () => {
     const l = make('label');
     l.append(c.box, make('span', c.name));
     lists[c.mod ? 0 : c.unused ? 2 : 1].append(l);
+  }
+  for (const s of [{ id: '', name: 'Keep Mario Stadium' }, ...v.stadiums]) {
+    const l = make('label');
+    l.append(make('input', '', { type: 'radio', name: 'stadium', value: s.id, title: s.id && s.name, checked: !s.id, onchange: show }), make('span', s.id === 'mario-stadium' ? 'Mario Stadium (Sluggers)' : s.name));
+    $('stadiums').append(l);
   }
   setPath('exports', v.exports);
   setPath('mod', v.mod);

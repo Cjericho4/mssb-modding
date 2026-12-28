@@ -41,18 +41,19 @@ summary { cursor: pointer; font-weight: 600; font-size: 14px; }
 details ol, details ul { padding-left: 22px; margin: 8px 0; display: grid; gap: 4px; }
 .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
 #count { color: var(--ink-2); font-size: 14px; }
-.list { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 6px; }
-.list label { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: 7px 10px; cursor: pointer; }
-.list label:hover { border-color: var(--ice); }
-.list label:has(:checked) { background: var(--ice-soft); border-color: var(--ice); }
-.list label:has(:focus-visible) { outline: 3px solid #4aa8ea; }
-input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--ice); flex: none; margin: 0; }
+:is(.list, .stadiums) { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 6px; }
+:is(.list, .stadiums) label { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: 7px 10px; cursor: pointer; }
+:is(.list, .stadiums) label:hover { border-color: var(--ice); }
+:is(.list, .stadiums) label:has(:checked) { background: var(--ice-soft); border-color: var(--ice); }
+:is(.list, .stadiums) label:has(:focus-visible) { outline: 3px solid #4aa8ea; }
+input[type=checkbox], input[type=radio] { width: 17px; height: 17px; accent-color: var(--ice); flex: none; margin: 0; }
 details .list { margin-top: 8px; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 20px; align-items: start; }
 .card { background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 20px; display: grid; gap: 12px; justify-items: start; }
 .card .bar { margin-top: 0; }
 .tick { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
 .tick input { align-self: center; }
+.stadiums + .tick { margin-top: 12px; }
 .where { font-size: 14px; }
 .why { color: var(--ink-2); font-size: 14px; min-height: 21px; }
 #work { position: fixed; inset: auto 0 0; background: var(--rail); color: var(--rail-text); padding: 14px 24px; display: grid; grid-template-columns: minmax(150px, 300px) 1fr auto; gap: 16px; align-items: center; }

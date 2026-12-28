@@ -52,6 +52,12 @@ All in `app/src`.
 | `faces` | menu pictures and the name |
 | `sounds` | the voices: the Wii sound archive, `.wav`, the older game's sound files, limits |
 | `edited`, `adpcm` | voices that a person changed: reading and checking the `.wav` files; packing them. Whole numbers only |
+| `stadium` | a stadium for the older game: the whole way, the size limit, the check |
+| `park`, `strips` | its model: reading both games' files, pieces with short numbers, triangle strips, writing |
+| `sight` | which triangles no camera sees |
+| `ground` | what the ball touches |
+| `squeeze` | makes its pictures pack smaller |
+| `music` | its music: reading BRSTM, 32,000 to 48,000 samples per second, repeating, packing as the GameCube's stream format |
 | `gpc`, `lzss` | the older game's model files and its compression |
 | `pack` | the finished mod |
 | `codes` | warns about Gecko codes in Rio that change the same places |
@@ -266,6 +272,7 @@ Never commit or upload what `export` or `build` write. `.gitignore` names the us
 | What | Where | Why it is there |
 |---|---|---|
 | Stats and a part of the chemistry | `data/character_numbers.json` | by clutch, used with permission |
+| The method for the stadiums, and the converter that ours was written after | `stadium`, `park`, `strips`, `sight`, `ground`, `squeeze` | from the stadium porting guide by Thanners |
 | Single original instructions of Superstar Baseball, 4 bytes each: 118 places, 58 different ones | `data/loader.json`, `loader/` | the loader compares them before it changes a place, and does the replaced ones itself. Every Gecko code holds the same kind of data |
 | Addresses and offsets in both games | `loader.json`, `sluggers`, `baseball`, `pack` | to find things on the player's disc |
 | Joint numbers, clip numbers, material words, two play sizes, 13 short lengths at the hands, places in the Yoshi pictures | recipes, `table.rs`, `names.rs` | facts about the games that a converter needs |
@@ -278,7 +285,7 @@ Nintendo's models, pictures, animations, sounds and program code are not in here
 
 ## Tests so far
 
-Only what was really done. "Real discs" means both USA discs. A row without a version was done with 2.0.0. The mod files are the same in 2.0.0 to 2.0.2; 2.1.0 has new ones, because of the voices, and 2.1.1 and 2.1.2 have those of 2.1.0.
+Only what was really done. "Real discs" means both USA discs. A row without a version was done with 2.0.0. The mod files are the same in 2.0.0 to 2.0.2; 2.1.0 has new ones, because of the voices, and 2.1.1 to 2.2.0 have those of 2.1.0, if there is no stadium.
 
 The window of 2.0.0 and 2.0.1 did not work: a typing mistake in `app.js`, made after the window had been tested. Nothing was published with it. Since 2.0.2, `tests/window.mjs` opens the window in a browser on every system. If you change anything in `ui/`, run it, and go through the whole window once by hand.
 
@@ -335,13 +342,18 @@ The window of 2.0.0 and 2.0.1 did not work: a typing mistake in `app.js`, made a
 | Windows and macOS in NetPlay over a private connection, our own test version of Rio based on 2.3.0 | One inning with 2.0.2, one inning with 2.1.0. The inputs came from a script. With 2.1.0 Kritter, Funky Kong and a stock DK in one game; the last run was a walk | the same statistics on both sides, no desync | one game each |
 | | The recorded sound of the game with 2.1.0 | 805 seconds in common, the same bytes on both. In it: seven voices of the team screen, `charge`, `throw`, `perfect_pitch`, `strikeout_cheer`, `hurt` after a strikeout, `annoyed` after a walk, `win`. Found by comparing the waveform, nobody listened to all of it | once |
 | | Tiny Kong's and Wiggler's bats, on Metal and Direct3D 12 | closed, and the grip is there, from the angles that the game showed | once |
+| Windows 11, real discs, version 2.2.0 built by hand | All ten stadiums: converted, every triangle that was kept found again in the file, music included. Mods without a stadium | right. All 17 without a stadium still give 0F338AAC | 28 Dec 2026, each stadium several times: the same match code each time |
+| | Project Rio 2.3.0, hidden, offline, against the computer: all ten stadiums, and Daisy Cruiser and Luigi's Mansion with all 17 characters | about an inning each, no crash. Faults found there and repaired: a black patch and a hidden drop spot in Luigi's Mansion, streaks in the sky of Mario Stadium, chalk lines in Wario City. None of the new characters was on a team | once or more each |
+| | The recorded music of all ten, compared with ours by computer | the right theme, sample for sample. The start again after 5 minutes was not reached | once each |
+| | The window by hand in the browser of the Claude app: discs, stadium, music, build | right, no script error. `tests/window.mjs` was changed, but not run: no Node there | several times |
 
 The older Python export (1.0) was used with real discs on a Mac with Apple's chip and on Windows 11, by others. The content was the same as on Linux, but the files were not: other last digits. That is why the rules above exist.
 
-What the automatic tests cover: messages and exit codes; that several threads give the same results, order and errors as one; how the disc copy is written, and that it goes away after success, error and *Stop*; the window in a real browser (77 characters, both folders, every button that chooses something, a refused file, *Quit*, no script error); its protection; `remove`; RVZ files in 24 forms that the test writes itself, and 400 damaged ones; the calculation checksums; and a search for long runs of data in the source files.
+What the automatic tests cover: messages and exit codes; that several threads give the same results, order and errors as one; how the disc copy is written, and that it goes away after success, error and *Stop*; the window in a real browser (77 characters, both folders, every button that chooses something, the stadiums, a refused file, *Quit*, no script error); its protection; `remove`; RVZ files in 24 forms that the test writes itself, and 400 damaged ones; the calculation checksums; and a search for long runs of data in the source files.
 
 ## Open points
 
+- Stadiums: only the place of Mario Stadium in the day, only the day versions, nothing that moves. The table of the files is at 0x800EFBE8 (7 stadiums, 3 kinds each, 16 bytes per entry). The table of the props is in the packed `game.rel`, so `props.bin` is written over the old file at its place and must not be longer. All ten were tried in the game, on Windows, each for part of an inning. A picture that repeats hundreds of times (Mario Stadium, Peach Ice Garden) gets objects of its own, see `Object::coarse`: it left the sky of Mario Stadium only 1/64 for its texture points, and streaks in it. Heights are whole steps of 1/128 m: `park::raise_markings` lifts a level marking by one step if it would get the same height as the ground below it (the chalk lines of Wario City). In Luigi's Mansion the drop spot of a fly ball lay hidden in the tall grass: `pack::marker` puts 236 bytes of code in the place of a task that the game never starts (0x8003AECC), called from 0x8001EED8. The music is `snd/my_snd_h/mario_01_h.adp`, stream 0 of the table at 0x800E87B4: 48,000 samples per second, played from the start again at its end. Ours has the same size, so nothing on the disc moves. Luigi's Mansion draws a clump of flowers before the field behind it: its clear pixels left a black patch in right field, so `sight::skip_clear` tells the chip to leave them out. The other nine have no such patch from three places and stay as they were.
 - Windows and macOS: no whole game without the network yet.
 - macOS: not tried are the window by hand (the automatic test uses it in Chrome), the system's warning at the first start, DolphinTool with a Wii image, and a real Intel Mac.
 - Online games with the published Rio 2.3.0, and long ones, are not tested.

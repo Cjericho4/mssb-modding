@@ -11,6 +11,11 @@ const REL_SHA: &str = "de943d4ba0cafda88d40d16ce8d27c1f11c5555dd5d0d52c880dfa38c
 const ZZZZ_SHA: &str = "b80d9dd9c432e5e703cc71a36a1f5771086d4a954d526f55d14d226146c6355b";
 const AAAA_SHA: &str = "bb6d63ca59149df4bbc2ac6d7a5c80318a518e93b246b984bebf4457e93cd009";
 
+/// Where the program has the entry of Mario Stadium in the day.
+pub const PARK: u32 = 0x800EFBE8;
+/// The entry of its props is in a packed part of the program. They stay at their place.
+pub const PROPS: Entry = [0x40B, 0x40022EF0, 0x07684800, 0x16B18];
+
 /// Where a file is: how it is packed, its size, place and packed size.
 pub type Entry = [u32; 4];
 
@@ -91,7 +96,7 @@ impl Disc {
             })
             .expect("an address of the game's program")
     }
-    fn words(&self, address: u32) -> Entry {
+    pub fn words(&self, address: u32) -> Entry {
         let o = self.place(address);
         [0, 4, 8, 12].map(|k| u32be(&self.dol, o + k))
     }
@@ -120,6 +125,18 @@ impl Disc {
     }
     pub fn file(&self, e: Entry) -> Res<Vec<u8>> {
         self.unpack(self.zzzz, e)
+    }
+    /// The file of Mario Stadium in the day.
+    pub fn park(&self) -> Res<Vec<u8>> {
+        self.file(self.words(PARK))
+    }
+    /// The things that move in Mario Stadium: sea, boat, palm trees, scoreboard.
+    pub fn props(&self) -> Res<Vec<u8>> {
+        self.file(PROPS)
+    }
+    /// All flights of the camera in a match.
+    pub fn cameras(&self) -> Res<Vec<u8>> {
+        self.file([0x40B, 0x40073538, 0x18AC7000, 0x27344])
     }
     /// The game's row of numbers for a stock character.
     pub fn stats(&self, c: usize) -> Res<Vec<u8>> {
