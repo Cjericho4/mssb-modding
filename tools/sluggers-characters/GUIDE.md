@@ -3,7 +3,7 @@
 **Sluggers Characters** does two things with your own discs:
 
 - **Export for Blender:** any of the 77 characters, with bones, textures, animations and his sounds. Or only the sounds.
-- **Build the mod:** 17 characters, with their own voices, on a second page of the team screen in Mario Superstar Baseball, for Project Rio. Nobody is replaced. A stadium of Super Sluggers can come along, or be the whole mod.
+- **Build the mod:** 17 characters, with their own voices, on a second page of the team screen in Mario Superstar Baseball, for Project Rio. Nobody is replaced. The ten stadiums of Super Sluggers can come along, on pages of their own, or be the whole mod.
 
 The program contains no game files. It reads your discs and never changes them. **What it writes contains Nintendo's work and is for your own use. Do not share or upload it.** Your friends make their own.
 
@@ -158,32 +158,38 @@ Files that you did not change, or that are missing, give the original sound. If 
 
 Bodies, hands, bats, gloves, animations and voices are their own, from Super Sluggers. The coloured Yoshis are the older game's Yoshi in the colours of Super Sluggers. Where Super Sluggers has no fitting animation (the lead-off walk, the long trophy scene, for some the wall climb), the character moves like the one he is based on.
 
-### A stadium
+### Stadiums
 
-Choose one of the ten stadiums of Super Sluggers under *Stadium*, above *Build the mod*. In a terminal: `sluggers-characters build MSSB.iso SLUGGERS.iso --stadium daisy-cruiser`. `sluggers-characters stadiums` lists the names. For a mod with only a stadium, choose no characters, or add `--characters none`. It takes about half a minute longer.
+Tick any of the ten stadiums of Super Sluggers under *Stadiums*, above *Build the mod*. In a terminal: `sluggers-characters build MSSB.iso SLUGGERS.iso --stadiums all`, or `--stadiums daisy-cruiser,toy-field`. `sluggers-characters stadiums` lists the names. For a mod with only stadiums, choose no characters, or add `--characters none`. Each stadium takes half a minute to a minute longer. All 17 characters with all ten stadiums took 10 minutes on 4 processor cores, with 0.8 GB of memory, and the finished mod has 198 MB. The program looks for enough free space before it starts.
 
-- It takes the place of **Mario Stadium in the day**. Choose Mario Stadium in the game. The name and the picture in the menu stay those of Mario Stadium.
-- Nothing in it moves, and nothing gets in the way of the ball. There is no crowd that moves and no scoreboard with numbers.
-- **Its music comes along,** as loud as that of Mario Stadium. It repeats for 5 minutes, fades and starts again, as in the older game. Mario Stadium at night has it too, because the game has one music file for both. To keep the music of Mario Stadium, switch off *With its own music*, or add `--no-music`. The music makes the mod 17 MB bigger.
-- The minigames in Mario Stadium lose their water, because the sea of Mario Stadium is made invisible.
-- Only the day version of each stadium.
+- They get **pages of their own**. On *Select Ball Park*, press **Down** for the next page and **Up** for the one before, six stadiums on each. **B** on a new page goes back to the first page. **R** picks one from the page that you see.
+- **The first page stays as it is.** All six stadiums of the game, Mario Stadium at night, the minigames, challenge mode and the demo are the original ones.
+- The pictures in the menu come from your Super Sluggers disc. That game has none of Toy Field, so the program draws it.
+- Nothing in them moves, and nothing gets in the way of the ball. There is no crowd that moves and no scoreboard with numbers.
+- **Each has its own music,** as loud as that of Mario Stadium. It repeats for 5 minutes, fades and starts again, as in the older game. For the music of Mario Stadium instead, switch off *With their own music*, or add `--no-music`. The music makes the mod 17 MB bigger for each stadium: 172 of the 198 MB with all ten.
+- Only the day version of each stadium. Rio's option for a night in Mario Stadium does nothing on the new pages.
+- For the game, and so for Rio's statistics, a new stadium is Mario Stadium. If Rio starts a match by itself, without the menu, it can only take the original stadiums.
 - The game has little room. The program makes the pictures of most stadiums a little coarser until they fit. Wario City, DK Jungle, Luigi's Mansion and Bowser Jr. Playroom lose the most.
 - In Luigi's Mansion, the drop spot of a fly ball is shown on top of the tall grass.
-- The stadium and its music change the match code.
+- The field of Toy Field was 15 cm too high in version 2.2.0, and in our tests a ball once stayed there that nobody fetched, so the play did not end. On a page this is repaired. Other things may still be wrong in Toy Field.
+- The stadiums and their music change the match code. Everybody in an online game needs **the same set of stadiums**, not only the one that is played. The order in which they are chosen does not matter. A mod with pages does not play with a mod of version 2.2.0 that has a stadium.
+
+In a terminal there is also the way of version 2.2.0: `--stadium daisy-cruiser` puts one stadium in the place of Mario Stadium in the day. It still makes the same mod as 2.2.0, so Toy Field keeps its old ground there. The menu then still shows Mario Stadium, the night version gets the new music too, and the minigames there lose their water.
 
 ## 6. Play the mod
 
 1. In Rio: *Options, Configuration, Paths, Add*, and choose the folder that the program shows at the end.
 2. The game list has a second *Mario Superstar Baseball*. Its maker says "with ...". Start that one.
 3. On the team screen press **X** for the second page. **L** changes the colour of Kritter and Yoshi.
+4. On *Select Ball Park* press **Down** for the new stadiums, if the mod has some.
 
 The normal entry still starts the normal game.
 
-**With friends:** everybody builds from their own discs, with the same version, the same characters and the same two settings (hitboxes and voices). If somebody uses edited sounds, everybody needs the same ones, see part 4. The program shows a **match code**. It must be the same for everybody. All 17 characters give `0F338AAC`. With "New hitboxes" switched off it is `646E89FF`, with "Their own voices" switched off `E8586004`.
+**With friends:** everybody builds from their own discs, with the same version, the same characters and the same two settings (hitboxes and voices). If somebody uses edited sounds, everybody needs the same ones, see part 4. The program shows a **match code**. It must be the same for everybody. All 17 characters give `0F338AAC`. With "New hitboxes" switched off it is `646E89FF`, with "Their own voices" switched off `E8586004`. All 17 characters with all ten stadiums give `CE45B6E3`.
 
 **Version 2.1.0 does not play together with 2.0.2 or older ones,** because the mod has new voices now, and the bats of Tiny Kong and Wiggler are repaired: hers had holes, his had no handle. Everybody has to build again with 2.1.0 or newer.
 
-**Versions 2.1.0 to 2.2.0 play together, if the mod has no stadium.** They make exactly the same mod, with the same match codes. If you have a mod from one of them, keep it.
+**Versions 2.1.0 to 3.0.0 play together, if the mod has no stadium; 2.2.0 and 3.0.0 also with `--stadium`; pages of stadiums need 3.0.0.** What plays together is exactly the same mod, with the same match code. If you have such a mod, keep it.
 
 The folder and the place of the disc may be different on each computer.
 
@@ -251,7 +257,9 @@ How the mod works inside: https://mssb.coltonjbradshaw.com/custom-characters/tec
 
 **Version 2.1.2, on Linux and with real discs:** the mod in its three kinds and the export of all 77 characters, from the unpacked folder, the `.iso` and a `.wbfs`. Every file is the same as with 2.1.1.
 
-**Stadiums, with version 2.2.0 on Windows 11 and real discs:** all ten were converted, and every triangle that was kept was found again in the finished file. In Project Rio 2.3.0, offline, all ten were played, each in part of a game against the computer: each alone, and Daisy Cruiser also in the mod with all 17 characters, but with none of them on a team. Not tested: whole games, a new character in a new stadium, online games, and the result on Linux and Mac.
+**One stadium in the place of Mario Stadium, with version 2.2.0 on Windows 11 and real discs:** all ten were converted, and every triangle that was kept was found again in the finished file. In Project Rio 2.3.0, offline, all ten were played, each in part of a game against the computer: each alone, and Daisy Cruiser also in the mod with all 17 characters, but with none of them on a team.
+
+**Pages of stadiums, with version 3.0.0 on Linux and real discs,** in Project Rio 2.3.0, offline, with the mod of all 17 characters and all ten stadiums: every new stadium was chosen from its page and played for about a minute, and the six stadiums of the game too. For each, the stadium in the game's memory and the place of its music were compared with the files. Several games one after the other in one sitting: new, normal, new, at night as well. The menu forwards and back, with R and with B. Nine innings in Daisy Cruiser, with six new characters on the two teams: the computer played both, 10 to 34, and Rio wrote its statistics. A scripted controller against the computer: three innings in Yoshi Park and five in Daisy Cruiser. Two programs on one computer played an inning against each other over a local connection, in our own test version of Rio, without a desync. Not tested: whole online games, the published Rio online, Windows and Mac.
 
 **On Windows and on a Mac with Apple's chip, with version 2.1.0 and real discs:** the mod with all 17 characters got the right match code on both, and the export of two characters with their sounds was the same on both. The same edited sound file gave the same match code on Windows, Mac and Linux.
 

@@ -58,6 +58,8 @@ All in `app/src`.
 | `ground` | what the ball touches |
 | `squeeze` | makes its pictures pack smaller |
 | `music` | its music: reading BRSTM, 32,000 to 48,000 samples per second, repeating, packing as the GameCube's stream format |
+| `pages` | the extra pages of the stadium menu: their pictures, names and texts, and the tables for the code in `loader/pages.s` |
+| `font`, `view` | writing with a TrueType font; drawing a stadium from its model |
 | `gpc`, `lzss` | the older game's model files and its compression |
 | `pack` | the finished mod |
 | `codes` | warns about Gecko codes in Rio that change the same places |
@@ -119,6 +121,20 @@ How we know: 12 families kept some of their old recordings, and comparing the so
 **The ball on the bat.** In Superstar Baseball, a DK and a Petey have one sound of their own for every hit, instead of the normal ones and their voice. The new characters on their places do not. In Super Sluggers, Kritter and King K. Rool hit with an iron bat (three sounds, `bb_hit_iron_*`), and so they do here.
 
 **Room.** The game has 8,387,328 bytes of sound memory. The worst normal match needs 7.96 million: 18 characters with the biggest voices in the biggest stadium. With the new ones it is 8.11 million. `sounds::fit` calculates this for every build. A sound file must also not be bigger than the biggest one of the game (252,928 bytes), because main memory is made for that.
+
+## Pages of stadiums
+
+`build --stadiums` leaves every stadium of the game alone. The code in `loader/pages.s` does the rest while the game runs. It hooks four places of `main.dol`, and stands in the same unused task as `pack::marker`, behind it (0x8003AFB8, 1,380 of 1,528 bytes). The character loader and Rio's built-in codes use other places.
+
+**The choice.** The game has seven stadium numbers, and many tables with a row for each. So a new stadium is played as stadium 0 in the day. Which one it really is stands in a byte of the settings that the game never uses, 0x800E8753: 0 for none, else its number in the mod, from 1. It counts only in an exhibition game (mode 0) with stadium 0 in the day. Every confirmation in the menu sets it or clears it, and so does the main menu.
+
+**Files.** All of them go through `ARAMTransfer` (0x800A70DC). If the wanted entry is the one of Mario Stadium in the day, or that of its props, the code hands over ours. The game's tables stay as they are, so there is nothing to put back.
+
+**Music.** The game opens a stream by its number. Our pieces stand behind the game's own in `mario_01_h.adp`, each as long as that one, and the code sets start and length. The game's own piece needs its length too: otherwise the music of the normal Mario Stadium would go on into the first new one after 5 minutes. No new files on the disc: the disc's list of files would grow, and it lies directly above the loader.
+
+**Pictures.** The menu's file has everything about the six stadiums in one piece of 510,368 bytes: colour tables, names, small pictures, texts and the first of three previews. A page is that piece with other pictures in it. The page of the game is in `custom.bin` too, to come back to it. A page is read into free memory (8 MB are free there, with 17 characters) and copied when it is complete. Until then the buttons do nothing. A new stadium has one preview, and the second and third entry point to it.
+
+**Empty places.** The cursor skips them, and R never picks one.
 
 ## Holes
 
@@ -183,7 +199,7 @@ The rules that make it work:
 How it is checked:
 
 - `tests/same_everywhere.rs` runs these parts on made-up data and compares fixed checksums. It needs no disc. The workflow runs it on Windows, on Macs with Apple's chip, on the Intel version for Macs, and on Linux.
-- `app/data/expected.json` has a checksum per character. If a build differs, `build` says so in `differs_from_reference` and ends with exit code 1.
+- `app/data/expected.json` has a checksum per character, and three per stadium: file, music and picture. Toy Field has a fourth, for its file with `--stadium`. If a build differs, `build` says so in `differs_from_reference` and ends with exit code 1.
 - `checksums/` lists all files that come out of the two USA discs.
 - The match code is the first eight digits of the SHA-256 of `customs.xml`, which contains the SHA-256 of `custom.bin`, the numbers, the hitboxes and the loader.
 
@@ -191,7 +207,7 @@ After a change that is meant to alter the result:
 
 ```
 cargo run --release --example parts all MSSB.iso SLUGGERS_FOLDER_OR_RVZ OUT > new.json   # then: data/expected.json
-sluggers-characters build ... --out MOD        # then: checksums/mod.sha256, and the two codes in GUIDE.md and AGENTS.md
+sluggers-characters build ... --out MOD        # then: checksums/mod*.sha256, and the four codes in GUIDE.md and AGENTS.md
 sluggers-characters export ... all --out OUT   # then: checksums/exports.sha256
 ```
 
@@ -246,7 +262,7 @@ node tests/window.mjs target/release/sluggers-characters    # the window in a re
 python3 third_party.py           # after a change to Cargo.toml: writes THIRD-PARTY.md
 ```
 
-Seven tests need your own discs. They are left out unless you ask for them, and write only into a temporary folder:
+Eight tests need your own discs. They are left out unless you ask for them, and write only into a temporary folder:
 
 ```
 export MSSB=.../baseball.iso  SLUGGERS=.../sluggers.rvz  SLUGGERS_FOLDER=.../unpacked  BRSAR=.../unpacked/DATA/files/sound_NA/MY2.brsar
@@ -273,11 +289,11 @@ Never commit or upload what `export` or `build` write. `.gitignore` names the us
 |---|---|---|
 | Stats and a part of the chemistry | `data/character_numbers.json` | by clutch, used with permission |
 | The method for the stadiums, and the converter that ours was written after | `stadium`, `park`, `strips`, `sight`, `ground`, `squeeze` | from the stadium porting guide by Thanners |
-| Single original instructions of Superstar Baseball, 4 bytes each: 118 places, 58 different ones | `data/loader.json`, `loader/` | the loader compares them before it changes a place, and does the replaced ones itself. Every Gecko code holds the same kind of data |
+| Single original instructions of Superstar Baseball, 4 bytes each: 118 places, 58 different ones, and 4 more for the stadiums | `data/loader.json`, `data/pages.json`, `loader/` | the loader compares them before it changes a place, and does the replaced ones itself. Every Gecko code holds the same kind of data |
 | Addresses and offsets in both games | `loader.json`, `sluggers`, `baseball`, `pack` | to find things on the player's disc |
 | Joint numbers, clip numbers, material words, two play sizes, 13 short lengths at the hands, places in the Yoshi pictures | recipes, `table.rs`, `names.rs` | facts about the games that a converter needs |
 | Libraries | `Cargo.toml`, `THIRD-PARTY.md` | compression, checksums, JSON, `libm`, Ctrl+C, free space, memory on Linux |
-| Two fonts, Inter and Rajdhani | `ui/` | Open Font License |
+| Two fonts, Inter and Rajdhani | `ui/`; the names of the new stadiums are written with Rajdhani | Open Font License |
 
 The loader's machine code, the small letters it shows and its message are ours. Its source, in C and assembler, is in `loader/`, with a README of its own. It gives exactly the `loader.json` that the program uses.
 
@@ -285,7 +301,7 @@ Nintendo's models, pictures, animations, sounds and program code are not in here
 
 ## Tests so far
 
-Only what was really done. "Real discs" means both USA discs. A row without a version was done with 2.0.0. The mod files are the same in 2.0.0 to 2.0.2; 2.1.0 has new ones, because of the voices, and 2.1.1 to 2.2.0 have those of 2.1.0, if there is no stadium.
+Only what was really done. "Real discs" means both USA discs. A row without a version was done with 2.0.0. The mod files are the same in 2.0.0 to 2.0.2; 2.1.0 has new ones, because of the voices, and 2.1.1 to 3.0.0 have those of 2.1.0, if there is no stadium. With `--stadium`, 3.0.0 has those of 2.2.0.
 
 The window of 2.0.0 and 2.0.1 did not work: a typing mistake in `app.js`, made after the window had been tested. Nothing was published with it. Since 2.0.2, `tests/window.mjs` opens the window in a browser on every system. If you change anything in `ui/`, run it, and go through the whole window once by hand.
 
@@ -346,6 +362,19 @@ The window of 2.0.0 and 2.0.1 did not work: a typing mistake in `app.js`, made a
 | | Project Rio 2.3.0, hidden, offline, against the computer: all ten stadiums, and Daisy Cruiser and Luigi's Mansion with all 17 characters | about an inning each, no crash. Faults found there and repaired: a black patch and a hidden drop spot in Luigi's Mansion, streaks in the sky of Mario Stadium, chalk lines in Wario City. None of the new characters was on a team | once or more each |
 | | The recorded music of all ten, compared with ours by computer | the right theme, sample for sample. The start again after 5 minutes was not reached | once each |
 | | The window by hand in the browser of the Claude app: discs, stadium, music, build | right, no script error. `tests/window.mjs` was changed, but not run: no Node there | several times |
+| Linux x64, real discs, version 3.0.0 built by hand | The eight tests with real discs, and the window with both discs | right | 28 Dec 2026 |
+| | All 17 with all ten stadiums; one stadium from the unpacked folder and from the `.iso` | the same files each time, CE45B6E3 with all of them. 600 seconds with 4 cores, at most 0.8 GB of memory (GNU time), 198 MB on the disk | three times, the others once |
+| | Without a stadium: the three kinds. `--stadium` with Daisy Cruiser alone, and with Luigi's Mansion and all 17 | as before: 0F338AAC, 646E89FF, E8586004; 3E1BFD27 and A702D649 as with 2.2.0 | once each |
+| | Project Rio 2.3.0, offline, scripted controllers from the title, the mod with everything: all ten new stadiums and the six of the game, each for about a minute | right. The solid part of the stadium in memory was compared with the file, the place and length of the music on the disc with the plan | once or more each |
+| | The menu: all pages forwards and back, every place, R, B, back from the game settings | right. After coming back, the pictures of the first page in memory are the original ones, byte for byte | several times |
+| | One sitting: Peach Ice Garden to the end, Mario Stadium at night to the end, Toy Field; another one: Luigi's Mansion, then Mario Stadium in the day | right. With Rio's code for the night switched on, the new stadiums stay in the day | once each |
+| | The music of the normal Mario Stadium, recorded past its end | starts again from its own beginning. A first version of the code left it the whole, now longer file: found by comparing the length, and repaired | once |
+| | The demo, with a choice forced into memory | the game's own stadium | three demos, one of them in Mario Stadium |
+| | Nine innings, six new characters on the two teams, the computer plays both: Daisy Cruiser, Yoshi Park, Toy Field with its repaired ground, and the game's own Mario Stadium to compare | right, every play ended by itself: 119, 68, 176 and 84 plays | once each, Toy Field twice |
+| | The same in Toy Field with the ground of 2.2.0, three games | a loose ball at height 0.30 instead of 0.15 that nobody fetched, and once two runners on first base who did not move until the controller sent them. This one we cannot explain for certain. The third game, five innings, was right | three games |
+| | A scripted controller against the computer: Yoshi Park 3 innings, Daisy Cruiser 5, Mario Stadium of Super Sluggers and Bowser Jr. Playroom 1 each | right, every play ended by itself | once each |
+| | Free memory of the game in the two biggest stadiums, with the biggest characters on both teams, up to the end of the ceremony | at least 704,600 bytes. The lowest point is in the ceremony; until the end of the match it was 844,152. The game does not notice when its memory is full | three matches of one inning |
+| Linux x64, two programs in NetPlay over a local connection, our own test version of Rio based on 2.3.0 | One inning in Daisy Cruiser. The guest turned the pages, the host chose. Each script pressed only its own controller | the same score and state on both sides, no desync | once |
 
 The older Python export (1.0) was used with real discs on a Mac with Apple's chip and on Windows 11, by others. The content was the same as on Linux, but the files were not: other last digits. That is why the rules above exist.
 
@@ -353,7 +382,9 @@ What the automatic tests cover: messages and exit codes; that several threads gi
 
 ## Open points
 
-- Stadiums: only the place of Mario Stadium in the day, only the day versions, nothing that moves. The table of the files is at 0x800EFBE8 (7 stadiums, 3 kinds each, 16 bytes per entry). The table of the props is in the packed `game.rel`, so `props.bin` is written over the old file at its place and must not be longer. All ten were tried in the game, on Windows, each for part of an inning. A picture that repeats hundreds of times (Mario Stadium, Peach Ice Garden) gets objects of its own, see `Object::coarse`: it left the sky of Mario Stadium only 1/64 for its texture points, and streaks in it. Heights are whole steps of 1/128 m: `park::raise_markings` lifts a level marking by one step if it would get the same height as the ground below it (the chalk lines of Wario City). In Luigi's Mansion the drop spot of a fly ball lay hidden in the tall grass: `pack::marker` puts 236 bytes of code in the place of a task that the game never starts (0x8003AECC), called from 0x8001EED8. The music is `snd/my_snd_h/mario_01_h.adp`, stream 0 of the table at 0x800E87B4: 48,000 samples per second, played from the start again at its end. Ours has the same size, so nothing on the disc moves. Luigi's Mansion draws a clump of flowers before the field behind it: its clear pixels left a black patch in right field, so `sight::skip_clear` tells the chip to leave them out. The other nine have no such patch from three places and stay as they were.
+- Toy Field: its field is a plate 15 cm above the height of all others. `ground::level` moves it to 0, but only on the pages, so that `--stadium` keeps the match codes of 2.2.0. Other things in Toy Field are said to be wrong too; we do not know which.
+- Stadiums: only the day versions, nothing that moves. On the pages all of them are the game's stadium 0, see *Pages of stadiums*. With `--stadium`, the table of the files is at 0x800EFBE8 (7 stadiums, 3 kinds each, 16 bytes per entry). The table of the props is in the packed `game.rel`, so `props.bin` is written over the old file at its place and must not be longer. All ten were tried in the game, on Windows, each for part of an inning. A picture that repeats hundreds of times (Mario Stadium, Peach Ice Garden) gets objects of its own, see `Object::coarse`: it left the sky of Mario Stadium only 1/64 for its texture points, and streaks in it. Heights are whole steps of 1/128 m: `park::raise_markings` lifts a level marking by one step if it would get the same height as the ground below it (the chalk lines of Wario City). In Luigi's Mansion the drop spot of a fly ball lay hidden in the tall grass: `pack::marker` puts 236 bytes of code in the place of a task that the game never starts (0x8003AECC), called from 0x8001EED8. The music is `snd/my_snd_h/mario_01_h.adp`, stream 0 of the table at 0x800E87B4: 48,000 samples per second, played from the start again at its end. Ours has the same size, so nothing on the disc moves. Luigi's Mansion draws a clump of flowers before the field behind it: its clear pixels left a black patch in right field, so `sight::skip_clear` tells the chip to leave them out. The other nine have no such patch from three places and stay as they were.
+- Pages of stadiums: if Bowser's Castle is still locked, `pages.s` opens its place for the time a new page is shown. Rio always unlocks everything, so this was never seen working. Not tried are the official Rio online, Windows, macOS, and whole online games. In a match, small things that the game keeps per stadium are those of Mario Stadium, such as the shape behind the list of the next batters.
 - Windows and macOS: no whole game without the network yet.
 - macOS: not tried are the window by hand (the automatic test uses it in Chrome), the system's warning at the first start, DolphinTool with a Wii image, and a real Intel Mac.
 - Online games with the published Rio 2.3.0, and long ones, are not tested.

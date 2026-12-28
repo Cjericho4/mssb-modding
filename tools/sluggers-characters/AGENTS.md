@@ -29,7 +29,7 @@ This file is complete: you do not need the web. `sluggers-characters agent-guide
 - "No Game Mode" only. Rio saves the character that a new one is based on (Funky Kong as DK), so never ranked games, leagues or public statistics.
 - New characters cannot be captains. RetroAchievements hardcore mode switches the mod off.
 - In Rio itself, fielding and dives with the new hitboxes were not tested.
-- A stadium takes the place of Mario Stadium in the day. The menu still shows Mario Stadium. Nothing in it moves, and the minigames there lose their water. All ten were tried in the game, each for part of an inning.
+- The new stadiums are on extra pages of *Select Ball Park*: Down and Up change the page. The game's own stadiums stay. Nothing moves in the new ones, they have no night, and for Rio's statistics each of them is Mario Stadium.
 
 ## Commands
 
@@ -60,7 +60,7 @@ If there is no Dolphin, ask your human for one of these:
 - In Dolphin, right-click Mario Super Sluggers, Convert File, format RVZ, compression Zstandard. The program reads the new `.rvz` without any tool. This does not work in Project Rio: it hides Wii games.
 - For a `.wbfs` or `.ciso` file, Dolphin does not offer Convert File. There: right-click the game, Properties, Filesystem, right-click the disc, Extract Entire Disc. Give the program that folder.
 
-With DolphinTool, `.wbfs` (also split into `.wbf1` and so on: give the `.wbfs`) and `.ciso` work like an `.iso` since version 2.1.1. Older versions failed on them, or a box asked "Ignore and continue?". Update the program then. 2.1.0 to 2.2.0 make the same mod if it has no stadium, with the same match codes: they play together, and nobody has to build again.
+With DolphinTool, `.wbfs` (also split into `.wbf1` and so on: give the `.wbfs`) and `.ciso` work like an `.iso` since version 2.1.1. Older versions failed on them, or a box asked "Ignore and continue?". Update the program then. 2.1.0 to 3.0.0 make the same mod if it has no stadium, with the same match codes: they play together, and nobody has to build again. The same goes for 2.2.0 and 3.0.0 with `--stadium`. Mods with `--stadiums` need 3.0.0 on every computer.
 
 **3. Find characters**
 
@@ -112,17 +112,19 @@ How to put edited sounds into the mod: step 4c, `--edited-sounds`.
 sluggers-characters build "MSSB.iso" "SLUGGERS.iso" --out "MOD" --json
 ```
 
-The two discs may be given in either order. Options: `--characters "funky,kritter"` (default: all 17), `--stock-hitboxes` (leaves the new hitboxes out; changes the match code), `--no-sounds` (leaves the new voices out: they speak like the characters whose places they take; changes the match code), `--edited-sounds FOLDER` (see below), `--stadium NAME` (see below), `--numbers FILE`, `--dolphin-tool PATH`. It takes about 3 seconds from an unpacked folder, 8 from an `.iso` and 14 from a `.wbfs`, on a desktop computer with 12 cores and Linux, and about 1 GB of memory.
+The two discs may be given in either order. Options: `--characters "funky,kritter"` (default: all 17), `--stock-hitboxes` (leaves the new hitboxes out; changes the match code), `--no-sounds` (leaves the new voices out: they speak like the characters whose places they take; changes the match code), `--edited-sounds FOLDER` (see below), `--stadiums all|NAME,NAME` (see below), `--numbers FILE`, `--dolphin-tool PATH`. It takes about 3 seconds from an unpacked folder, 8 from an `.iso` and 14 from a `.wbfs`, on a desktop computer with 12 cores and Linux, and about 1 GB of memory.
 
 ```
 {"ok": true, "folder": "MOD", "match_code": "0F338AAC", "characters": [...], "new_hitboxes": true, "own_voices": true, "edited_sounds": [], "notes": [], "differs_from_reference": [], "warnings": [], "exit_code": 0}
 ```
 
-All 17 characters give `0F338AAC`, `646E89FF` with `--stock-hitboxes`, or `E8586004` with `--no-sounds`, unless `--numbers` or edited sounds are used. Mods from 2.0.2 and older (`E8FF8FE2`) do not play together with these: everybody has to build again. `warnings` names a Gecko code in Rio that would stop the game: tell your human.
+All 17 characters give `0F338AAC`, `646E89FF` with `--stock-hitboxes`, `E8586004` with `--no-sounds`, or `CE45B6E3` with `--stadiums all`, unless `--numbers` or edited sounds are used. Mods from 2.0.2 and older (`E8FF8FE2`) do not play together with these: everybody has to build again. `warnings` names a Gecko code in Rio that would stop the game: tell your human.
 
 If `differs_from_reference` is not empty, this computer got other results than the makers of the program. Playing alone is fine. Report it, and do not use it online unless the match codes are equal.
 
-**A stadium:** `--stadium daisy-cruiser` puts that stadium of Super Sluggers in the place of Mario Stadium. `sluggers-characters stadiums --json` lists the ten names. `--characters none` makes a mod with only the stadium. Its music comes along, unless you add `--no-music`; the answer says so in `stadium_music`. The match code is another one then. The answer has `stadium` (its name, or null) and `stadium_quality`: how close the coarsest picture is to the original, in decibels. Above 32 nobody sees a difference, 99 means unchanged.
+**Stadiums:** `--stadiums all`, or for example `--stadiums daisy-cruiser,toy-field`, puts these stadiums of Super Sluggers on extra pages of *Select Ball Park*. `sluggers-characters stadiums --json` lists the ten names. `--characters none` makes a mod with only stadiums. Their music comes along, unless you add `--no-music`; the answer says so in `stadium_music`. The match code is another one then. The order in which you name them does not matter. The answer has `stadiums` (their names) and `stadium_qualities`: for each, how close the coarsest picture is to the original, in decibels. Above 32 nobody sees a difference, 99 means unchanged. Plan half a minute to a minute, and 18 MB of disk space, for each stadium. All 17 characters with all ten took 10 minutes on 4 processor cores, 0.8 GB of memory and 198 MB of disk space. Too little space is refused with exit code 4 before the work starts.
+
+`--stadium daisy-cruiser` is the way of 2.2.0, and only one of the two can be used: this one stadium takes the place of Mario Stadium in the day. The menu still shows Mario Stadium, and the minigames there lose their water. The answer then has `stadium` (its name) and `stadium_quality`. It gives the same match codes as 2.2.0.
 
 **Edited sounds:** `--edited-sounds "OUT"`, with exactly the folder that `export` or `sounds` wrote, the one that holds `74_funky_kong` and so on. Not together with `--no-sounds`.
 
@@ -155,7 +157,7 @@ sluggers-characters remove "MOD" --json
 
 Rio must be closed. It deletes only the four files that `build` made; `left` names other files that stay. Then your human takes the folder out of Rio's paths. Nothing else needs to be undone: the program never writes outside the folder given with `--out`. While it runs, a folder `sluggers-characters-temporary` is in there; it is deleted at the end, also after an error or Ctrl+C. If a crash left it behind, you may delete it.
 
-**Compare with another system:** the folder `checksums` lists the SHA-256 of all files that come out: `mod.sha256`, `mod-stock-hitboxes.sha256`, `mod-no-sounds.sha256` and `exports.sha256` (with sounds; with `--no-sounds` the `.json` files differ and the `.wav` files are missing). In the folder MOD or OUT: `sha256sum -c LIST` (Linux), `shasum -a 256 -c LIST` (Mac). On Windows compare with `Get-FileHash`. Checksums may be shared, the files may not.
+**Compare with another system:** the folder `checksums` lists the SHA-256 of all files that come out: `mod.sha256`, `mod-stock-hitboxes.sha256`, `mod-no-sounds.sha256`, `mod-stadiums.sha256` (all 17 with all ten stadiums) and `exports.sha256`; `stadium-pages.txt` has the match code of each stadium alone, without characters (with sounds; with `--no-sounds` the `.json` files differ and the `.wav` files are missing). In the folder MOD or OUT: `sha256sum -c LIST` (Linux), `shasum -a 256 -c LIST` (Mac). On Windows compare with `Get-FileHash`. Checksums may be shared, the files may not.
 
 **Other numbers:** `sluggers-characters numbers FILE` writes the built-in stats, chemistry and hitboxes into a file. Change it only if your human wants that, and give it to `build` with `--numbers`. The match code changes.
 

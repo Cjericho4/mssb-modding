@@ -1,0 +1,12 @@
+# The match code of a mod with one stadium on a page of its own, without characters:
+# sluggers-characters build MSSB SLUGGERS --characters none --stadiums NAME
+D21F1322  mario-stadium
+A0971047  bowser-castle
+8B3741F6  wario-city
+644BEF94  yoshi-park
+33897452  peach-ice-garden
+5B8C4B9F  dk-jungle
+1BB022DA  luigis-mansion
+1C105EA1  daisy-cruiser
+86F0774A  bowser-jr-playroom
+90ED15BF  toy-field

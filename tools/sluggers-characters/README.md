@@ -3,7 +3,7 @@
 One program for the characters of Mario Super Sluggers (Wii, USA), from your own disc:
 
 1. **Export for Blender:** all 77 characters as `.glb` files with model, bones, weights, textures and 145 animation clips, and their sounds as `.wav` files. Or only the sounds.
-2. **Build the mod:** 17 of them, with their own voices, on a second page of the team screen in Mario Superstar Baseball (GameCube, USA), for Project Rio. Nobody is replaced and no disc is changed. If you like, one of the ten stadiums of Super Sluggers comes along with its music and takes the place of Mario Stadium.
+2. **Build the mod:** 17 of them, with their own voices, on a second page of the team screen in Mario Superstar Baseball (GameCube, USA), for Project Rio. Nobody is replaced and no disc is changed. If you like, the ten stadiums of Super Sluggers come along with their music, on extra pages of the stadium menu.
 
 It is one file for Windows, macOS or Linux. Start it, and its window opens in your browser. Choose your two disc images and the characters. It works without internet, and nothing leaves your computer.
 
@@ -34,4 +34,4 @@ Character stats and part of the chemistry by clutch, used with permission: all b
 
 ## Licence
 
-Our code and texts are under the MIT licence, see `LICENSE`. No code was copied from the tools above. The libraries inside the program and the two fonts of its window have their own licences, see `THIRD-PARTY.md`. The licence does not cover what you export or build: that contains Nintendo's work.
+Our code and texts are under the MIT licence, see `LICENSE`. No code was copied from the tools above. The libraries inside the program and the two fonts have their own licences, see `THIRD-PARTY.md`. The licence does not cover what you export or build: that contains Nintendo's work.

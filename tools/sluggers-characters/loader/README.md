@@ -2,7 +2,9 @@
 
 The code that runs inside Mario Superstar Baseball while the mod is on. It gives the new characters their files, their page on the team screen, their names, pictures, numbers, chemistry, hitboxes and voices. All other characters stay as they are.
 
-Everything here is our own work. There are no foreign headers: `page.c` defines the few types it needs itself. `build.py` turns the files into `../app/data/loader.json`, and the program puts that into every mod.
+`pages.s` is a piece of its own: the extra pages of stadiums. It does not need the loader, and the loader does not know it. See *Pages of stadiums* in `../DEVELOPING.md`.
+
+Everything here is our own work. There are no foreign headers: `page.c` defines the few types it needs itself. `build.py` turns the files into `../app/data/loader.json` and `../app/data/pages.json`, and the program puts them into the mods.
 
 **Contents:** [Files](#files) · [How it starts](#how-it-starts) · [Where it hooks the game](#where-it-hooks-the-game) · [Memory](#memory) · [Limits](#limits) · [Build it](#build-it)
 
@@ -21,7 +23,8 @@ Everything here is our own work. There are no foreign headers: `page.c` defines 
 | `page_hooks.txt` | the hooks that call `page.c` |
 | `pokes.txt` | 26 places where only one instruction is changed |
 | `font.txt`, `message.txt` | letters and text of the stop screen |
-| `build.py` | makes `loader.json` from all this |
+| `pages.s` | the extra pages of stadiums, their files and music. Only in mods with stadiums |
+| `build.py` | makes `loader.json` and `pages.json` from all this |
 
 `../app/src/pack.rs` joins `loader.json` with the characters of a mod: it adds their tables, numbers and pictures, and works out all branches.
 
@@ -94,8 +97,8 @@ python3 tools/download_tool.py binutils build/binutils --tag 2.42-1
 Then, in this folder:
 
 ```
-python3 build.py --dtk PATH/TO/mssb-dtk --check     # is loader.json what this source gives?
-python3 build.py --dtk PATH/TO/mssb-dtk             # write it
+python3 build.py --dtk PATH/TO/mssb-dtk --check     # are the two files what this source gives?
+python3 build.py --dtk PATH/TO/mssb-dtk             # write them
 ```
 
 With these versions, the result is exactly the `loader.json` in this repository, byte for byte (SHA-256 `f4bcde3d...bb11e6`). Tried on 26 December 2026 on Linux x64, with tools fetched by the commands above. Everything in `loader.json` comes from the files in this folder. Other compilers and other systems were not tried.
