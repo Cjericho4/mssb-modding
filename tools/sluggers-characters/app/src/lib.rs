@@ -30,6 +30,7 @@ pub mod num;
 pub mod pack;
 pub mod pages;
 pub mod park;
+pub mod picks;
 pub mod pictures;
 pub mod rig;
 pub mod server;

@@ -128,6 +128,11 @@ fn clear_refusals() {
         (&["build", &p("short.iso"), &p("nowhere"), "--stadiums", "all", "--stadium", "toy-field", "--out", &p("o")], 3, "Use either --stadiums"),
         (&["build", &p("short.iso"), &p("nowhere"), "--stadiums", "none", "--characters", "none", "--out", &p("o")], 3, "or a stadium"),
         (&["build", &p("short.iso"), &p("nowhere"), "--characters", "none", "--out", &p("o")], 3, "or a stadium"),
+        (&["build", &p("short.iso"), &p("nowhere"), "--picks", "pink", "--out", &p("o")], 3, "There is no rule"),
+        (&["build", &p("short.iso"), &p("nowhere"), "--characters", "none", "--picks", "superstar", "--out", &p("o")], 3, "or a stadium"),
+        (&["build", &p("short.iso"), &p("nowhere"), "--one-yoshi", "--out", &p("o")], 3, "only works together"),
+        // enough for a mod: the first complaint is about the disc
+        (&["build", &p("short.iso"), &p("nowhere"), "--characters", "none", "--picks", "sluggers", "--out", &p("o")], 3, "not a GameCube disc"),
         (&["build", &p("short.iso"), &p("nowhere"), "--characters", "mario", "--out", &p("o")], 3, "cannot be added"),
         (&["build", &p("short.iso"), &p("nowhere"), "--out", d.to_str().unwrap()], 4, "not empty"),
         (&["verify", d.to_str().unwrap()], 3, "not a mod folder"),
