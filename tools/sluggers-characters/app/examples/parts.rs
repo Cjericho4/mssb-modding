@@ -20,10 +20,13 @@ fn main() {
     let voices: Vec<String> = voices.iter().map(|(w, s)| format!("    \"{w}\": \"{s}\"")).collect();
     let mut parks = vec![];
     for p in stadium::ALL.iter().filter(|_| a[1] == "all") {
-        let file = stadium::make(p, &s, &b, &|_, _, _| true).unwrap().digest();
+        let file = |as_before| stadium::make(p, &s, &b, as_before, &|_, _, _| true).unwrap().digest();
+        // only Toy Field is another one in the place of Mario Stadium
+        let before = if p.id == "toy-field" { format!("\"file_2.2.0\": \"{}\", ", file(true)) } else { String::new() };
+        let file = file(false);
         let song = music::stream(&music::read(&s.music(p.music).unwrap()).unwrap(), music::SIZE).unwrap();
         let (song, shot) = (&sluggers::bytes::sha(&song)[..16], pages::digest(&pages::shot(p, &s).unwrap()));
-        parks.push(format!("    \"{}\": {{ \"file\": \"{file}\", \"music\": \"{song}\", \"picture\": \"{shot}\" }}", p.id));
+        parks.push(format!("    \"{}\": {{ \"file\": \"{file}\", {before}\"music\": \"{song}\", \"picture\": \"{shot}\" }}", p.id));
     }
     let list = |name: &str, l: Vec<String>| format!("  \"{name}\": {{\n{}\n  }}", l.join(",\n"));
     println!("{{\n{},\n{},\n{}\n}}", sums.join(",\n"), list("voices", voices), list("stadiums", parks));

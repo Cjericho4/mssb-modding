@@ -321,7 +321,8 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     let Speech { voices, family, edited, changed } = speech(o, &b, &s)?;
     let (mut parks, mut music) = (vec![], Vec::with_capacity(if o.music { count * music::SIZE } else { 0 }));
     for p in o.stadiums.list() {
-        parks.push(stadium::make(p, &s, &b, &|n, of, text| say(n, of, &format!("{}: {text}", p.name)))?);
+        // in the place of Mario Stadium it stays the mod of 2.2.0, which others already have
+        parks.push(stadium::make(p, &s, &b, matches!(o.stadiums, Stadiums::Instead(_)), &|n, of, text| say(n, of, &format!("{}: {text}", p.name)))?);
         if o.music {
             if !say(0, 1, &format!("{}: writing the music", p.name)) {
                 return Err(Fail::Stopped);
@@ -442,7 +443,8 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     differ.extend(voices.values().filter(|v| edited.names(v.family).is_empty() && want["voices"][v.word()] != v.digest()).map(|v| format!("the voices {}", v.word())));
     for (i, p) in o.stadiums.list().iter().enumerate() {
         let shot = if let Some(Parks::Pages(e)) = &extra { e.shots.get(i) } else { None };
-        let made = [("file", Some(&parks[i].digest())), ("music", songs.get(i)), ("picture", shot)];
+        let file = if matches!(o.stadiums, Stadiums::Instead(_)) && want["stadiums"][p.id]["file_2.2.0"].is_string() { "file_2.2.0" } else { "file" };
+        let made = [(file, Some(&parks[i].digest())), ("music", songs.get(i)), ("picture", shot)];
         if made.iter().any(|(k, d)| d.is_some_and(|d| want["stadiums"][p.id][k] != **d)) {
             differ.push(format!("the stadium {}", p.name));
         }

@@ -101,8 +101,8 @@ impl Made {
     }
 }
 
-/// Makes the park.
-pub fn make(s: &Stadium, new: &sluggers::Disc, old: &Disc, say: Say) -> Res<Made> {
+/// Makes the park. `as_before`: with the ground as in version 2.2.0, see `ground::convert`. Only Toy Field differs.
+pub fn make(s: &Stadium, new: &sluggers::Disc, old: &Disc, as_before: bool, say: Say) -> Res<Made> {
     let tell = |m: &str| if say(0, 1, m) { Ok(()) } else { Err(Fail::Stopped) };
     tell("reading the stadium")?;
     let source = s.model(new)?;
@@ -111,7 +111,7 @@ pub fn make(s: &Stadium, new: &sluggers::Disc, old: &Disc, say: Say) -> Res<Made
     if s.tall_grass {
         sight::skip_clear(&mut objects, &textures)?;
     }
-    let (ground, faces) = ground::convert(&new.file(s.directory, s.ground)?)?;
+    let (ground, faces) = ground::convert(&new.file(s.directory, s.ground)?, as_before)?;
     let solids = sight::solids(&objects, &textures)?;
     let eyes = sight::eyes(&old.cameras()?);
     let pixels = sight::pixels(&solids, &eyes, &|i, n| say(1000 * i / n, 1000, "looking for what no camera sees"))?;

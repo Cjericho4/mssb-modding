@@ -2,6 +2,7 @@
 use crate::bytes::*;
 use crate::fail::*;
 use crate::num::*;
+use std::collections::BTreeMap;
 
 /// How far the ground goes that is added around the park.
 const FAR: f64 = 260.0;
@@ -127,8 +128,22 @@ fn split(mut faces: Vec<Face>, depth: usize) -> Vec<Vec<Face>> {
     let rest = faces.split_off(faces.len() / 2);
     [split(faces, depth - 1), split(rest, depth - 1)].concat()
 }
-/// The ground of a park as the older game wants it.
-pub fn convert(c: &[u8]) -> Res<(Vec<u8>, Vec<Face>)> {
+/// In the older game the field is at height 0: players run there whatever the ground says, and a ball has landed when it is that low. The
+/// field of Super Sluggers' Toy Field is a plate 15 cm higher. The ball stayed that much above the ground, and some plays did not end. So
+/// the top of such a plate is moved to 0. The other stadiums have their field there already.
+fn level(faces: &mut [Face]) {
+    let mut heights: BTreeMap<i64, f64> = BTreeMap::new();
+    for (q, t) in faces.iter() {
+        let near = |k: usize| (q[k][1] - q[0][1]).abs() < 0.01 && q[k][1].abs() < 0.5;
+        if matches!(t & !FOUL, 1 | 6) && (0..3).all(near) {
+            *heights.entry(round(q[0][1] * 1000.0) as i64).or_default() += flat(q).abs();
+        }
+    }
+    let Some(height) = heights.into_iter().max_by(|a, b| snap(a.1).total_cmp(&snap(b.1))).map(|h| h.0 as f64 / 1000.0).filter(|h| h.abs() > 0.01) else { return };
+    faces.iter_mut().flat_map(|f| &mut f.0).filter(|p| (p[1] - height).abs() < 0.005).for_each(|p| p[1] = 0.0);
+}
+/// The ground of a park as the older game wants it. `as_before`: without `level`, as in version 2.2.0.
+pub fn convert(c: &[u8], as_before: bool) -> Res<(Vec<u8>, Vec<Face>)> {
     let mut faces = vec![];
     for (q, t) in read(c)? {
         match t & !FOUL {
@@ -137,6 +152,9 @@ pub fn convert(c: &[u8]) -> Res<(Vec<u8>, Vec<Face>)> {
             1..=11 => faces.push((q, t)),
             s => return fault(format!("surface {s} in a stadium")),
         }
+    }
+    if !as_before {
+        level(&mut faces);
     }
     let up = faces.iter().filter(|f| matches!(f.1, 1 | 6)).map(|f| flat(&f.0)).sum::<f64>() > 0.0;
     let more = around(&faces)?;

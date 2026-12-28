@@ -403,7 +403,7 @@ fn build(l: &Line) -> Res<(i32, Value)> {
     let differ = v["differs_from_reference"].as_array().unwrap();
     if !differ.is_empty() {
         l.say(format!(
-            "NOTE: these characters differ from the reference of this version: {}. Playing alone is fine. For online games all match codes must be the same.",
+            "NOTE: these differ from the reference of this version: {}. Playing alone is fine. For online games all match codes must be the same.",
             differ.iter().map(|x| x.as_str().unwrap()).collect::<Vec<_>>().join(", ")
         ));
     }

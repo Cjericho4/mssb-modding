@@ -38,6 +38,6 @@
     "luigis-mansion": { "file": "f9e2267f10923ef2", "music": "d75dead224601b15", "picture": "33e98b7276bd9344" },
     "daisy-cruiser": { "file": "6adc99ba78d6f2c1", "music": "a0955ab911c82343", "picture": "0b4745d581235a67" },
     "bowser-jr-playroom": { "file": "d073e34b6416309b", "music": "9c8fd918f8a7ad89", "picture": "38a7437e2a0bd431" },
-    "toy-field": { "file": "8c741dc000aebaee", "music": "9dd41b9be024921c", "picture": "dda74e8b09a549ae" }
+    "toy-field": { "file": "0f92630c7e3d3970", "file_2.2.0": "8c741dc000aebaee", "music": "9dd41b9be024921c", "picture": "dda74e8b09a549ae" }
   }
 }

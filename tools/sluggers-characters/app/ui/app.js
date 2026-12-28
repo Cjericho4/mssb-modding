@@ -205,7 +205,7 @@ $('build').onclick = run(async () => {
   if (r.edited_sounds.length) parts.push(make('strong', 'Changed by you'), bullets(r.edited_sounds, 'ul'), make('p', 'Everybody who plays with you online needs the same edited files.'));
   if ($('edited').checked && !r.edited_sounds.length) parts.push(make('p', 'No sound for these characters was changed in that folder: the mod has the original sounds.'));
   for (const n of r.notes) parts.push(make('p', n, { className: 'bad' }));
-  if (r.differs_from_reference.length) parts.push(make('p', 'These characters differ from the reference of this version: ' + r.differs_from_reference.join(', ') + '. Playing alone is fine.', { className: 'bad' }));
+  if (r.differs_from_reference.length) parts.push(make('p', 'These differ from the reference of this version: ' + r.differs_from_reference.join(', ') + '. Playing alone is fine.', { className: 'bad' }));
   for (const w of r.warnings) parts.push(make('p', w, { className: 'bad' }));
   parts.push(make('strong', 'Next, in Project Rio'), bullets(['Options, Configuration, Paths, Add: this folder.', 'Start the second "Mario Superstar Baseball". Its maker begins with "with".', ...r.characters.length ? ['On the team screen, X shows the second page. L changes the colour of Kritter and Yoshi.'] : [], ...r.stadiums.length ? ['On Select Ball Park, Down shows the new stadiums: ' + r.stadiums.join(', ') + '.'] : [], '"No Game Mode" only. Never ranked or league games.']), make('p', KEEP));
   result('The mod is ready', parts, r.folder);

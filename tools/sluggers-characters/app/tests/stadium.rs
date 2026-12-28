@@ -168,7 +168,7 @@ fn ground_goes_on_around_the_park() {
         c.f(q[i][0]).f(q[i][1]).f(q[i][2]).h(1).h(0);
     }
     c.w(0);
-    let (made, faces) = ground::convert(&c.0).unwrap();
+    let (made, faces) = ground::convert(&c.0, false).unwrap();
     let back = ground::read(&made).unwrap();
     assert_eq!(back.len(), faces.len());
     assert!(back.iter().flat_map(|f| f.0).any(|p| p[2] > 250.0), "it goes on far outside");
@@ -176,7 +176,35 @@ fn ground_goes_on_around_the_park() {
     // an unknown kind of surface is refused, not guessed
     let mut odd = c.0.clone();
     (0..6).for_each(|i| odd[16 + 16 * i + 13] = 99);
-    assert!(ground::convert(&odd).is_err());
+    assert!(ground::convert(&odd, false).is_err());
+}
+#[test]
+fn the_field_is_at_height_zero() {
+    // a field with a hill on it and a wall down from its edge, as a whole 15 cm too high
+    let ground = |up: f64| {
+        let mut c = Out::default();
+        let plate = [[-60.0, up, -60.0], [60.0, up, -60.0], [-60.0, up, 120.0], [60.0, up, 120.0]];
+        let wall = [[-60.0, up, 120.0], [60.0, up, 120.0], [-60.0, 5.0, 120.0]];
+        let hill = [[-1.0, up - 0.2, 18.0], [1.0, up - 0.2, 18.0], [0.0, up - 0.2, 20.0]];
+        let points = [0, 2, 1, 1, 2, 3].map(|i| plate[i]).into_iter().chain(wall).chain(hill);
+        c.b(0).b(1).h(0).w(0).w(12).h(0).h(4);
+        points.for_each(|p| {
+            c.f(p[0]).f(p[1]).f(p[2]).h(1).h(0);
+        });
+        c.w(0);
+        c.0
+    };
+    let heights = |up: f64, as_before: bool| {
+        let mut h: Vec<i64> = ground::convert(&ground(up), as_before).unwrap().1.iter().flat_map(|f| f.0).map(|p| (p[1] * 100.0).round() as i64).collect();
+        h.sort();
+        h.dedup();
+        h
+    };
+    // -35 is the hill, 5 the ground that is added around, 500 the foot of the wall
+    assert_eq!(heights(-0.15, true), [-35, -15, 5, 500]);
+    assert_eq!(heights(-0.15, false), [-35, 0, 5, 500]);
+    // everywhere else nothing changes
+    assert_eq!(ground::convert(&ground(0.0), false).unwrap().0, ground::convert(&ground(0.0), true).unwrap().0);
 }
 #[test]
 fn names() {
