@@ -1,84 +1,50 @@
-# MSSB Clone Maker
+# MSSB mod tools
 
-**Put extra copies of your favourite characters into Mario Superstar Baseball.** Four Marios in
-four colours, a team of King Boos, a Peach in your own painted outfit, a Mario who moves like
-Luigi: the Clone Maker builds a new copy of your game where other characters' slots hold the
-clones you design. Play it in Project Rio or Dolphin.
+**Free tools for modding Mario Superstar Baseball (GameCube) and playing the result in Project Rio.** New characters, new stadiums, your own uniforms, your own ball parks.
 
 <p align="center">
-  <a href="https://github.com/Cjericho4/mssb-modding/releases/latest"><b>⬇ Download the latest release</b></a>
-  &nbsp;·&nbsp; Windows and Mac &nbsp;·&nbsp;
-  <a href="tools/clonemaker/README.md">User guide</a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/Cjericho4/mssb-modding/issues/new/choose">Report a problem</a>
+  <img src="https://mssb.coltonjbradshaw.com/sluggers-characters/stadiums/page-2.jpg" alt="Select Ball Park with a second page: six stadiums from Mario Super Sluggers, beside the ones of the game" width="640">
 </p>
 
-<p align="center">
-  <img src="docs/clone-maker.png" alt="The Clone Maker window before a game is chosen: the clone dock on the left, the stage for the clone's 3D model in the middle, and the clone's settings on the right" width="720">
-</p>
+| Tool | What it does | Get it |
+|---|---|---|
+| **Sluggers Characters** | Adds 17 characters and ten stadiums from Mario Super Sluggers on extra pages of the menu. Nobody and nothing is replaced. Also exports all 77 characters for Blender, with sounds. Windows, Mac and Linux | [Guide and download](https://mssb.coltonjbradshaw.com/sluggers-characters/) |
+| **Park Editor** | Repaints the ball parks, with a 3D preview, and moves the outfield walls. Test version, Windows | [Guide and download](https://mssb.coltonjbradshaw.com/park-editor/) |
+| **Uniform Maker** | Turns one picture into a uniform on all 54 characters. Test version, Windows and Mac | [Guide and download](https://mssb.coltonjbradshaw.com/uniform-maker/) |
+| **Clone Maker** | Makes a copy of your game where some characters are replaced by copies of others, with their own colours, stats and names. [Paused](https://github.com/Cjericho4/mssb-modding/issues/66), but it works. Windows and Mac | [Guide](tools/clonemaker/README.md) · [Download 0.9.0](https://github.com/Cjericho4/mssb-modding/releases/tag/v0.9.0) |
+| **Player tag** | A small Gecko code that lets two copies of the same character wear different textures, without replacing anybody | [Read more](tools/player-tag/README.md) |
 
-> **Beta.** Clones of Mario, Peach, King Boo, Donkey Kong, Bowser, Boo and Dry Bones, and games mixing
-> several of them, have been played in Project Rio. See the [known issues](tools/clonemaker/README.md#known-issues).
+Running a draft league? [League Desk](https://github.com/Cjericho4/mssb-league-desk) is a season manager built around Project Rio, in its own repository.
 
-## What you can do
+**You need your own copy of the games.** There are no game files in this repository or in the downloads. Mods for new characters and stadiums are for *No Game Mode* only, never for ranked games. What the tools make from your disc is for your own use: please don't share or upload it.
 
-- **Clones in any colour.** Pick a character, pick which slots it takes over, and give each copy its
-  own colour. A 3D preview shows the clone as it looks in the game; turn it round to check every
-  side, or see every texture before and after.
-- **Several characters in one game.** Mario recolours on the Toad colours and King Boos on the Shy
-  Guy colours, all at once.
-- **Your own textures.** Export a character's textures as pictures, paint them in any paint
-  program, and give a clone your version.
-- **Character identity.** Each clone can use the source character’s voice, size, chemistry,
-  menu name and picture.
-- **Stats for each clone.** Give two copies of the same character different gameplay ratings.
-  A clone can also inherit the source character’s stats or the original slot’s stats.
-- **Animations from another character.** Make a clone move like someone else (characters whose
-  skeleton fits are offered; not well tested yet).
-- **Open characters in Blender.** Export any character's textured model, skeleton and animations
-  to a file Blender opens.
-- **Safe.** Your original game is never changed; the Clone Maker saves a new `.iso` next to it.
+## What's next, and how to help
 
-## Quick start
+The **[roadmap](https://github.com/Cjericho4/mssb-modding/issues/66)** shows what is planned. Every line is an issue you can comment on.
 
-1. **Download** `MSSB-Clone-Maker.exe` (Windows) or `MSSB-Clone-Maker-Mac.zip` (Mac) from the
-   [latest release](https://github.com/Cjericho4/mssb-modding/releases/latest). Nothing to install.
-2. **Choose your game**: your own Mario Superstar Baseball (USA) `.iso`.
-3. **Set up your clones**: the character to clone, the slots it takes, a colour for each. A short
-   tour shows you around the first time.
-4. **Create Patched Game**, then open the new `.iso` in Project Rio or Dolphin and put the clones on
-   your team.
-
-The [user guide](tools/clonemaker/README.md) walks through every option, with troubleshooting.
-The app shows a **New version** button when an update is out, and a **Feedback** button to report
-problems or ideas.
-
-You need your own copy of the game. Share team JSON files and keep your game image on your own machine.
-
-For private matches in Project Rio 2.2.0, open **Game plan** in Clone Maker.
-Both players need identical finished game images. Exchange the saved matchup, compare the matchup IDs,
-and use **Fast Reset from HUD** in a **No Game Mode** lobby. Use the original game for ranked play.
-A private Mac-to-Linux match showed both players the same blue and green Mario clones. See the
-[guide to saving two teams for Rio](tools/clonemaker/README.md#save-two-teams-for-project-rio).
+- **You have a Windows PC or a Mac?** [Try one of these](https://github.com/Cjericho4/mssb-modding/issues?q=is%3Aopen+label%3Aneeds-pc-or-mac). No programming needed.
+- **You have an opinion?** [These questions](https://github.com/Cjericho4/mssb-modding/issues?q=is%3Aopen+label%3Aquestion) are open.
+- **Something is broken?** [Report a problem](https://github.com/Cjericho4/mssb-modding/issues/new/choose).
 
 ---
 
 ## For developers
 
-This repository also holds the tools the Clone Maker is built on. They rely on what the
-[mssb-dtk](https://github.com/Cjericho4/mssb-dtk) decompilation found out about the game.
+The tools rely on what the [mssb-dtk](https://github.com/ProjectRio/mssb-dtk) decompilation found out about the game.
 
-| Folder | What it is |
-|---|---|
-| `tools/clonemaker` | The Clone Maker: Rust core (`core/`) and Tauri window (`app/`) for Windows, Mac and Linux. Contract between them: [API.md](tools/clonemaker/API.md); design notes: [core/README.md](tools/clonemaker/core/README.md). |
-| `tools/datamap` | List, extract and replace the game's files; stats, sounds and animations ([README](tools/datamap/README.md)). |
-| `tools/player-tag` | A small code that lets two copies of a character wear different textures ([README](tools/player-tag/README.md)). |
-| `tools/modding` | The original Python clone patcher (the reference the Rust core is tested against), the recolour audit and small inspectors. |
+| Folder | Branch | What it is |
+|---|---|---|
+| `tools/sluggers-characters` | [`sluggers-characters`](https://github.com/Cjericho4/mssb-modding/tree/sluggers-characters/tools/sluggers-characters) | Sluggers Characters, in Rust. Start with `DEVELOPING.md`. Pull requests go to this branch |
+| `tools/stadium` | [`claude/park-editor`](https://github.com/Cjericho4/mssb-modding/pull/45) | Park Editor, in Rust |
+| `tools/uniforms` | [`claude/uniform-maker`](https://github.com/Cjericho4/mssb-modding/pull/47) | Uniform Maker, in Rust |
+| `tools/clonemaker` | `main` | Clone Maker: Rust core (`core/`) and Tauri window (`app/`). [API.md](tools/clonemaker/API.md), [core/README.md](tools/clonemaker/core/README.md) |
+| `tools/datamap` | `main` | List, extract and replace the game's files; stats, sounds and animations ([README](tools/datamap/README.md)) |
+| `tools/player-tag` | `main` | The player tag code ([README](tools/player-tag/README.md)) |
+| `tools/modding` | `main` | The original Python clone patcher (the reference the Rust core is tested against), the recolour audit and small inspectors |
 
-Test builds of every change are under [Actions](https://github.com/Cjericho4/mssb-modding/actions)
-(artifacts, GitHub login needed).
+Test builds of every change are under [Actions](https://github.com/Cjericho4/mssb-modding/actions) (artifacts, GitHub login needed).
 
-### Making a release
+### Making a Clone Maker release
 
 1. Set the same new version in `tools/clonemaker/app/tauri.conf.json` and `tools/clonemaker/app/Cargo.toml`
    (and the `mssb-clone-maker` entry in its `Cargo.lock`).
@@ -93,7 +59,7 @@ Test builds of every change are under [Actions](https://github.com/Cjericho4/mss
 
 The game knowledge (addresses, table layouts, formats, the evidence behind them) lives in the
 decompilation repository's `.agent/` docs; a comment here that says `.agent/stats.md` means
-[that file in mssb-dtk](https://github.com/Cjericho4/mssb-dtk/tree/main/.agent). Developer helpers that
+[that file in an older state of mssb-dtk](https://github.com/Cjericho4/mssb-dtk/tree/5aa673530c5af34cb56412b9c66f6a65e0926fab/.agent). Developer helpers that
 read the decompilation (e.g. `tools/datamap/dev_tables.py`) expect a built mssb-dtk checkout next
 to this one (`../mssb-dtk`) or at `$MSSB_DTK`.
 
