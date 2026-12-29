@@ -26,7 +26,7 @@ Not connected with Nintendo. Much of the file format was worked out before us by
 
 ## Tested
 
-With real discs on Linux, on Windows 11 and on a Mac with Apple's chip: all three gave exactly the same mod. Whole games without a network were only played on Linux, in Project Rio 2.3.0. Short online games, one of them between Windows and a Mac, were played in our own test version of Project Rio, not yet in the official one. The details, and what was not tested, are in part 10 of the guide and in `DEVELOPING.md`.
+With real discs on Linux, on Windows 11 and on a Mac with Apple's chip: all three gave exactly the same mod. Whole games without a network were only played on Linux, in Project Rio 2.3.0. Short games without a network were also played on Windows and on a Mac. Short online games, some of them between Windows and a Mac, were played in our own test version of Project Rio, not yet in the official one. The details, and what was not tested, are in part 10 of the guide and in `DEVELOPING.md`.
 
 ## Credits
 
