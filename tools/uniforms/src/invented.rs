@@ -39,7 +39,8 @@ fn shirt(id: usize, d: Option<&Design>) -> Vec<u8> {
             ImageUse::Template => (SIDE, SIDE / 2),
             _ => (SIDE / 2, SIDE),
         };
-        let p = image::load_from_memory(&i.bytes).ok()?.to_rgba8();
+        let (pw, ph, px) = i.picture().ok()?;
+        let p = image::RgbaImage::from_raw(pw, ph, px)?;
         let p = match i.r#use {
             ImageUse::Template => {
                 let (pw, ph) = p.dimensions();
@@ -279,12 +280,20 @@ impl Source for Invented {
         Ok(vec![("shirt.png".into(), png(p)?)])
     }
     fn read_touch_up(&self, _: usize, _: &Design, _: &str, bytes: &[u8]) -> Result<Vec<TouchUp>> {
-        image::load_from_memory(bytes).map_err(|_| crate::err("That file is not a picture."))?;
+        // Touch-ups are kept as PNG, whatever they were painted in.
+        let bytes = if bytes.starts_with(b"\x89PNG") {
+            Art::read("", bytes.into())?;
+            bytes.to_vec()
+        } else {
+            let (w, h, px) = Art::read("", bytes.into())?.picture()?;
+            mssb_clone_core::custom_textures::rgba_png(w as usize, h as usize, &px)?
+        };
+        let bytes = Arc::new(bytes);
         Ok([false, true]
             .map(|far| TouchUp {
                 texture: 0,
                 far,
-                png: Arc::new(bytes.into()),
+                png: bytes.clone(),
                 ..Default::default()
             })
             .into())
@@ -353,21 +362,15 @@ impl Source for Invented {
     }
 
     fn read_art(&self, name: &str, bytes: Vec<u8>) -> Result<Art> {
-        let p = image::load_from_memory(&bytes)
-            .map_err(|_| crate::err("That file is not a picture we can read."))?;
-        let r#use = match (p.width(), p.height()) {
-            (2048, 2048) => ImageUse::Template,
+        let mut art = Art::read(name, bytes)?;
+        art.r#use = match art.picture()? {
+            (2048, 2048, _) => ImageUse::Template,
             _ => ImageUse::Fabric,
         };
-        Ok(Art {
-            name: name.into(),
-            bytes: Arc::new(bytes),
-            r#use,
-        })
+        Ok(art)
     }
     fn picture(&self, art: &Art) -> Result<(u32, u32, Vec<u8>)> {
-        let p = image::load_from_memory(&art.bytes).map_err(|e| crate::err(e.to_string()))?;
-        Ok((p.width(), p.height(), p.to_rgba8().into_raw()))
+        art.picture()
     }
     fn starters(&self) -> Vec<Starter> {
         ["Plain", "Two tone", "Bright"]

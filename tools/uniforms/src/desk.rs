@@ -627,9 +627,13 @@ impl Desk {
                     .iter_mut()
                     .find(|w| w.slot == slot && w.path == path)
                 {
+                    // In GIMP people save the .xcf and export beside it. Once an export arrived, the .xcf is no problem.
+                    let both = w.updates > 0 && path.is_dir() && has_ending(&file, "xcf");
                     w.known.insert(file, stamp);
                     w.updates += result.is_ok() as u32;
-                    w.problem = result.err().map(|e| e.message);
+                    if !both {
+                        w.problem = result.err().map(|e| e.message);
+                    }
                 }
                 t.rev += 1;
                 self.bell.notify_all();
@@ -704,10 +708,18 @@ fn stamps(path: &Path) -> Option<HashMap<PathBuf, Stamp>> {
     Some(out)
 }
 
+/// Everything the engine reads, and GIMP's own file, because that one deserves an answer too. Not the copies that Krita keeps while
+/// somebody paints: ".Mario.psd-autosave.kra" and "Mario.kra~".
 pub fn is_picture(p: &Path) -> bool {
-    p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        ["png", "jpg", "jpeg", "psd", "webp"].contains(&e.to_ascii_lowercase().as_str())
-    })
+    let hidden = p
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with('.'));
+    let known = ["png", "jpg", "jpeg", "psd", "webp", "kra", "ora", "xcf"];
+    !hidden && known.iter().any(|k| has_ending(p, k))
+}
+fn has_ending(p: &Path, ending: &str) -> bool {
+    p.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(ending))
 }
 
 pub fn read(path: &Path) -> Result<Vec<u8>> {
@@ -1082,6 +1094,42 @@ mod tests {
                 .collect::<Vec<_>>(),
             [7]
         );
+    }
+
+    /// Files as GIMP and Krita leave them in the folder. Krita keeps the older one and a copy of the work in progress beside it.
+    #[test]
+    fn a_folder_painted_in_gimp_or_krita() {
+        let from = |n: &str| {
+            fs::read(format!("{}/tests/editors/{n}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let put = |name: &str, bytes: &[u8]| fs::write(temp.path().join(name), bytes).unwrap();
+        put("Mario touch-up.png", &png(1));
+        let d = desk();
+        d.watch(Slot::Character(7), temp.path().into()).unwrap();
+        let problem = || d.table().watched[0].problem.clone();
+        let updates = || d.table().watched[0].updates;
+        // GIMP: Ctrl+S first, then the export
+        put("Mario touch-up.xcf", &from("gimp.xcf"));
+        until("an .xcf is answered", || {
+            problem().is_some_and(|p| p.contains("Export As"))
+        });
+        put("Mario touch-up.psd", &from("gimp.psd"));
+        until("the export", || updates() == 1 && problem().is_none());
+        put("Mario touch-up.xcf", &[from("gimp.xcf"), vec![0]].concat());
+        put(".Mario touch-up.psd-autosave.kra", &from("krita.kra")[..99]);
+        put("Mario touch-up.psd~", &from("krita.psd"));
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!((updates(), problem()), (1, None));
+        for (i, end) in ["psd", "kra", "ora"].iter().enumerate() {
+            put(
+                &format!("Mario touch-up.{end}"),
+                &from(&format!("krita.{end}")),
+            );
+            until(end, || updates() == 2 + i as u32);
+        }
+        assert_eq!(problem(), None);
+        assert!(d.table().design.own.contains_key(&7));
     }
 
     #[test]
