@@ -8,7 +8,7 @@
 
 | Tool | What it does | Get it |
 |---|---|---|
-| **Sluggers Characters** | Adds 17 characters and ten stadiums from Mario Super Sluggers on extra pages of the menu. Nobody and nothing is replaced. Also exports all 77 characters for Blender, with sounds. Windows, Mac and Linux | [Guide and download](https://mssb.coltonjbradshaw.com/sluggers-characters/) |
+| **MSSB + Sluggers DLC** (was Sluggers Characters) | Adds 17 characters and ten stadiums from Mario Super Sluggers on extra pages of the menu. Nobody and nothing is replaced. Also exports all 77 characters for Blender, with sounds. Windows, Mac and Linux | [Guide and download](https://mssb.coltonjbradshaw.com/sluggers-characters/) |
 | **Park Editor** | Repaints the ball parks, with a 3D preview, and moves the outfield walls. Test version, Windows | [Guide and download](https://mssb.coltonjbradshaw.com/park-editor/) |
 | **Uniform Maker** | Turns one picture into a uniform on all 54 characters. Test version, Windows and Mac | [Guide and download](https://mssb.coltonjbradshaw.com/uniform-maker/) |
 | **Clone Maker** | Makes a copy of your game where some characters are replaced by copies of others, with their own colours, stats and names. [Paused](https://github.com/Cjericho4/mssb-modding/issues/66), but it works. Windows and Mac | [Guide](tools/clonemaker/README.md) · [Download 0.9.0](https://github.com/Cjericho4/mssb-modding/releases/tag/v0.9.0) |
@@ -36,7 +36,7 @@ Everything is on `main`, and pull requests go there too.
 
 | Folder | What it is |
 |---|---|
-| `tools/sluggers-characters` | Sluggers Characters, in Rust. Start with [DEVELOPING.md](tools/sluggers-characters/DEVELOPING.md) |
+| `tools/sluggers-characters` | MSSB + Sluggers DLC, in Rust. Start with [DEVELOPING.md](tools/sluggers-characters/DEVELOPING.md) |
 | `tools/stadium` | Park Editor, in Rust ([README](tools/stadium/README.md)) |
 | `tools/uniforms` | Uniform Maker, in Rust ([how to start](tools/uniforms/docs/START_HERE.txt), [design rules](tools/uniforms/DESIGN.md)) |
 | `tools/clonemaker` | Clone Maker: Rust core (`core/`) and Tauri window (`app/`). [API.md](tools/clonemaker/API.md), [core/README.md](tools/clonemaker/core/README.md) |
