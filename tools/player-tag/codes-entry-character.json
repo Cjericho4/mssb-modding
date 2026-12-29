@@ -1,0 +1,9 @@
+{
+  "id": "character-v1",
+  "sha256": "b93a29be7162e01f45bff34488887817273930e34dcafdc769277949bb01343f",
+  "lines": 69,
+  "marks": "The character's number, 0 to 53, in low color bits of the first two blocks of every picture that characters share. Other pictures keep their names",
+  "used_by": "character.txt in this folder; Uniform Maker packs with every character on its own",
+  "checks": "Exhibition mode, the character is in the lineup, ordinary batter, MVP or low detail, picture count and format",
+  "status": "Offline tests only, never tested in NetPlay"
+}
