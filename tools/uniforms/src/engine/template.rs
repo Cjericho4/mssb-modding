@@ -1,5 +1,5 @@
 //! The template as the artist sees it: every area of the flat template with room around it for labels. Nothing is ever drawn on an area,
-//! so the finished picture of the file can be used as it is. Lines inside an area are Photoshop ruler guides, which are not part of a picture.
+//! so the finished picture of the file can be used as it is. Lines inside an area are ruler guides, which are not part of a picture.
 use super::art::Image;
 use super::flat::{BODY, CAP, LEG, LOGO, SIZE, SLEEVE, SWATCH};
 use super::img::{Filter, resize};
@@ -216,7 +216,7 @@ fn frame() -> Vec<u8> {
     };
     t("UNIFORM TEMPLATE", 120, 36, 58, GOLD, 0);
     t(
-        "Paint inside the frames. Everything outside is ignored, so nothing has to be hidden before you save. Save as PSD, PNG or JPEG.",
+        "Paint inside the frames. Everything outside is ignored, so nothing has to be hidden before you save. Save as PSD, PNG, JPEG, KRA or ORA.",
         120,
         104,
         32,

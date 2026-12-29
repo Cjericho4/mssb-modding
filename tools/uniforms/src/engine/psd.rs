@@ -1,4 +1,6 @@
-//! Photoshop files: writes named layers with locks and ruler guides, and reads the finished picture that Photoshop stores in a file.
+//! PSD files, as Photoshop, GIMP and Krita know them: writes named layers with locks and ruler guides, and reads the finished picture
+//! that these programs store in the file.
+use super::layers::{About, Pile, Sheet, chosen};
 use super::{Result, bad};
 
 pub struct Layer<'a> {
@@ -74,7 +76,10 @@ pub fn write(w: usize, h: usize, layers: &[Layer], guides: &[(bool, usize)]) -> 
                 m[3] = m[3] * (1. - a) + a;
             }
         }
-        let area = if x1 == 0 {
+        // The layer to paint on is as large as the picture: in GIMP nobody can paint outside the edges of a layer.
+        let area = if !l.locked {
+            [0, 0, w, h]
+        } else if x1 == 0 {
             [0, 0, 1, 1]
         } else {
             [x0, y0, x1, y1]
@@ -93,7 +98,8 @@ pub fn write(w: usize, h: usize, layers: &[Layer], guides: &[(bool, usize)]) -> 
         }
         records.extend(b"8BIM");
         records.extend(if l.multiply { b"mul " } else { b"norm" });
-        records.extend([255, 0, 8, 0]);
+        // 8: the flags mean something. 1: transparent spots stay so, the only lock that GIMP takes from here
+        records.extend([255, 0, 8 | l.locked as u8, 0]);
         let mut extra = vec![0u8; 8];
         let short: Vec<u8> = l.name.bytes().take(255).collect();
         extra.push(short.len() as u8);
@@ -154,6 +160,9 @@ pub fn write(w: usize, h: usize, layers: &[Layer], guides: &[(bool, usize)]) -> 
         1005,
         [0u8, 72, 0, 0, 0, 1, 0, 1, 0, 72, 0, 0, 0, 1, 0, 1].into(),
     );
+    // the layer that is selected when the file opens
+    let paint = layers.iter().position(|l| !l.locked).unwrap_or(0);
+    resource(1024, (paint as u16).to_be_bytes().into());
     let mut lines = Vec::new();
     [1, 576, 576, guides.len()]
         .iter()
@@ -196,7 +205,7 @@ impl<'a> In<'a> {
             .1
             .checked_add(n)
             .and_then(|e| self.0.get(self.1..e))
-            .ok_or_else(|| bad("This Photoshop file is cut short. Please save it again."))?;
+            .ok_or_else(|| bad("This PSD file is cut short. Please save it again."))?;
         self.1 += n;
         Ok(v)
     }
@@ -227,18 +236,16 @@ fn unpack(from: &[u8], w: usize, row: &mut Vec<u8>) {
     }
     row.resize(w, 0);
 }
-/// The visible layers between two named ones, put together on a transparent canvas. None when that needs more of Photoshop than plain
-/// layers: other blend modes, masks, effects, adjustments. The caller then uses the finished picture.
-pub fn paint_above(bytes: &[u8], below: &str, above: &str) -> Option<Vec<u8>> {
-    if !bytes.starts_with(b"8BPS") {
-        return None;
-    }
-    layers_between(bytes, below, above).ok().flatten()
-}
-fn layers_between(bytes: &[u8], below: &str, above: &str) -> Result<Option<Vec<u8>>> {
+/// See `layers::own`.
+pub fn own_layers(
+    bytes: &[u8],
+    w: usize,
+    h: usize,
+    below: &str,
+    above: &str,
+) -> Result<Option<Vec<u8>>> {
     let mut r = In(bytes, 14);
-    let (h, w) = (r.u32()?, r.u32()?);
-    if w.saturating_mul(h) > MOST {
+    if (r.u32()?, r.u32()?) != (h, w) {
         return Ok(None);
     }
     r.take(4)?;
@@ -250,15 +257,7 @@ fn layers_between(bytes: &[u8], below: &str, above: &str) -> Result<Option<Vec<u
         return Ok(None);
     }
     let count = (r.u16()? as u16 as i16).unsigned_abs();
-    struct Rec {
-        area: [i64; 4],
-        channels: Vec<(i16, usize)>,
-        name: String,
-        show: bool,
-        plain: bool,
-        opacity: u8,
-    }
-    let mut list = vec![];
+    let (mut list, mut places) = (vec![], vec![]);
     for _ in 0..count {
         let mut area = [0i64; 4];
         for v in &mut area {
@@ -287,7 +286,11 @@ fn layers_between(bytes: &[u8], below: &str, above: &str) -> Result<Option<Vec<u
             e.take(4)?;
             let key: [u8; 4] = e.take(4)?.try_into().unwrap_or_default();
             let n = e.u32()?;
-            let v = e.take(n.next_multiple_of(2).min(size - e.1))?;
+            let v = e.take(n.min(size - e.1))?;
+            // one more byte after an odd length, which Krita leaves out
+            if n % 2 == 1 && !e.0[e.1..].starts_with(b"8B") {
+                e.1 += 1;
+            }
             match &key {
                 b"luni" if v.len() > 4 => {
                     name = String::from_utf16_lossy(
@@ -313,32 +316,25 @@ fn layers_between(bytes: &[u8], below: &str, above: &str) -> Result<Option<Vec<u
         {
             return Ok(None);
         }
-        list.push(Rec {
-            area,
-            channels,
+        list.push(About {
             name,
             show: flags & 2 == 0 && !group,
+            empty: area[2] <= area[0] || area[3] <= area[1],
             plain,
-            opacity,
+            opacity: opacity as f32 / 255.,
         });
+        places.push((area, channels));
     }
-    let (Some(from), Some(to)) = (
-        list.iter().position(|l| l.name == below),
-        list.iter().position(|l| l.name == above),
-    ) else {
+    let Some(mine) = chosen(&list, below, above) else {
         return Ok(None);
     };
-    // nothing may lie elsewhere, or the finished picture would show more than these layers
-    if from != 0 || to + 1 != list.len() {
-        return Ok(None);
-    }
-    let mut out = vec![0f32; w * h * 4];
+    let mut pile = Pile::new(w, h);
     let mut row = vec![];
-    for (i, l) in list.iter().enumerate() {
-        let inside = i > from && i < to && l.show && l.opacity > 0;
-        let [y0, x0, y1, x1] = l.area;
+    for (i, (area, channels)) in places.iter().enumerate() {
+        let inside = mine.contains(&i);
+        let [y0, x0, y1, x1] = *area;
         let (lw, lh) = ((x1 - x0).max(0) as usize, (y1 - y0).max(0) as usize);
-        if inside && !l.plain || lw.saturating_mul(lh) > MOST {
+        if lw.saturating_mul(lh) > MOST {
             return Ok(None);
         }
         let mut px = if inside {
@@ -346,7 +342,7 @@ fn layers_between(bytes: &[u8], below: &str, above: &str) -> Result<Option<Vec<u
         } else {
             vec![]
         };
-        for &(id, size) in &l.channels {
+        for &(id, size) in channels {
             let mut c = In(r.take(size)?, 0);
             if !inside || lw * lh == 0 {
                 continue;
@@ -373,29 +369,31 @@ fn layers_between(bytes: &[u8], below: &str, above: &str) -> Result<Option<Vec<u
                     .for_each(|(x, v)| px[(y * lw + x) * 4 + slot] = *v);
             }
         }
-        for (j, p) in px.as_chunks::<4>().0.iter().enumerate() {
-            let (x, y) = (x0 + (j % lw) as i64, y0 + (j / lw) as i64);
-            if p[3] == 0 || x < 0 || y < 0 || x >= w as i64 || y >= h as i64 {
-                continue;
-            }
-            let a = p[3] as f32 / 255. * l.opacity as f32 / 255.;
-            let o = &mut out[(y as usize * w + x as usize) * 4..][..4];
-            (0..3).for_each(|c| o[c] = o[c] * (1. - a) + p[c] as f32 * a);
-            o[3] = o[3] * (1. - a) + a;
+        if inside {
+            let sheet = Sheet {
+                x: x0,
+                y: y0,
+                w: lw,
+                px,
+            };
+            pile.add(&sheet, list[i].opacity);
         }
     }
-    Ok(Some(
-        out.as_chunks::<4>()
-            .0
-            .iter()
-            .flat_map(|p| {
-                [p[0], p[1], p[2]]
-                    .map(|v| (v / p[3].max(1e-3) + 0.5) as u8)
-                    .into_iter()
-                    .chain([(p[3] * 255. + 0.5) as u8])
-            })
-            .collect(),
-    ))
+    Ok(Some(pile.done()))
+}
+/// One of the notes of a file: its number and what it says.
+fn note<'a>(r: &mut In<'a>) -> Result<(usize, &'a [u8])> {
+    r.take(4)?;
+    let id = r.u16()?;
+    let name = r.take(1)?[0] as usize;
+    r.take(name + (name + 1) % 2)?;
+    let size = r.u32()?;
+    let v = r.take(size)?;
+    // A note of odd length has one byte more. Krita leaves that out after its guides.
+    if size % 2 == 1 && !r.0[r.1..].starts_with(b"8BIM") {
+        r.1 += 1;
+    }
+    Ok((id, v))
 }
 /// Most pixels an uploaded picture may have.
 pub const MOST: usize = 100_000_000;
@@ -404,7 +402,7 @@ pub fn read(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
     let mut r = In(bytes, 4);
     if r.u16()? != 1 {
         return Err(bad(
-            "This is a large Photoshop file (PSB). In Photoshop choose File > Save As, pick Photoshop (PSD), and try again.",
+            "This is a large Photoshop file (PSB). Please save it as PSD or PNG and use that.",
         ));
     }
     r.take(6)?;
@@ -418,33 +416,25 @@ pub fn read(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
             _ => "a special color mode",
         };
         return Err(bad(format!(
-            "This Photoshop file is in {name}. In Photoshop choose Image > Mode > RGB Color, save, and try again."
+            "This file is in {name}, and the app needs RGB. Photoshop: Image > Mode > RGB Color. GIMP: Image > Mode > RGB. Krita: Image > Convert Image Color Space, Model RGB. Then save it again."
         )));
     }
     if depth != 8 {
         return Err(bad(format!(
-            "This Photoshop file has {depth} bits per channel. In Photoshop choose Image > Mode > 8 Bits/Channel, save, and try again."
+            "This file has {depth} bits per channel, and the app needs 8. Photoshop: Image > Mode > 8 Bits/Channel. GIMP: Image > Encoding (or Precision) > 8-bit integer. Krita: Image > Convert Image Color Space, Depth 8-bit. Then save it again."
         )));
     }
     if w == 0 || h == 0 || w.saturating_mul(h) > MOST || !(3..=56).contains(&channels) {
         return Err(bad(
-            "This Photoshop file is too large. Please make it 8000 pixels wide or less.",
+            "This PSD file is too large. Please make it 8000 pixels wide or less.",
         ));
     }
     let n = r.u32()?;
     r.take(n)?;
     let n = r.u32()?;
     let mut res = In(r.take(n)?, 0);
-    while res.1 + 12 <= n {
-        res.take(4)?;
-        let id = res.u16()?;
-        let name = res.take(1)?[0] as usize;
-        res.take(name + (name + 1) % 2)?;
-        let size = res.u32()?;
-        let v = res.take(size)?;
-        if size % 2 == 1 && res.1 < n {
-            res.take(1)?;
-        }
+    // Only one of these notes matters here, so a broken one is no reason to refuse the picture.
+    while let Ok((id, v)) = note(&mut res) {
         if id == 1057 && v.get(4) == Some(&0) {
             return Err(bad(
                 "Photoshop did not store the finished picture in this file. In Photoshop choose Edit > Preferences > File Handling, set \"Maximize PSD and PSB File Compatibility\" to Always, and save again. Or save a PNG instead.",
@@ -460,14 +450,17 @@ pub fn read(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
         1 => true,
         _ => {
             return Err(bad(
-                "This Photoshop file is stored in an unusual way. Please save a PNG instead.",
+                "This PSD file is stored in an unusual way. Please save a PNG instead.",
             ));
         }
     };
+    if !packed {
+        In(r.0, r.1).take(w * h * 3)?;
+    }
     let sizes: Vec<usize> = if packed {
         (0..channels * h).map(|_| r.u16()).collect::<Result<_>>()?
     } else {
-        vec![w; channels * h]
+        vec![w; 4 * h]
     };
     let mut out = vec![255u8; w * h * 4];
     let mut row = Vec::with_capacity(w);
@@ -484,8 +477,7 @@ pub fn read(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
             }
         }
     }
-    if see_through {
-        // half-transparent colors are stored mixed with white
+    if see_through && on_white(&out) {
         for p in out.as_chunks_mut::<4>().0 {
             let a = p[3] as f32 / 255.;
             if p[3] > 0 && p[3] < 255 {
@@ -496,4 +488,16 @@ pub fn read(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
         }
     }
     Ok((w, h, out))
+}
+/// Photoshop and GIMP store half-transparent colors mixed with white, Krita stores them as they are. Mixed ones can never be darker than
+/// the white in them.
+fn on_white(px: &[u8]) -> bool {
+    let (mut soft, mut darker) = (0usize, 0usize);
+    for p in px.as_chunks::<4>().0 {
+        if p[3] > 0 && p[3] < 255 {
+            soft += 1;
+            darker += p[..3].iter().any(|&v| v as u32 + p[3] as u32 + 4 < 255) as usize;
+        }
+    }
+    darker * 200 <= soft
 }

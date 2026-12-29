@@ -1,6 +1,7 @@
 //! The engine: reads the user's own game, paints a design on all 54 characters and writes texture packs.
 //! Nothing from the game is stored in this repository or in a saved design.
 mod apart;
+mod archive;
 mod art;
 mod body;
 mod compose;
@@ -10,6 +11,7 @@ mod export;
 mod flat;
 mod game;
 mod img;
+mod layers;
 mod look;
 #[cfg(test)]
 mod parity;

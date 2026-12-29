@@ -19,7 +19,7 @@ pub enum ImageUse {
     Logo,
 }
 
-/// The artist's own file, kept exactly as it came: PNG, JPEG, WebP or PSD.
+/// The artist's own file, kept exactly as it came: PNG, JPEG, WebP, PSD, KRA or ORA.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Art {
@@ -41,7 +41,7 @@ impl Art {
             r#use: usage,
         })
     }
-    /// Width, height and RGBA. For a PSD: the flattened image in the file.
+    /// Width, height and RGBA. For a file with layers: the finished picture in it.
     pub fn picture(&self) -> Result<(u32, u32, Vec<u8>)> {
         let i = Image::read(&self.bytes)?;
         Ok((i.w as u32, i.h as u32, i.px))
@@ -202,7 +202,7 @@ pub fn flat(d: &Design) -> Result<(u32, u32, Vec<u8>)> {
     Ok((SIZE as u32, SIZE as u32, super::compose::flat(d)?))
 }
 
-/// A labeled template file, PSD or PNG. None: empty. With a design: that design, to go on painting in Photoshop.
+/// A labeled template file, PSD or PNG. None: empty. With a design: that design, to go on painting.
 /// Labels lie between the areas, never on them, so nothing has to be hidden before saving.
 pub fn template(d: Option<&Design>, psd: bool) -> Result<Vec<u8>> {
     let art = d.map(super::compose::flat).transpose()?;
