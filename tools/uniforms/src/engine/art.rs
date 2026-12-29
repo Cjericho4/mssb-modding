@@ -1,8 +1,8 @@
-//! Uploaded pictures: any PNG, JPEG, WebP or PSD of any size.
+//! Uploaded pictures: any PNG, JPEG, WebP, PSD, KRA or ORA of any size.
 use super::design::ImageUse;
 use super::flat::SIZE;
 use super::img::{Filter, luma, resize};
-use super::{Result, bad, psd, template};
+use super::{Result, archive, bad, psd, template};
 use image::{DynamicImage, ImageDecoder, ImageReader};
 
 #[derive(Clone)]
@@ -17,9 +17,21 @@ impl Image {
             let (w, h, px) = psd::read(bytes)?;
             return Ok(Self { w, h, px });
         }
+        if archive::is(bytes) {
+            return archive::read(bytes);
+        }
+        if bytes.starts_with(b"gimp xcf") {
+            return Err(bad(
+                "This is GIMP's own file (.xcf), and only GIMP can read it. In GIMP choose File > Export As, let the name end in .psd, and use that file here. After that, Ctrl+E in GIMP updates it.",
+            ));
+        }
+        Self::plain(bytes)
+    }
+    /// PNG, JPEG or WebP.
+    pub fn plain(bytes: &[u8]) -> Result<Self> {
         let strange = |_| {
             bad(
-                "This file is not a picture that the app can read. Please use a PNG, JPEG or Photoshop file (PSD).",
+                "This file is not a picture that the app can read. Please use a PSD, PNG, JPEG, KRA or ORA file.",
             )
         };
         let mut r = ImageReader::new(std::io::Cursor::new(bytes))

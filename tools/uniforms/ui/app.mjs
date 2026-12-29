@@ -164,7 +164,7 @@ function watching(slot,now,w) {
     const p=path ?? await pick("picture",`Where is ${now.name}?`);
     if (p) {await ask("watch",{slot,path:p});say("From now on every save shows up here.");}
   });
-  const text=w?.problem ? `The last save of ${w.file} could not be read: ${w.problem} You still see the one before.` : w ? "On. Every save in Photoshop shows up here." : "Then every save in Photoshop shows up here.";
+  const text=w?.problem ? `The last save of ${w.file} could not be read: ${w.problem} You still see the one before.` : w ? "On. Every save shows up here. In GIMP: Ctrl+E." : "Then every save in Photoshop, GIMP or Krita shows up here.";
   const b=el("button",{type:"button",className:"switch",onclick:w ? act(()=>ask("stop-watching",slot)) : ()=>watch(null)},el("span",{},el("b",{textContent:"Watch this file"}),el("small",{textContent:text})),el("i"));
   b.setAttribute("role","switch");b.setAttribute("aria-checked",String(!!w));
   // The file may lie in one of the usual folders: then one click is enough.
@@ -306,12 +306,12 @@ function about() {
   });
   const hand=el("div",{className:"hand takes"},el("h2",{className:"first",textContent:"Paint by hand"}));
   if (w) {
-    hand.append(el("div",{className:w.problem ? "live problem" : "live"},el("b",{textContent:"Watching the folder"}),el("span",{textContent:w.problem || `Paint in the files and save. ${p.name} changes here.`})),
+    hand.append(el("div",{className:w.problem ? "live problem" : "live"},el("b",{textContent:"Watching the folder"}),el("span",{textContent:w.problem || `Paint on the layer PAINT HERE and save (in GIMP: Ctrl+E). ${p.name} changes here.`})),
       el("div",{className:"acts"},el("button",{type:"button",textContent:"Show the folder",onclick:act(()=>ask("show",{path:w.path}))}),
         el("button",{type:"button",textContent:"Stop watching",onclick:act(()=>ask("stop-watching",slot))})));
   } else {
     if (own?.touched) hand.append(el("p",{textContent:`${p.name} wears your own paint.`}));
-    else hand.append(el("ol",{className:"steps"},...["Get the pictures. Your uniform is already on them.","Paint on them in Photoshop, and save.",`${p.name} changes right here.`].map(t=>el("li",{},el("span",{textContent:t})))));
+    else hand.append(el("ol",{className:"steps"},...["Get the pictures. Your uniform is already on them.","Paint on them in Photoshop, GIMP or Krita, and save.",`${p.name} changes right here.`].map(t=>el("li",{},el("span",{textContent:t})))));
     hand.append(el("div",{className:"acts"},el("button",{type:"button",textContent:own?.touched ? "Go on painting" : "Get the pictures to paint",onclick:touch})));
   }
   const dropper=el("button",{type:"button",className:"empty"},icon("picture"),"Drop painted files here, or click");
@@ -332,13 +332,15 @@ function about() {
 }
 
 /* ---- files dropped or chosen ---- */
+/** What the program answers to itself. To GIMP's own .xcf it says how to save a file that it can read. */
+const PICTURE=/\.(png|jpe?g|psd|webp|kra|ora|xcf)$/i;
 /** Browsers read more kinds of pictures than the program does. Anything it does not know is turned into a PNG first. */
 async function bytes(file) {
-  if (/\.(png|jpe?g|psd|webp)$/i.test(file.name)) return [await file.arrayBuffer(),file.name];
+  if (PICTURE.test(file.name)) return [await file.arrayBuffer(),file.name];
   try {
     const p=await createImageBitmap(file),c=el("canvas",{width:p.width,height:p.height});c.getContext("2d").drawImage(p,0,0);
     const b=await new Promise(k=>c.toBlob(k));return [await b.arrayBuffer(),file.name.replace(/\.[^.]*$/,"")+".png"];
-  } catch {throw Error(`${file.name} is not a picture. Use a PNG, JPEG or PSD file.`);}
+  } catch {throw Error(`${file.name} is not a picture. Use a PSD, PNG, JPEG, KRA or ORA file.`);}
 }
 /** Everything that was dropped, folders with all their files. Must be called while the drop is handled. */
 function dropped(data) {
@@ -385,10 +387,11 @@ const take=act(async(files,slot)=>{
   if (!state.game) throw Error("Choose your game first, then drop your image.");
   const textures=files.filter(f=>NAMED.test(f.name));
   if (textures.length) return named(textures);
-  const pictures=files.filter(f=>/^image\//.test(f.type) || /\.(png|jpe?g|psd|webp)$/i.test(f.name));
-  if (!pictures.length) throw Error(files.length===1 ? `${files[0].name} is not a picture. Use a PNG, JPEG or PSD file.` : "There are no pictures in there.");
+  const pictures=files.filter(f=>/^image\//.test(f.type) || PICTURE.test(f.name)).sort((a,b)=>/\.xcf$/i.test(a.name)-/\.xcf$/i.test(b.name));
+  if (!pictures.length) throw Error(files.length===1 ? `${files[0].name} is not a picture. Use a PSD, PNG, JPEG, KRA or ORA file.` : "There are no pictures in there.");
   if (typeof slot==="object") {
-    for (const f of pictures) {const [data,name]=await bytes(f);await ask("painted",data,slot.character+"/"+name);}
+    // Beside a file that GIMP exported, its own .xcf is not needed.
+    for (const f of pictures.filter((f,i)=>!i || !/\.xcf$/i.test(f.name))) {const [data,name]=await bytes(f);await ask("painted",data,slot.character+"/"+name);}
     return;
   }
   const slow=setTimeout(()=>say(`Reading ${pictures[0].name}`),350);
@@ -414,7 +417,7 @@ addEventListener("drop",e=>{
   const slot=t ? targets.get(t) : "art";
   dropped(e.dataTransfer).then(f=>take(f,slot),trouble);
 });
-function files(then,accept="image/*,.psd") {
+function files(then,accept="image/*,.psd,.kra,.ora,.xcf") {
   const f=$("file");f.accept=accept;f.multiple=accept!==".uniform";f.value="";f.onchange=act(()=>f.files.length ? then([...f.files]) : null);f.click();
 }
 async function openDesign(file) {
@@ -432,7 +435,7 @@ const chooseGame=async()=>{const p=await pick("game","Choose your game");if (p) 
 const template=act(async(psd,design)=>{
   const file=await ask("template",{psd,design});
   save(file,(design ? state.name || "My uniform" : "Uniform template")+(psd ? ".psd" : ".png"));
-  say(design ? "It is in your downloads. Paint on it in Photoshop, then drop it here." : "The template is in your downloads. Paint inside the marked areas, then drop it here.");
+  say(design ? "It is in your downloads. Paint on it in Photoshop, GIMP or Krita, then drop it here." : "The template is in your downloads. Paint inside the marked areas, then drop it here.");
 });
 /** A button that cannot work yet says what comes first. */
 const press_=(id,f)=>$(id).addEventListener("click",act(async()=>{$("menu").open=false;if ($(id).getAttribute("aria-disabled")==="true") return say($(id).title,false,true);await f();}));

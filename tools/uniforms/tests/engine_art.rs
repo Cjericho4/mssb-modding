@@ -150,7 +150,7 @@ fn the_same_picture_guesses_its_use() {
 #[test]
 fn unusable_files_say_what_to_do() {
     let say = |b: &[u8]| Art::read("x", b.to_vec()).unwrap_err().message;
-    assert!(say(b"hello").contains("PNG, JPEG or Photoshop"));
+    assert!(say(b"hello").contains("PSD, PNG, JPEG, KRA or ORA"));
     let head = |depth: u16, mode: u16| {
         let mut v = b"8BPS\0\x01\0\0\0\0\0\0\0\x03\0\0\0\x02\0\0\0\x02".to_vec();
         v.extend(depth.to_be_bytes());

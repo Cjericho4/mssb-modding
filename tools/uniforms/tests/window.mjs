@@ -70,7 +70,7 @@ try {
   await tip("Drop your image here");const inside=()=>page.waitForFunction(()=>{const r=document.querySelector(".tip").getBoundingClientRect();return r.left>=0 && r.top>=0 && r.right<=innerWidth+1 && r.bottom<=innerHeight+1;},null,{timeout:2000}).then(()=>true,()=>false);
   await next();await tip("Choose how it is used");await shot("0 tour used");await page.click("[data-use=front]");await tip("Everybody wears it");assert(await inside());
   await page.locator(".player").first().click();await tip("Turn the model");await next();await tip("Paint one by hand");assert(await inside());
-  await page.locator("#about .hand button").first().click();await tip("Keep working in Photoshop");await next();await tip("Save your design");
+  await page.locator("#about .hand button").first().click();await tip("Keep working in your paint program");await next();await tip("Save your design");
   await page.click("#save");await tip("Put it in the game");await page.setViewportSize({width:1024,height:576});await page.waitForTimeout(400);assert(await inside(),"small window");await shot("0 tour small");
   await page.setViewportSize({width,height});await page.click("#export");await tip("That's all");await until(()=>!window.uniformMaker.state.practice);assert.equal((await state()).art,null);await next();
   await until(()=>!window.uniformMaker.tour.on);await page.locator("body[data-screen=drop]").waitFor();
@@ -106,6 +106,13 @@ try {
   // Undo and redo
   await page.click("[data-use=front]");await until(()=>window.uniformMaker.state.art.use==="front");await page.keyboard.press("Control+z");await until(()=>window.uniformMaker.state.art.use==="fabric");
   await page.keyboard.press("Control+Shift+z");await until(()=>window.uniformMaker.state.art.use==="front");await page.keyboard.press("Control+z");await until(()=>window.uniformMaker.state.art.use==="fabric");await drawn();
+
+  // Krita's own file is a picture like any other. GIMP's own is answered with what to do.
+  const painted=n=>readFileSync(new URL("editors/"+n,import.meta.url));
+  await drop("#art","Painted.kra",painted("krita.kra"));await until(()=>window.uniformMaker.state.art.name==="Painted.kra");await drawn();
+  await page.keyboard.press("Control+z");await until(()=>window.uniformMaker.state.art.name==="Night stripes.png");
+  await drop("#art","Painted.xcf",painted("gimp.xcf"));await page.getByText("only GIMP can read it").waitFor();assert.equal((await state()).art.name,"Night stripes.png");await drawn();
+  if (/400/.test(wrong.at(-1))) wrong.pop();
 
   // 3. One character, near and far
   await clock("one character to turn",async()=>{await page.locator(".player").first().click();await until(()=>window.uniformMaker.turner?.now?.sides[1].painted.size>0);});

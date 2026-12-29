@@ -1,6 +1,6 @@
 # Uniform Maker: design
 
-Version 0.4.0. Written so that Clone Maker can follow the same rules and both apps feel like one family. **Shared** marks what both apps use; the rest is this app.
+Version 0.5.0. Written so that Clone Maker can follow the same rules and both apps feel like one family. **Shared** marks what both apps use; the rest is this app.
 
 ## The guide: Microsoft Fluent 2
 https://fluent2.microsoft.design. Read: layout, typography, color, shapes, elevation, motion, accessibility, content design, onboarding, wait, button, dialog, message bar, accordion, toast,

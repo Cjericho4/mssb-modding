@@ -1,4 +1,4 @@
-UNIFORM MAKER 0.4.0 (TEST 4)
+UNIFORM MAKER 0.5.0 (TEST 5)
 
 See your uniform on all 54 characters of Mario Superstar Baseball.
 Drop in one image, or start from a ready design.
@@ -33,22 +33,30 @@ At the first start it offers a guided tour of about two minutes. You find it
 again in the menu with three dots, top right: "Show me how".
 
 YOUR IMAGE
-Drop a PNG, JPEG or Photoshop file on the white jersey. All characters put
-it on. "Use it as" decides whether it covers everything, sits on the front,
-or is a logo. For control over every part, use "Get the template for
-Photoshop". No image yet? Pick a ready design and change its colors.
+Drop a picture on the white jersey: PNG, JPEG, PSD, KRA or ORA. All
+characters put it on. "Use it as" decides whether it covers everything, sits
+on the front, or is a logo. For control over every part, use "Get the
+template" and paint on it. No image yet? Pick a ready design and change its
+colors.
 
-PHOTOSHOP AND LIVE UPDATES
-Choose your image with "Choose a file", or switch on "Watch this file"
-after you dropped it. From then on every save in Photoshop updates everybody.
-You can watch the .psd itself. Photoshop must save it with "Maximize
-Compatibility". It asks about that when you save. Say yes.
+PAINT, SAVE, AND EVERYBODY CHANGES
+You need a paint program. GIMP (gimp.org) and Krita (krita.org) are free.
+Choose your image with "Choose a file", or switch on "Watch this file" after
+you dropped it. From then on every save updates everybody. You can watch the
+.psd itself. On a Mac press Cmd where it says Ctrl.
+  PHOTOSHOP: save with Ctrl+S. Photoshop asks about "Maximize Compatibility".
+     Say yes, or the finished picture is missing in the file.
+  GIMP: open the .psd and paint. Press Ctrl+E, then Export, Replace and
+     Export. The name must end in .psd. After this first time, Ctrl+E alone
+     is enough. Ctrl+S makes an .xcf file, which only GIMP can read.
+  KRITA: open the .psd, paint, and save with Ctrl+S. A .kra file works too.
 
 ONE CHARACTER BY HAND
 Click a character. On the left are two tabs: "Everybody" changes all
 characters, "Only Mario" (or whoever you clicked) changes just that one.
-There, press "Get the pictures to paint". A folder opens. Paint in the files
-and save. Only what you changed is kept.
+There, press "Get the pictures to paint". A folder opens. Paint in the .psd,
+on the layer PAINT HERE, and save as above. Only what you changed is kept.
+In Krita, first click the layer PAINT HERE: Krita starts on another one.
 
 TEXTURES YOU ALREADY HAVE
 Drop finished textures with Rio's own names (tex1_...png), or a whole folder

@@ -10,7 +10,7 @@ use super::read::Tex;
 use super::shirt::{Actor, stock};
 use super::spec::ROWS;
 use super::template::{fill, text};
-use super::{Result, bad, psd};
+use super::{Result, archive, bad, layers, psd};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -260,7 +260,7 @@ pub fn files(g: &Game, id: usize, d: &Design) -> Result<Vec<(String, Vec<u8>)>> 
     text(
         &mut f,
         w,
-        "Paint on the pictures, then save as PSD or PNG and drop the file back into the app. Everything outside the pictures is ignored. Keep the size of the file.",
+        "Paint on the pictures, on the layer PAINT HERE. Save as PSD, KRA, ORA or PNG, and drop the file back into the app. Everything outside the pictures is ignored. Keep the size of the file.",
         60,
         100,
         32,
@@ -330,9 +330,9 @@ pub fn files(g: &Game, id: usize, d: &Design) -> Result<Vec<(String, Vec<u8>)>> 
 }
 pub fn read(g: &Game, id: usize, d: &Design, bytes: &[u8]) -> Result<Vec<TouchUp>> {
     let a = g.actor(id)?;
-    if bytes.starts_with(&[0xFF, 0xD8]) {
+    if bytes.starts_with(&[0xFF, 0xD8]) || lossy_webp(bytes) {
         return Err(bad(
-            "JPEG changes every color a little, so the app cannot see what you painted. Please save a PSD or PNG.",
+            "JPEG and small WebP files change every color a little, so the app cannot see what you painted. Please save a PSD or PNG.",
         ));
     }
     let i = Image::read(bytes)?;
@@ -362,15 +362,15 @@ pub fn read(g: &Game, id: usize, d: &Design, bytes: &[u8]) -> Result<Vec<TouchUp
     }
     let under = base(g, id, d, &a, w, h, &places)?;
     // the artist's own layers, when they are simple enough to be read one by one: that keeps soft edges soft
-    let own = psd::paint_above(bytes, "Team design (locked)", "Frame and maps (locked)");
-    // a PSD that needs more than plain layers: filters, masks or blend modes may have mixed the picture below into the paint
-    let mixed = own.is_none() && bytes.starts_with(b"8BPS");
-    let off = |j: usize| {
-        (0..3)
-            .map(|c| i.px[j * 4 + c].abs_diff(under[j * 4 + c]))
-            .max()
-            .unwrap_or(0)
-    };
+    let own = layers::own(
+        bytes,
+        w,
+        h,
+        "Team design (locked)",
+        "Frame and maps (locked)",
+    );
+    // layers that are more than plain paint: filters, masks or blend modes may have mixed the picture below into the paint
+    let mixed = own.is_none() && (bytes.starts_with(b"8BPS") || archive::is(bytes));
     let mut out = vec![];
     for p in &places {
         let mut px = vec![0u8; p.w * p.h * 4];
@@ -378,14 +378,12 @@ pub fn read(g: &Game, id: usize, d: &Design, bytes: &[u8]) -> Result<Vec<TouchUp
         for y in 0..p.h {
             for x in 0..p.w {
                 let (j, o) = ((p.y + y) * w + p.x + x, (y * p.w + x) * 4);
-                if under[j * 4 + 3] < 128 || off(j) <= 4 {
-                    continue;
+                let at = |of: &[u8]| [of[j * 4], of[j * 4 + 1], of[j * 4 + 2], of[j * 4 + 3]];
+                let own = own.as_deref().map(at);
+                if let Some(c) = painted(at(&under), at(&i.px), own) {
+                    any += 1;
+                    px[o..o + 4].copy_from_slice(&c);
                 }
-                any += 1;
-                px[o..o + 4].copy_from_slice(&match &own {
-                    Some(l) => [l[j * 4], l[j * 4 + 1], l[j * 4 + 2], l[j * 4 + 3]],
-                    None => [i.px[j * 4], i.px[j * 4 + 1], i.px[j * 4 + 2], 255],
-                });
             }
         }
         if any > 8 {
@@ -418,6 +416,30 @@ pub fn read(g: &Game, id: usize, d: &Design, bytes: &[u8]) -> Result<Vec<TouchUp
         );
     }
     Ok(out)
+}
+/// The artist's paint on one spot. `under`: our picture as it was, `seen`: the finished picture of the file, `own`: the artist's layers.
+fn painted(under: [u8; 4], seen: [u8; 4], own: Option<[u8; 4]>) -> Option<[u8; 4]> {
+    let changed = (0..3).any(|c| seen[c].abs_diff(under[c]) > 4);
+    if under[3] < 128 || seen[3] == 0 || !changed {
+        return None;
+    }
+    // GIMP and Krita do not know our locks. Whoever painted on our layer by mistake keeps the paint too.
+    own.filter(|o| o[3] > 0).or(Some(seen))
+}
+/// WebP comes in two kinds. The usual one changes colors, as JPEG does.
+fn lossy_webp(bytes: &[u8]) -> bool {
+    if !bytes.starts_with(b"RIFF") || bytes.get(8..12) != Some(b"WEBP") {
+        return false;
+    }
+    let mut at = 12;
+    while let Some(head) = bytes.get(at..).and_then(|b| b.first_chunk::<8>()) {
+        if head.starts_with(b"VP8 ") {
+            return true;
+        }
+        let n = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
+        at = at.saturating_add(8).saturating_add(n.next_multiple_of(2));
+    }
+    false
 }
 /// Does the paint repeat the fine detail of the picture below it? Then it is that picture, made darker, tinted or blurred, and not new paint.
 fn follows(paint: &[u8], below: &[u8], w: usize, h: usize) -> bool {
@@ -755,7 +777,7 @@ pub fn read_named(
 
 #[cfg(test)]
 mod tests {
-    use super::follows;
+    use super::{follows, lossy_webp, painted};
     /// A picture of 64 x 64 from a brightness for each spot; `None` is not painted.
     fn picture(f: impl Fn(usize, usize) -> Option<f32>) -> Vec<u8> {
         (0..64 * 64)
@@ -781,5 +803,43 @@ mod tests {
         } else {
             60.
         })); // a new pattern
+    }
+
+    #[test]
+    fn paint_is_kept_from_whichever_layer_it_is_on() {
+        let (under, red) = ([10, 20, 30, 255], [200, 0, 0, 255]);
+        assert_eq!(painted(under, under, None), None);
+        assert_eq!(painted(under, [12, 20, 30, 255], None), None);
+        // one flat picture
+        assert_eq!(painted(under, red, None), Some(red));
+        // soft paint on the layer for it
+        let soft = [255, 0, 0, 90];
+        assert_eq!(painted(under, [99, 9, 19, 255], Some(soft)), Some(soft));
+        // on our own layer by mistake
+        assert_eq!(painted(under, red, Some([0; 4])), Some(red));
+        // our layer was switched off
+        assert_eq!(painted(under, [0; 4], Some([0; 4])), None);
+        // not a part of the picture
+        assert_eq!(painted([0; 4], red, Some(red)), None);
+    }
+    #[test]
+    fn webp_that_changes_colors_is_known() {
+        let file = |parts: &[(&[u8; 4], usize)]| {
+            let mut v = b"RIFF\0\0\0\0WEBP".to_vec();
+            for (name, n) in parts {
+                v.extend(*name);
+                v.extend((*n as u32).to_le_bytes());
+                v.resize(v.len() + n.next_multiple_of(2), 0);
+            }
+            v
+        };
+        assert!(lossy_webp(&file(&[(b"VP8 ", 9)])));
+        assert!(lossy_webp(&file(&[
+            (b"VP8X", 10),
+            (b"ALPH", 3),
+            (b"VP8 ", 9)
+        ])));
+        assert!(!lossy_webp(&file(&[(b"VP8X", 10), (b"VP8L", 9)])));
+        assert!(!lossy_webp(b"RIFF") && !lossy_webp(b"\x89PNG"));
     }
 }
