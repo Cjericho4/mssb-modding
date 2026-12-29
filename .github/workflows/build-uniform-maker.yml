@@ -1,0 +1,154 @@
+name: Build Uniform Maker (Windows and Mac)
+
+# Builds tools/uniforms: one "Uniform Maker.exe" that needs nothing installed, and a universal "Uniform Maker.app" (Apple Silicon and Intel),
+# ad hoc signed. Runs the tests and opens the program once on each. No game is used. Download both from the run's "Artifacts" section.
+
+on:
+  pull_request:
+    paths:
+      - tools/uniforms/**
+      - tools/clonemaker/core/**
+      - .github/workflows/build-uniform-maker.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: tools/uniforms
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static   # one exe that needs nothing installed
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        components: rustfmt, clippy
+
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: tools/uniforms
+
+    - name: Format and lints
+      run: |
+        cargo fmt --check
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        cargo clippy --release --locked --all-targets -- -D warnings
+
+    - name: Tests
+      run: cargo test --release --locked
+
+    - name: Build the .exe
+      run: cargo build --release --locked
+
+    - name: Open it as a person would, twice
+      run: |
+        $exe = (Resolve-Path target/release/mssb-uniform-maker.exe).Path
+        $note = "$env:LOCALAPPDATA/Uniform Maker/window.txt"
+        foreach ($turn in 1, 2) {
+          Start-Process $exe -Wait:$false
+          foreach ($i in 1..60) { Start-Sleep -Milliseconds 500; if (Test-Path $note) { break } }
+          if (-not (Test-Path $note)) { throw "the program did not start" }
+          Start-Sleep 2
+          $url = Get-Content $note -Raw
+          if ($turn -eq 1) { $first = $url } elseif ($url -ne $first) { throw "a second start opened a second program" }
+        }
+        $base, $key = $first.Trim() -split '/#', 2
+        $page = Invoke-WebRequest "$base/" -UseBasicParsing
+        if ($page.Content -notmatch 'Drop your') { throw "the page did not load" }
+        $head = @{ 'x-key' = $key }
+        $list = Invoke-RestMethod "$base/api/browse" -Method Post -Headers $head -Body '{"path":"","want":"picture"}'
+        if (-not $list.places.Count -or $list.path -match '\\\\\?\\') { throw "browsing folders failed" }
+        "Starts in $($list.path) with $($list.places.name -join ', ')"
+        Invoke-RestMethod "$base/api/quit" -Method Post -Headers $head -Body '{}' | Out-Null
+        Start-Sleep 2
+        if (Get-Process mssb-uniform-maker -ErrorAction SilentlyContinue) { throw "it did not quit" }
+
+    - name: Gather the download
+      run: |
+        New-Item -ItemType Directory download | Out-Null
+        Copy-Item target/release/mssb-uniform-maker.exe 'download/Uniform Maker.exe'
+        Copy-Item docs/START_HERE.txt 'download/Start here.txt'
+        Copy-Item ../../LICENSE download/LICENSE.txt
+        New-Item -ItemType Directory 'download/Font licenses' | Out-Null
+        Copy-Item ui/fonts/*.txt 'download/Font licenses/'
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: Uniform-Maker-Windows
+        path: tools/uniforms/download/
+        if-no-files-found: error
+
+  mac:
+    runs-on: macos-15-intel   # as Clone Maker: the arm64 queue kept timing out. The app is still universal.
+    defaults:
+      run:
+        working-directory: tools/uniforms
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: tools/uniforms
+
+    - name: Tests
+      run: cargo test --release --locked
+
+    - name: Build the .app
+      run: |
+        cargo build --release --locked --target aarch64-apple-darwin
+        cargo build --release --locked --target x86_64-apple-darwin
+        app="download/Uniform Maker.app/Contents"
+        mkdir -p "$app/MacOS" "$app/Resources" icon.iconset
+        lipo -create -output "$app/MacOS/uniform-maker" target/{aarch64,x86_64}-apple-darwin/release/mssb-uniform-maker
+        version=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json, sys; print(json.load(sys.stdin)["packages"][0]["version"])')
+        sed "s/VERSION/$version/g" pack/Info.plist > "$app/Info.plist"
+        plutil -lint "$app/Info.plist"
+        for n in 16 32 128 256 512; do
+          sips -z $n $n pack/icon.png --out icon.iconset/icon_${n}x$n.png > /dev/null
+          sips -z $((n * 2)) $((n * 2)) pack/icon.png --out icon.iconset/icon_${n}x$n@2x.png > /dev/null
+        done
+        iconutil -c icns icon.iconset -o "$app/Resources/icon.icns"
+        codesign --force --sign - "download/Uniform Maker.app"
+        codesign --verify --strict "download/Uniform Maker.app"
+        lipo -archs "$app/MacOS/uniform-maker"
+
+    - name: Open it as a person would, twice
+      run: |
+        note="$HOME/Library/Application Support/Uniform Maker/window.txt"
+        open "download/Uniform Maker.app"
+        for i in $(seq 60); do [ -s "$note" ] && break; sleep 0.5; done
+        sleep 2; first=$(cat "$note")
+        open "download/Uniform Maker.app"; sleep 4
+        [ "$(cat "$note")" = "$first" ] || { echo "a second start opened a second program"; exit 1; }
+        base=${first%/#*}; key=${first#*/#}
+        curl -fsS "$base/" | grep -q 'Drop your'
+        curl -fsS -X POST -H "x-key: $key" -d '{"path":"","want":"picture"}' "$base/api/browse"
+        curl -fsS -X POST -H "x-key: $key" -d '{}' "$base/api/quit"; sleep 2
+        if pgrep -f "MacOS/uniform-maker"; then echo "it did not quit"; exit 1; fi
+
+    - name: Gather the download
+      run: |
+        cp docs/START_HERE.txt "download/Start here.txt"
+        cp ../../LICENSE download/LICENSE.txt
+        mkdir "download/Font licenses" && cp ui/fonts/*.txt "download/Font licenses/"
+        ditto -c -k download Uniform-Maker-Mac.zip   # a zip made here keeps the app's permissions
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: Uniform-Maker-Mac
+        path: tools/uniforms/Uniform-Maker-Mac.zip
+        if-no-files-found: error
