@@ -376,7 +376,7 @@ fn an_export_with_many_threads_is_the_same_as_with_one() {
 
 /// The match code with two made-up sounds for Funky Kong: the same on every computer.
 #[cfg(unix)]
-const EDITED: &str = "033CE232";
+const EDITED: &str = "1707AE50";
 /// The fixed rule: without changed sounds the match codes of this version stay, whatever way the sounds go. Then changed ones.
 #[cfg(unix)]
 #[test]
@@ -398,13 +398,13 @@ fn edited_sounds_go_into_the_mod() {
         assert!(!Path::new(&out).join("sluggers-characters.json").exists(), "{more:?}: no half mod stays");
     };
     let none = || serde_json::json!([]);
-    for (more, code) in [(&[][..], "B215804B"), (&["--stock-hitboxes"], "9EA81C6B"), (&["--no-sounds"], "5E8E0F73")] {
+    for (more, code) in [(&[][..], "669D015C"), (&["--stock-hitboxes"], "C705729B"), (&["--no-sounds"], "1771A6B1")] {
         assert_eq!(good(more, none()), code, "{more:?}");
     }
     let sounds = || assert_eq!(json(&["sounds", &wii, "all", "--out", &dir]).0, 0);
     sounds();
     let with = ["--edited-sounds", &dir];
-    assert_eq!(good(&with, none()), "B215804B", "exported and built again");
+    assert_eq!(good(&with, none()), "669D015C", "exported and built again");
 
     // a made-up sound: a tone that jumps between two heights
     let wav = |seconds_tenths: usize, height: i16| {
@@ -428,7 +428,7 @@ fn edited_sounds_go_into_the_mod() {
     let (code, v) = build(&["--characters", "wiggler", "--edited-sounds", &dir]);
     assert!(code == 0 && v["edited_sounds"] == none() && v["notes"][0].as_str().unwrap().contains("not in the mod"), "{v}");
     back(&["74_funky_kong/sounds/happy.wav", "74_funky_kong/sounds/picked.wav"]);
-    assert_eq!(good(&with, none()), "B215804B", "the changed files deleted and exported again");
+    assert_eq!(good(&with, none()), "669D015C", "the changed files deleted and exported again");
 
     // all Kritters have one voice
     put("78_red_kritter/sounds/win.wav", &wav(5, 9000));

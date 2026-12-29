@@ -115,10 +115,10 @@ sluggers-characters build "MSSB.iso" "SLUGGERS.iso" --out "MOD" --json
 The two discs may be given in either order. Options: `--characters "funky,kritter"` (default: all 17), `--stock-hitboxes` (leaves the new hitboxes out; changes the match code), `--no-sounds` (leaves the new voices out: they speak like the characters whose places they take; changes the match code), `--edited-sounds FOLDER` (see below), `--stadiums all|NAME,NAME` (see below), `--picks RULE` (see below), `--numbers FILE`, `--dolphin-tool PATH`. It takes about 3 seconds from an unpacked folder, 8 from an `.iso` and 14 from a `.wbfs`, on a desktop computer with 12 cores and Linux, and about 1 GB of memory.
 
 ```
-{"ok": true, "folder": "MOD", "match_code": "B215804B", "characters": [...], "new_hitboxes": true, "own_voices": true, "edited_sounds": [], "notes": [], "differs_from_reference": [], "warnings": [], "exit_code": 0}
+{"ok": true, "folder": "MOD", "match_code": "669D015C", "characters": [...], "new_hitboxes": true, "own_voices": true, "edited_sounds": [], "notes": [], "differs_from_reference": [], "warnings": [], "exit_code": 0}
 ```
 
-All 17 characters give `B215804B`, `9EA81C6B` with `--stock-hitboxes`, `5E8E0F73` with `--no-sounds`, or `6951E45B` with `--stadiums all`, unless `--numbers` or edited sounds are used. Mods with new characters from 3.1.0 and older (`0F338AAC`, and `E8FF8FE2` before 2.1.0) do not play together with these: everybody has to build again. `warnings` names a Gecko code in Rio that would stop the game: tell your human.
+All 17 characters give `669D015C`, `C705729B` with `--stock-hitboxes`, `1771A6B1` with `--no-sounds`, or `8C193CA8` with `--stadiums all`, unless `--numbers` or edited sounds are used. Mods with new characters from 3.1.0 and older (`0F338AAC`, and `E8FF8FE2` before 2.1.0) do not play together with these: everybody has to build again. `warnings` names a Gecko code in Rio that would stop the game: tell your human.
 
 If `differs_from_reference` is not empty, this computer got other results than the makers of the program. Playing alone is fine. Report it, and do not use it online unless the match codes are equal.
 
