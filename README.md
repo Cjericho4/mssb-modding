@@ -72,6 +72,7 @@ This repository also holds the tools the Clone Maker is built on. They rely on w
 |---|---|
 | `tools/clonemaker` | The Clone Maker: Rust core (`core/`) and Tauri window (`app/`) for Windows, Mac and Linux. Contract between them: [API.md](tools/clonemaker/API.md); design notes: [core/README.md](tools/clonemaker/core/README.md). |
 | `tools/datamap` | List, extract and replace the game's files; stats, sounds and animations ([README](tools/datamap/README.md)). |
+| `tools/uniforms` | Uniform Maker: put one image on all 54 characters, then export it. Early test version for Windows and Mac ([download](https://mssb.coltonjbradshaw.com/uniform-maker/#get), [how to start](tools/uniforms/docs/START_HERE.txt)). |
 | `tools/player-tag` | A small code that lets two copies of a character wear different textures ([README](tools/player-tag/README.md)). |
 | `tools/modding` | The original Python clone patcher (the reference the Rust core is tested against), the recolour audit and small inspectors. |
 
