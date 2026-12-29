@@ -32,25 +32,15 @@ The **[roadmap](https://github.com/Cjericho4/mssb-modding/issues/66)** shows wha
 
 The tools rely on what the [mssb-dtk](https://github.com/ProjectRio/mssb-dtk) decompilation found out about the game.
 
-<<<<<<< HEAD
 | Folder | Branch | What it is |
 |---|---|---|
 | `tools/sluggers-characters` | [`sluggers-characters`](https://github.com/Cjericho4/mssb-modding/tree/sluggers-characters/tools/sluggers-characters) | Sluggers Characters, in Rust. Start with `DEVELOPING.md`. Pull requests go to this branch |
-| `tools/stadium` | [`claude/park-editor`](https://github.com/Cjericho4/mssb-modding/pull/45) | Park Editor, in Rust |
-| `tools/uniforms` | [`claude/uniform-maker`](https://github.com/Cjericho4/mssb-modding/pull/47) | Uniform Maker, in Rust |
+| `tools/stadium` | `main` | Park Editor, in Rust ([README](tools/stadium/README.md)) |
+| `tools/uniforms` | `main` | Uniform Maker, in Rust ([how to start](tools/uniforms/docs/START_HERE.txt), [design rules](tools/uniforms/DESIGN.md)) |
 | `tools/clonemaker` | `main` | Clone Maker: Rust core (`core/`) and Tauri window (`app/`). [API.md](tools/clonemaker/API.md), [core/README.md](tools/clonemaker/core/README.md) |
 | `tools/datamap` | `main` | List, extract and replace the game's files; stats, sounds and animations ([README](tools/datamap/README.md)) |
 | `tools/player-tag` | `main` | The player tag code ([README](tools/player-tag/README.md)) |
 | `tools/modding` | `main` | The original Python clone patcher (the reference the Rust core is tested against), the recolour audit and small inspectors |
-=======
-| Folder | What it is |
-|---|---|
-| `tools/clonemaker` | The Clone Maker: Rust core (`core/`) and Tauri window (`app/`) for Windows, Mac and Linux. Contract between them: [API.md](tools/clonemaker/API.md); design notes: [core/README.md](tools/clonemaker/core/README.md). |
-| `tools/datamap` | List, extract and replace the game's files; stats, sounds and animations ([README](tools/datamap/README.md)). |
-| `tools/uniforms` | Uniform Maker: put one image on all 54 characters, then export it. Early test version for Windows and Mac ([download](https://mssb.coltonjbradshaw.com/uniform-maker/#get), [how to start](tools/uniforms/docs/START_HERE.txt)). |
-| `tools/player-tag` | A small code that lets two copies of a character wear different textures ([README](tools/player-tag/README.md)). |
-| `tools/modding` | The original Python clone patcher (the reference the Rust core is tested against), the recolour audit and small inspectors. |
->>>>>>> origin/main
 
 Test builds of every change are under [Actions](https://github.com/Cjericho4/mssb-modding/actions) (artifacts, GitHub login needed).
 
