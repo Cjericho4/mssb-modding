@@ -203,11 +203,11 @@ In a terminal there is also the way of version 2.2.0: `--stadium daisy-cruiser` 
 
 The normal entry still starts the normal game.
 
-**With friends:** everybody builds from their own discs, with the same version, the same characters and the same settings (hitboxes, voices, character selection behavior). If somebody uses edited sounds, everybody needs the same ones, see part 4. The program shows a **match code**. It must be the same for everybody. All 17 characters give `D9FED876`. With "New hitboxes" switched off it is `C62B8485`, with "Their own voices" switched off `467C3A29`. All 17 characters with all ten stadiums give `101C2A81`.
+**With friends:** everybody builds from their own discs, with the same version, the same characters and the same settings (hitboxes, voices, character selection behavior). If somebody uses edited sounds, everybody needs the same ones, see part 4. The program shows a **match code**. It must be the same for everybody. All 17 characters give `B215804B`. With "New hitboxes" switched off it is `9EA81C6B`, with "Their own voices" switched off `5E8E0F73`. All 17 characters with all ten stadiums give `6951E45B`.
 
 **Version 2.1.0 does not play together with 2.0.2 or older ones,** because the mod has new voices now, and the bats of Tiny Kong and Wiggler are repaired: hers had holes, his had no handle. Everybody has to build again with 2.1.0 or newer.
 
-**Version 3.2.0 does not play together with older ones, if the mod has new characters:** they have new chemistry and hitboxes. Everybody has to build again. Mods with stadiums only are the same as in 3.1.0.
+**Version 3.2.0 does not play together with older ones, if the mod has new characters:** they have new chemistry, hitboxes, icons and animations. Everybody has to build again. Mods with stadiums only are the same as in 3.1.0.
 
 **Versions 2.1.0 to 3.1.0 play together, if the mod has no stadium and *Character Selection Behavior* is *Hybrid*; 2.2.0 to 3.1.0 also with `--stadium`; pages of stadiums need 3.1.0.** What plays together is exactly the same mod, with the same match code. If you have such a mod, keep it.
 
