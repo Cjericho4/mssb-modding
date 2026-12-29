@@ -15,8 +15,9 @@ use std::collections::{BTreeMap, HashMap};
 pub const LOADED: [usize; 7] = [2, 3, 4, 5, 6, 16, 17];
 /// Length of every clip and whether it repeats, for the hand scripts: by (file, clip).
 pub type Used = HashMap<(usize, usize), (f64, bool)>;
-/// Clips in which the game moves the player to wherever his hips go: they follow the base character's ground path.
-const PATHS: [(usize, &[usize]); 2] = [(4, &[17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 33, 35, 37, 38, 39, 41]), (3, &[5, 6, 7])];
+/// The game moves the player to wherever his hips go. In these clips they follow the base character's path over the ground, because the
+/// distance counts: dives, a dropped ball, jumps and climbing in the field, and slides into a base. In all others he keeps his own steps.
+const PATHS: [(usize, &[usize]); 2] = [(4, &[26, 27, 28, 38, 41]), (3, &[5, 6, 7])];
 /// The two pitches: clip, the way back, waiting where he landed, and when the ball leaves the hand. See `mound`.
 const PITCHES: [(usize, usize, usize, f64); 2] = [(1, 2, 10, 50.0), (3, 4, 11, 30.0)];
 /// The back foot stands on the pitcher's rubber: from the middle this far to the side, and this far in front or behind.
