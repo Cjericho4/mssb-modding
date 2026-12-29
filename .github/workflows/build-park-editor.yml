@@ -1,0 +1,105 @@
+name: Build Park Editor (Windows)
+
+# Builds tools/stadium into one portable mssb-park-editor.exe, runs its tests and opens its window's
+# page once. No game is used. Download it from the run's "Artifacts" section.
+
+on:
+  pull_request:
+    paths:
+      - tools/stadium/**
+      - tools/clonemaker/core/**
+      - .github/workflows/build-park-editor.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: tools/stadium
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static   # one exe that needs nothing installed
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Set up Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        components: rustfmt, clippy
+
+    - name: Cache
+      uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: tools/stadium
+
+    - name: Format and lints
+      run: |
+        cargo fmt --check
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        cargo clippy --release --locked --all-targets -- -D warnings
+
+    - name: Tests
+      run: |
+        cargo test --release --locked
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        node --test tests/layout.test.mjs tests/walls.test.mjs
+
+    - name: Build the .exe
+      run: cargo build --release --locked
+
+    - name: Open it once
+      run: |
+        $exe = (Resolve-Path target/release/mssb-park-editor.exe).Path
+        $p = Start-Process $exe -ArgumentList '--no-open' -RedirectStandardOutput out.txt -RedirectStandardError err.txt -PassThru
+        try {
+          $url = $null
+          foreach ($i in 1..40) {
+            Start-Sleep -Milliseconds 250
+            $m = Select-String -Path out.txt -Pattern 'http://\S+' | Select-Object -First 1
+            if ($m) { $url = $m.Matches[0].Value; break }
+          }
+          if (-not $url) { Get-Content out.txt, err.txt; throw "the editor printed no address" }
+          $base, $key = $url -split '/#', 2
+          $page = Invoke-WebRequest "$base/" -UseBasicParsing
+          if ($page.Content -notmatch 'Park Editor') { throw "the page did not load" }
+          $sample = Invoke-WebRequest "$base/samples/moonlight.json" -UseBasicParsing
+          if ($sample.RawContentLength -lt 1MB) { throw "the sample park is missing" }
+          $state = Invoke-RestMethod "$base/api/browse" -Method Post -Headers @{ 'x-editor-key' = $key } -Body '{"path":""}'
+          if (-not $state.path) { throw "browsing folders failed" }
+          "Page, sample and folder list work. Starts in $($state.path)"
+        } finally { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+
+    - name: Use it as an agent would
+      run: |
+        $exe = (Resolve-Path target/release/mssb-park-editor.exe).Path
+        $guide = & $exe agent-guide | Out-String
+        if ($guide -notmatch '### look') { throw "the guide is not complete" }
+        '{"park":"yoshi-park"}' | Set-Content call.json
+        $walls = & $exe call show_wall '@call.json' | Out-String | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0 -or -not $walls) { throw "call failed" }
+        $ask = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}', '{"jsonrpc":"2.0","method":"notifications/initialized"}', '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
+        $answers = $ask | & $exe mcp | ForEach-Object { $_ | ConvertFrom-Json }
+        $tools = ($answers | Where-Object id -eq 2).result.tools.Count
+        if ($tools -lt 10) { throw "MCP listed $tools tools" }
+        "The guide, call and MCP work. $tools tools."
+
+    - name: Gather the download
+      run: |
+        New-Item -ItemType Directory download | Out-Null
+        Copy-Item target/release/mssb-park-editor.exe download/
+        Copy-Item docs/START_HERE.txt 'download/Start here.txt'
+        Copy-Item AGENTS.md 'download/For AI agents.md'
+        Copy-Item ../../LICENSE download/LICENSE.txt
+
+    - name: Upload the download
+      uses: actions/upload-artifact@v4
+      with:
+        name: MSSB-Park-Editor-Windows
+        path: tools/stadium/download/
+        if-no-files-found: error
