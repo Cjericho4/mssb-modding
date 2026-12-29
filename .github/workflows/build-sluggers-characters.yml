@@ -1,0 +1,141 @@
+name: Build Sluggers Characters
+
+# Builds the program on Windows, macOS and Linux, runs the tests and uses it once.
+# No disc and no game file is used. tests/same_everywhere.rs compares fixed checksums: it proves that
+# every system calculates the same digits, which online games depend on.
+
+on:
+  push:
+    paths:
+      - tools/sluggers-characters/**
+      - .github/workflows/build-sluggers-characters.yml
+  pull_request:
+    paths:
+      - tools/sluggers-characters/**
+      - .github/workflows/build-sluggers-characters.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, name: Windows, flags: -C target-feature=+crt-static }
+          - { os: macos-latest, target: aarch64-apple-darwin, name: macOS, flags: "" }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, name: Linux, flags: "" }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: tools/sluggers-characters/app
+    env:
+      RUSTFLAGS: ${{ matrix.flags }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: ${{ matrix.target }}
+
+      - name: The C compiler for musl, for the memory allocator of the Linux program
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+
+      - name: Set up Node.js, only for the test of the window
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Format and lints
+        run: |
+          cargo fmt --check
+          node --check ui/app.js
+          node --check tests/window.mjs
+          cargo clippy --release --locked --all-targets --target ${{ matrix.target }} -- -D warnings
+
+      - name: The list of licences fits the libraries
+        if: runner.os == 'Linux'
+        run: |
+          python3 third_party.py
+          git diff --exit-code -- ../THIRD-PARTY.md
+
+      - name: Tests
+        run: cargo test --release --locked --target ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: The part for Intel Macs, tested through Rosetta, joined into one file
+        if: runner.os == 'macOS'
+        run: |
+          softwareupdate --install-rosetta --agree-to-license || true
+          rustup target add x86_64-apple-darwin
+          cargo test --release --locked --target x86_64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          lipo -create -output both target/{aarch64,x86_64}-apple-darwin/release/sluggers-characters
+          mv both target/${{ matrix.target }}/release/sluggers-characters
+          codesign --force --sign - target/${{ matrix.target }}/release/sluggers-characters
+          lipo -info target/${{ matrix.target }}/release/sluggers-characters
+
+      - name: Gather the download and use it once
+        run: |
+          mkdir download
+          exe=sluggers-characters; [ "$RUNNER_OS" = Windows ] && exe=$exe.exe
+          cp target/${{ matrix.target }}/release/$exe download/
+          cp ../{GUIDE,AGENTS,README,THIRD-PARTY}.md ../LICENSE download/
+          cp -r ../checksums download/
+          cd download
+          ./$exe --version
+          ./$exe list --json > ../list.json
+          grep -q '"number": *74' ../list.json
+          ./$exe agent-guide | tr -d '\r' > ../guide.md
+          tr -d '\r' < AGENTS.md | diff - ../guide.md
+          code=0; ./$exe check nowhere.iso --json || code=$?
+          test "$code" = 3
+
+      # Debian 8 is from 2015. A container has its libraries, but the kernel of this computer
+      - name: The Linux program is static and starts in an old distribution
+        if: runner.os == 'Linux'
+        run: |
+          file download/sluggers-characters
+          file download/sluggers-characters | grep -qE 'static(ally|-pie) linked'
+          if readelf -d download/sluggers-characters | grep NEEDED; then exit 1; fi
+          docker run --rm -v "$PWD/download:/program:ro" debian:8 sh -c 'cat /etc/debian_version >&2; /program/sluggers-characters list --json' > old.json
+          cmp old.json list.json
+          rm old.json
+
+      # the finished program in the browser that is on this computer
+      - name: Open the window and use it
+        run: |
+          exe=sluggers-characters; [ "$RUNNER_OS" = Windows ] && exe=$exe.exe
+          node tests/window.mjs download/$exe
+
+      # a plain artifact would lose the mark that makes the program startable
+      - name: Pack it for macOS and Linux
+        if: runner.os != 'Windows'
+        run: |
+          cd download
+          tar czf ../sluggers-characters.tar.gz *
+          cd ..
+          rm -r download
+          mkdir download
+          mv sluggers-characters.tar.gz download/
+
+      - name: Upload the download
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sluggers-Characters-${{ matrix.name }}
+          path: tools/sluggers-characters/app/download/
+          if-no-files-found: error

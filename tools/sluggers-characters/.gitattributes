@@ -1,0 +1,3 @@
+*.bin -text
+* text=auto eol=lf
+*.ttf binary

@@ -1,0 +1,43 @@
+{
+  "funky": "42337f17db677aab",
+  "kritter": "04b178022edd88ce",
+  "blue_kritter": "d94d9fd976b136e8",
+  "red_kritter": "591bb1a58a099947",
+  "brown_kritter": "6bf32f49d26d338d",
+  "baby_dk": "70b4c56ea904f2ad",
+  "baby_daisy": "b80627d265b92b79",
+  "baby_peach": "a44f6736014dba30",
+  "tiny_kong": "c9352fabf46de4f4",
+  "king_k_rool": "d0cdb4978a315f0a",
+  "blooper": "32b26ec8188447a3",
+  "wiggler": "e4993eb7798ea7fd",
+  "red_yoshi": "9ef380c6c931ed97",
+  "blue_yoshi": "437b7f4f8e3c6113",
+  "yellow_yoshi": "d2523b8be0a10b1b",
+  "light_blue_yoshi": "3917f47f6c6755d9",
+  "pink_yoshi": "34aec22c64e2c5fd",
+  "voices": {
+    "Kk": "d2de395e74171763",
+    "babyda": "8bc0c77cb774e02a",
+    "babydk": "80e1e2b093a1f109",
+    "babype": "48d14a1e975c6616",
+    "funky": "e77f3ead03dbb920",
+    "ges": "38eb413feb4dbb22",
+    "kurittar": "07250666b393f201",
+    "tiny": "9774aa31c150d8e8",
+    "wiggler": "963698fe5e534099",
+    "yossy": "18aa40168b2b0c04"
+  },
+  "stadiums": {
+    "mario-stadium": { "file": "5447ae7d059a9834", "music": "b8526d92a8ccc6e0", "picture": "d9263f75fe266a45" },
+    "bowser-castle": { "file": "d074877317af77f9", "music": "4248ccc02ddd0cfe", "picture": "9f6f00c4b67d1d39" },
+    "wario-city": { "file": "0dd85c372e883259", "music": "f1ac1476fa50b44b", "picture": "b0007331d56da3ba" },
+    "yoshi-park": { "file": "73c1d39413ef48e8", "music": "e7158757f0ed82b8", "picture": "bf573ec4d02450fc" },
+    "peach-ice-garden": { "file": "c1df6dc419cc0317", "music": "59fc6466fa64b197", "picture": "4f35b246795c18de" },
+    "dk-jungle": { "file": "a98569946b3e675d", "music": "8773ecacdfc80d1b", "picture": "9e108a664da47da2" },
+    "luigis-mansion": { "file": "f9e2267f10923ef2", "music": "d75dead224601b15", "picture": "33e98b7276bd9344" },
+    "daisy-cruiser": { "file": "6adc99ba78d6f2c1", "music": "a0955ab911c82343", "picture": "0b4745d581235a67" },
+    "bowser-jr-playroom": { "file": "d073e34b6416309b", "music": "9c8fd918f8a7ad89", "picture": "38a7437e2a0bd431" },
+    "toy-field": { "file": "0f92630c7e3d3970", "file_2.2.0": "8c741dc000aebaee", "music": "9dd41b9be024921c", "picture": "dda74e8b09a549ae" }
+  }
+}

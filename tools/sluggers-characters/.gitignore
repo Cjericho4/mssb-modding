@@ -1,0 +1,13 @@
+target/
+# never commit anything that comes out of a game
+*.glb
+*.gpc
+*.anm
+*.bin
+*.png
+*.iso
+*.rvz
+*.dat
+*.dol
+sluggers_characters/
+custom_characters/

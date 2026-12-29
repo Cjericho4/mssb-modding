@@ -1,0 +1,33 @@
+{
+ "name": "hitbox",
+ "version": 1,
+ "fields": [
+  ["radius", "f32"],
+  ["slow_radius", "f32"],
+  ["centre", "f32"],
+  ["height", "f32"],
+  ["zone_high", "f32"],
+  ["zone_low", "f32"],
+  ["ai_height", "f32"],
+  ["dive", "f32"],
+  ["infield_dive_height", "f32"],
+  ["body_height", "f32"],
+  ["near", "f32"],
+  ["far", "f32"],
+  ["front", "f32"],
+  ["back", "f32"],
+  ["spot_x", "f32"],
+  ["spot_z", "f32"],
+  ["walk", "f32"],
+  ["spot_height", "f32"],
+  ["blunt", "f32"],
+  ["hbp_front", "u8"],
+  ["hbp_plate", "u8"],
+  ["hbp_back", "u8"]
+ ],
+ "state_bytes": 100,
+ "hooks": [
+  {"at": "806ADC34", "original": "BB410058", "guard": ["806ADC30", "D01C016C"], "call": "hitbox_fielder"},
+  {"at": "806ACEF4", "original": "9421FFD0", "guard": ["806ACF04", "BF210014"], "call": "hitbox_batter"}
+ ]
+}
