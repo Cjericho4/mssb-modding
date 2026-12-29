@@ -322,7 +322,7 @@ impl Game {
                     name: u.name.clone(),
                     width: s.w as u32,
                     height: s.h as u32,
-                    rgba: rgba.as_slice().to_vec(),
+                    rgba: rgba.to_vec(),
                 });
             }
         }
