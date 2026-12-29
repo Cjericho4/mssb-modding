@@ -203,7 +203,7 @@ In a terminal there is also the way of version 2.2.0: `--stadium daisy-cruiser` 
 
 The normal entry still starts the normal game.
 
-**With friends:** everybody builds from their own discs, with the same version, the same characters and the same settings (hitboxes, voices, character selection behavior). If somebody uses edited sounds, everybody needs the same ones, see part 4. The program shows a **match code**. It must be the same for everybody. All 17 characters give `669D015C`. With "New hitboxes" switched off it is `C705729B`, with "Their own voices" switched off `1771A6B1`. All 17 characters with all ten stadiums give `8C193CA8`.
+**With friends:** everybody builds from their own discs, with the same version, the same characters and the same settings (hitboxes, voices, character selection behavior). If somebody uses edited sounds, everybody needs the same ones, see part 4. The program shows a **match code**. It must be the same for everybody. All 17 characters give `669D015C`. With "New hitboxes" switched off it is `C705729B`, with "Their own voices" switched off `1771A6B1`. All 17 characters with all ten stadiums give `8C193CA8`. For *Character Selection Behavior*, all 17 give `A7709C64` with *MSSB*, `57ED7D1A` with the box for the Yoshis, and `E3E4258D` with *MSS*.
 
 **Version 2.1.0 does not play together with 2.0.2 or older ones,** because the mod has new voices now, and the bats of Tiny Kong and Wiggler are repaired: hers had holes, his had no handle. Everybody has to build again with 2.1.0 or newer.
 
