@@ -1,6 +1,6 @@
 # Characters of Mario Super Sluggers: for Blender, and in Mario Superstar Baseball
 
-**Sluggers Characters** does two things with your own discs:
+**MSSB + Sluggers DLC** does two things with your own discs:
 
 - **Export for Blender:** any of the 77 characters, with bones, textures, animations and his sounds. Or only the sounds.
 - **Build the mod:** 17 characters, with their own voices, on a second page of the team screen in Mario Superstar Baseball, for Project Rio. Nobody is replaced. The ten stadiums of Super Sluggers can come along, on pages of their own, or be the whole mod.
@@ -203,9 +203,11 @@ In a terminal there is also the way of version 2.2.0: `--stadium daisy-cruiser` 
 
 The normal entry still starts the normal game.
 
-**With friends:** everybody builds from their own discs, with the same version, the same characters and the same settings (hitboxes, voices, character selection behavior). If somebody uses edited sounds, everybody needs the same ones, see part 4. The program shows a **match code**. It must be the same for everybody. All 17 characters give `0F338AAC`. With "New hitboxes" switched off it is `646E89FF`, with "Their own voices" switched off `E8586004`. All 17 characters with all ten stadiums give `F3116D02`.
+**With friends:** everybody builds from their own discs, with the same version, the same characters and the same settings (hitboxes, voices, character selection behavior). If somebody uses edited sounds, everybody needs the same ones, see part 4. The program shows a **match code**. It must be the same for everybody. All 17 characters give `669D015C`. With "New hitboxes" switched off it is `C705729B`, with "Their own voices" switched off `1771A6B1`. All 17 characters with all ten stadiums give `8C193CA8`.
 
 **Version 2.1.0 does not play together with 2.0.2 or older ones,** because the mod has new voices now, and the bats of Tiny Kong and Wiggler are repaired: hers had holes, his had no handle. Everybody has to build again with 2.1.0 or newer.
+
+**Version 1.0 is newer than 3.1.0, when the program was still called Sluggers Characters. It does not play together with older ones, if the mod has new characters:** they have new chemistry, hitboxes, icons and animations. Everybody has to build again. Mods with stadiums only are the same as in 3.1.0.
 
 **Versions 2.1.0 to 3.1.0 play together, if the mod has no stadium and *Character Selection Behavior* is *Hybrid*; 2.2.0 to 3.1.0 also with `--stadium`; pages of stadiums need 3.1.0.** What plays together is exactly the same mod, with the same match code. If you have such a mod, keep it.
 
@@ -216,7 +218,7 @@ The folder and the place of the disc may be different on each computer.
 3. **Check it on the team screen.** If X does not open a second page, it is the normal game. Stop and host again.
 4. A new character can only be on one team, like everybody else. Two colours of Kritter or Yoshi can be on different teams.
 
-**Hitboxes:** "New hitboxes" is on at the start. Each new character then has a hitbox that fits his body. Switched off, he has the one of the character he is based on.
+**Hitboxes:** "New hitboxes" is on at the start. Each new character except the Yoshis then has his own hitbox. Switched off, he has the one of the character he is based on.
 
 **Back to normal:** close Rio. The button *Back to normal: remove the mod* deletes exactly the files that the program made, and their folder if nothing else is in it. In a terminal: `sluggers-characters remove FOLDER`. Then take the folder out of Rio's *Paths*. The program never writes into Rio's own folders, and your discs were never changed.
 
@@ -229,7 +231,7 @@ sluggers-characters numbers my_numbers.json
 sluggers-characters build MSSB.iso SLUGGERS.iso --numbers my_numbers.json
 ```
 
-The match code changes with them. Character stats and part of the chemistry by clutch, used with permission. We filled in the chemistry that was missing (everything except the Yoshis and 29 values of Baby Peach) and made the hitboxes. The file says for every character what comes from whom.
+The match code changes with them. Character stats, chemistry and hitboxes by clutch, used with permission. Only the body heights and the numbers for being hit by a pitch are ours. The file says for every character what comes from whom.
 
 `sluggers-characters --help` lists everything else that works without the window.
 

@@ -5,7 +5,7 @@ use crate::job::*;
 use crate::lists::*;
 use crate::num::*;
 use crate::skeleton::Skeleton;
-use crate::sluggers::{Corner, Mesh};
+use crate::sluggers::{Corner, Group, Mesh, Model};
 use crate::thin::Thin;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -66,21 +66,33 @@ impl<'a> Builder<'a> {
         for (mi, mesh) in m.meshes.iter().enumerate() {
             let owner = m.owner(mi);
             let to = b["rigid_to_skin"][mi.to_string()].as_u64().map(|x| x as u16);
-            for g in mesh.groups.iter().filter(|g| g.hand().is_none()) {
+            for g in &mesh.groups {
                 let second = g.layer(1).map_or(0, |l| l[0] as usize);
-                for t in &g.faces {
+                let wrist = b["wrist"].as_u64().map(|w| (w as usize, self.sleeved(&m, mesh, g)));
+                let faces = match &wrist {
+                    _ if g.hand().is_none() => &g.faces,
+                    Some((_, (faces, _))) => faces,
+                    None => continue,
+                };
+                for t in faces {
                     // the converter was written for the other winding: corners 0, 2, 1
                     let t = [t[0], t[2], t[1]];
                     let mut uv = t.map(|c| mesh.uv[0][c.t.unwrap_or(0) as usize]);
                     let mid = [0, 1].map(|k| snap((uv[0][k] + uv[1][k] + uv[2][k]) / 3.0));
-                    let (material, change) = rule(list(&b["rules"]), g.picture(), second, g.faces.len(), !mesh.skinned, mid)?;
+                    let (material, change) = match &wrist {
+                        Some((w, (_, places))) if g.hand().is_some() => {
+                            uv = t.map(|c| places[&(c.p, c.t.unwrap_or(0))]);
+                            (*w, None)
+                        }
+                        _ => rule(list(&b["rules"]), g.picture(), second, g.faces.len(), !mesh.skinned, mid)?,
+                    };
                     if let Some(c) = change {
                         uv = uv.map(|p| [p[0] * c[0] + c[1], p[1] * c[2] + c[3]]);
                     }
                     let mut out = vec![];
                     for (c, uv) in t.iter().zip(uv) {
                         let (p, n) = (mesh.points[c.p as usize], direction(mesh, c));
-                        let (pos, nrm, mut bones);
+                        let (mut pos, nrm, mut bones);
                         if mesh.skinned {
                             pos = scale(turned(p), size);
                             nrm = turned(n);
@@ -107,6 +119,16 @@ impl<'a> Builder<'a> {
                                 }
                             }
                             bones = w.into_iter().collect::<Vec<_>>();
+                            // the inner end of a wrist stays in the sleeve, however far the hand bends, and fills its opening
+                            if g.hand().is_some() && self.on_arm(&m, c) {
+                                let (arm, hand) = if g.hand() == Some('L') { (18, 19) } else { (24, 25) };
+                                bones = vec![(arm, 1.0)];
+                                let end = turned(self.k.world[&hand].t);
+                                let along = unit(sub(end, turned(self.k.world[&arm].t)));
+                                let d = sub(pos, end);
+                                let x = dot(d, along);
+                                pos = add(end, add(scale(along, x + 0.09), scale(sub(d, scale(along, x)), 0.95)));
+                            }
                         } else if let Some(bone) = to {
                             // a second stiff piece can ride in the skin on a bone of its own
                             let r = &sl.rest[owner];
@@ -135,11 +157,68 @@ impl<'a> Builder<'a> {
                 }
             }
         }
+        self.close(&mut skin);
         let order: Vec<usize> = list(&b["order"]).iter().map(u).collect();
         for l in [&mut skin, &mut head] {
             l.sort_by_key(|t| order.iter().position(|x| *x == t.0));
         }
         Ok([skin, head])
+    }
+    /// Does this point hang on the arm rather than on the hand or its fingers?
+    fn on_arm(&self, m: &Model, c: &Corner) -> bool {
+        let joints = &self.k.source.joints;
+        let of_hand = |j: usize| std::iter::successors(Some(j), |j| joints[*j].parent).any(|j| matches!(joints[j].id, 0x13 | 0x19));
+        let all = &m.skin[c.p as usize];
+        2 * all.iter().filter(|x| !of_hand(x.0)).map(|x| x.1).sum::<u32>() > all.iter().map(|x| x.1).sum()
+    }
+    /// The end of a hand that hangs on the forearm and reaches into the sleeve: its triangles and picture places. The hand itself is one stiff
+    /// piece, so this part belongs to the body, where it bends as in Super Sluggers and joins hand and arm. The hand's picture gets black
+    /// towards the hidden end, which is less hidden here, so only the first part of that is kept.
+    #[allow(clippy::type_complexity)]
+    fn sleeved(&self, m: &Model, mesh: &Mesh, g: &Group) -> (Vec<[Corner; 3]>, BTreeMap<(u16, u16), [f64; 2]>) {
+        let arm = |c: &Corner| self.on_arm(m, c);
+        let faces: Vec<[Corner; 3]> = g.faces.iter().filter(|t| g.hand().is_some() && t.iter().any(arm)).copied().collect();
+        let place = |c: &Corner| mesh.uv[0][c.t.unwrap_or(0) as usize];
+        let edge: Vec<f64> = faces.iter().flatten().filter(|c| !arm(c)).map(|c| place(c)[1]).collect();
+        let near = edge.iter().sum::<f64>() / edge.len().max(1) as f64;
+        let new = |c: &Corner| if arm(c) { [place(c)[0], near + (place(c)[1] - near) * 0.2] } else { place(c) };
+        let places = faces.iter().flatten().map(|c| ((c.p, c.t.unwrap_or(0)), new(c))).collect();
+        (faces, places)
+    }
+    /// Closes the open ends of sleeves. A hand or foot here is one stiff piece: where it bends, one could look into the sleeve beside it. So
+    /// every end gets a lid in its own colours. The middle of it goes half with the sleeve's bone and half with that of the hand or foot.
+    fn close(&self, skin: &mut Vec<Tri>) {
+        type Spot = [i64; 3];
+        let spot = |v: &Vert| -> Spot { v.pos.map(|x| round(x * 2000.0) as i64) };
+        for (bone, next) in self.b["close"].as_object().into_iter().flatten() {
+            let (bone, next): (u16, u16) = (bone.parse().unwrap(), u(next) as u16);
+            let mut edges: BTreeMap<(Spot, Spot), Vec<(usize, Vert, Vert)>> = BTreeMap::new();
+            for (material, t) in skin.iter() {
+                for k in 0..3 {
+                    let (p, q) = (&t[k], &t[(k + 1) % 3]);
+                    let (x, y) = (spot(p), spot(q));
+                    edges.entry((x.min(y), x.max(y))).or_default().push((*material, p.clone(), q.clone()));
+                }
+            }
+            let only = |v: &Vert| v.bones.len() == 1 && v.bones[0].0 == bone;
+            let rim: Vec<(usize, Vert, Vert)> = edges.into_values().filter(|e| e.len() == 1 && only(&e[0].1) && only(&e[0].2)).flatten().collect();
+            if rim.is_empty() {
+                continue;
+            }
+            let part = 1.0 / rim.len() as f64;
+            let out = unit(turned(sub(self.k.world[&next].t, self.k.world[&bone].t)));
+            let mut middle = rim.iter().fold([0.0; 3], |a, e| add(a, scale(e.1.pos, part)));
+            // with a wrist in it, the lid lies deep in the sleeve
+            let deep = self.b["wrist"].is_u64() && [0x13, 0x19].contains(&next);
+            if deep {
+                middle = sub(middle, scale(out, 0.2));
+            }
+            for (material, p, q) in rim {
+                let uv = [0, 1].map(|k| (p.uv[k] + q.uv[k]) / 2.0);
+                let centre = Vert { pos: middle, nrm: out, uv, bones: if deep { vec![(bone, 1.0)] } else { vec![(bone, 0.5), (next, 0.5)] } };
+                skin.push((material, [Vert { nrm: out, ..q }, Vert { nrm: out, ..p }, centre]));
+            }
+        }
     }
     fn layout(&self, old: &Layout, head: u16) -> Layout {
         let k = self.k;

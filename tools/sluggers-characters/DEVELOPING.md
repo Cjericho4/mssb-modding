@@ -1,4 +1,4 @@
-# Working on Sluggers Characters
+# Working on MSSB + Sluggers DLC
 
 For people who want to change or check the program. How to use it is in `GUIDE.md` and `AGENTS.md`.
 
@@ -49,7 +49,7 @@ All in `app/src`.
 | `pictures` | pictures: resizing, compression, recolouring |
 | `table`, `convert` | which clip becomes which animation; converting them |
 | `hands` | the six files with hands, bat and glove |
-| `faces` | menu pictures and the name |
+| `faces` | the head from Super Sluggers' menu, and the name |
 | `sounds` | the voices: the Wii sound archive, `.wav`, the older game's sound files, limits |
 | `edited`, `adpcm` | voices that a person changed: reading and checking the `.wav` files; packing them. Whole numbers only |
 | `stadium` | a stadium for the older game: the whole way, the size limit, the check |
@@ -144,6 +144,12 @@ The console reads short lists of points with 8-bit numbers, and there 255 means 
 So `rig::drawn` reads a finished file as the console does, and `rig::complete` compares the result with the triangles that were wanted, for every body and every hand file in every build. `tests/closed.rs` compares the finished characters with the discs: open edges, lost triangles, and the triangles of the bat. That is how the missing handle of Wiggler's bat was found.
 
 A hand is one stiff piece here, but in Super Sluggers its end is blended onto the forearm. Where the hand reaches far behind the wrist, that end sticks out when the wrist bends. `"wrist": {"style": "round", "size": ...}` in a recipe pulls it in and closes it. Funky Kong and Tiny Kong need it.
+
+The sleeve can be open too: Funky Kong's fur ends in a wide tube, and beside the bent wrist one looked into it. `"close": {"18": 19}` in `body` closes the end of the sleeve on bone 18 with a lid in its own colours, whose middle goes half with bone 19. With `"wrist": 12` the end of the hand that reaches into the sleeve is part of the body, in material 12: its inner end hangs on the forearm, its outer end on the hand, so it bends like the original. The lid then lies deeper in the sleeve.
+
+## Pitching
+
+A new character stands with the back foot on the rubber from the start (`Converter::stand`), and there as close as possible to where the ball leaves the base character's hand. From then on every step is the one of Super Sluggers. The game takes the ball from the hand, so a pitch takes up to 4 frames more or fewer to the plate than that of the base character (measured in Project Rio: Kritter and Wiggler more, King K. Rool fewer). The way back starts where he landed (`walk_back`).
 
 ## Recipes
 
@@ -288,7 +294,7 @@ Never commit or upload what `export` or `build` write. `.gitignore` names the us
 
 | What | Where | Why it is there |
 |---|---|---|
-| Stats and a part of the chemistry | `data/character_numbers.json` | by clutch, used with permission |
+| Stats, chemistry and hitboxes | `data/character_numbers.json` | by clutch, used with permission. Body heights and the numbers for being hit by a pitch are ours |
 | The method for the stadiums, and the converter that ours was written after | `stadium`, `park`, `strips`, `sight`, `ground`, `squeeze` | from the stadium porting guide by Thanners |
 | Single original instructions of Superstar Baseball, 4 bytes each: 118 places, 58 different ones, 5 more for the stadiums and 5 for the choice of colours | `data/loader.json`, `data/pages.json`, `picks.rs`, `loader/` | the loader compares them before it changes a place, and does the replaced ones itself. Every Gecko code holds the same kind of data |
 | Addresses and offsets in both games | `loader.json`, `sluggers`, `baseball`, `pack` | to find things on the player's disc |
@@ -383,6 +389,10 @@ The window of 2.0.0 and 2.0.1 did not work: a typing mistake in `app.js`, made a
 | | The window by hand: the choice, and a build with it | right, the same match code as in the terminal. `tests/window.mjs` was changed, but not run | once |
 | | Leaving a match from the pause menu, then another stadium, with two on pages: Daisy Cruiser, Luigi's Mansion, the normal Mario Stadium, Luigi's Mansion, Daisy Cruiser | the right piece of music each time. The sound of the first two was recorded: sample for sample | five matches in one sitting |
 | | All 17 with all ten stadiums, and each stadium alone | F3116D02 with all of them; `custom.bin` and `music.adp` are the same as on Linux. The program found no difference from its checksums in any of them | once each |
+| Windows 11, version 1.0.0, built by hand | Chemistry and hitboxes by clutch: every number in the finished mod compared with his table; then a match in Project Rio 2.3.0, hidden, offline, with 16 of the 17 new characters | the same numbers. In the match, the stats of all 16, and the fielding numbers of all 12 who have their own, were right. The batting numbers were seen for three of them. No whole game was played | 28 Dec 2026, once |
+| | Icons, pitching, wrists, swings and catches: every clip of the nine complete characters measured against its original with `examples/review.rs`; Funky Kong, Baby Peach and Kritter pitching, filmed in a hidden Project Rio 2.3.0, offline | the back foot stays on the rubber, and the ball leaves the hand where it did. In batting, running and celebrations the feet slide no more than in Super Sluggers | 28 Dec 2026 |
+| | All nine complete characters' feet while pitching, measured; Baby DK, Tiny Kong, Kritter, King K. Rool and Wiggler pitching and Funky Kong at bat, filmed in a hidden Project Rio 2.3.0, offline | the back foot stays where it is until the stride. Funky Kong's hands are joined to his arms | 29 Dec 2026 |
+| | The new hitboxes: a match with 16 of the 17 new characters, numbers read from the game's memory | the fielding numbers of all 12 who have their own were right, the batting numbers were seen for three. Then the mod was played by clutch | 29 Dec 2026 |
 | Linux x64, two programs in NetPlay over a local connection, our own test version of Rio based on 2.3.0 | One inning in Daisy Cruiser. The guest turned the pages, the host chose. Each script pressed only its own controller | the same score and state on both sides, no desync | once |
 
 The older Python export (1.0) was used with real discs on a Mac with Apple's chip and on Windows 11, by others. The content was the same as on Linux, but the files were not: other last digits. That is why the rules above exist.

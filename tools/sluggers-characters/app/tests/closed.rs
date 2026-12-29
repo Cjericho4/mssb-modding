@@ -8,6 +8,9 @@ use std::collections::HashMap;
 type Point = [i64; 3];
 /// Triangles, and edges that have no second triangle on the other side.
 fn count(t: &[[Point; 3]]) -> (usize, usize) {
+    (t.len(), open(t).len())
+}
+fn open(t: &[[Point; 3]]) -> Vec<(Point, Point)> {
     let mut e: HashMap<(Point, Point), i32> = HashMap::new();
     for k in t.iter().filter(|k| k[0] != k[1] && k[1] != k[2] && k[0] != k[2]) {
         for j in 0..3 {
@@ -15,7 +18,27 @@ fn count(t: &[[Point; 3]]) -> (usize, usize) {
             if p < q { *e.entry((p, q)).or_default() += 1 } else { *e.entry((q, p)).or_default() -= 1 }
         }
     }
-    (t.len(), e.values().filter(|v| **v != 0).count())
+    e.into_iter().filter(|v| v.1 != 0).map(|v| v.0).collect()
+}
+/// How many openings these edges go around, or None if they are not all clean rings.
+fn rings(edges: &[(Point, Point)]) -> Option<usize> {
+    let mut next: HashMap<Point, Vec<Point>> = HashMap::new();
+    for (a, b) in edges {
+        next.entry(*a).or_default().push(*b);
+        next.entry(*b).or_default().push(*a);
+    }
+    if next.values().any(|n| n.len() != 2) {
+        return None;
+    }
+    let mut n = 0;
+    while let Some(start) = next.keys().next().copied() {
+        let mut todo = vec![start];
+        while let Some(p) = todo.pop() {
+            todo.extend(next.remove(&p).into_iter().flatten());
+        }
+        n += 1;
+    }
+    Some(n)
 }
 fn at(v: &[f64], size: f64) -> Point {
     [0, 1, 2].map(|i| (v[i] * size * 1000.0).round() as i64)
@@ -40,17 +63,24 @@ fn as_closed_as_the_original() {
                 old.extend(x.groups.iter().filter(|g| g.hand().is_none()).flat_map(|g| &g.faces).map(|t| t.map(|c| at(&x.points[c.p as usize], size))));
             }
             let body = gpc::read_body(&p[*file]).unwrap();
-            let mut new = vec![];
+            let (mut new, mut wrists) = (vec![], vec![]);
             for d in drawn(&body.shapes).unwrap() {
-                new.extend(d.corners.iter().map(|t| t.map(|c| at(&body.shapes[d.mesh].points.row(c.0), 1.0))));
+                // the end of a hand that reaches into the sleeve has the hand's picture
+                let wrist = r["body"]["wrist"].is_u64() && r["hands"]["texture_slots"]["hand"].as_u64() == Some(d.picture as u64);
+                if wrist { &mut wrists } else { &mut new }.extend(d.corners.iter().map(|t| t.map(|c| at(&body.shapes[d.mesh].points.row(c.0), 1.0))));
             }
             let (old, new, pieces) = (count(&old), count(&new), body.shapes.len());
             println!("{name:12} {file}: {} of {} triangles, {} open edges, {} in the original, {pieces} pieces", new.0, old.0, new.1, old.1);
             // these have a part of the skin in the stiff piece: where it was cut off, both sides have an open edge
             let cut = ["Kritter", "King K. Rool", "Blooper", "Wiggler"].contains(&&name[..]);
-            assert!(new.1 == old.1 || cut && new.1 > old.1, "{name} {file} has new holes");
+            // open sleeves that were closed
+            let closed = r["body"]["close"].is_object();
+            assert!(new.1 == old.1 || cut && new.1 > old.1 || closed && new.1 < old.1, "{name} {file} has new holes");
+            if r["body"]["wrist"].is_u64() {
+                assert_eq!(rings(&open(&wrists)), Some(2), "{name} {file}: each wrist is open towards the hand, and nowhere else");
+            }
             // some near models are thinned, no far one
-            assert!(new.0 == old.0 || i == 0 && new.0 * 10 > old.0 * 9, "{name} {file} lost triangles");
+            assert!(new.0 == old.0 || closed && new.0 > old.0 || i == 0 && new.0 * 10 > old.0 * 9, "{name} {file} lost triangles");
         }
         // bat, or the like: with the hand in the first hand file, in the shape for batting
         let bat = s.model(r["sluggers_folder"].as_u64().unwrap() as usize, 2).unwrap();
