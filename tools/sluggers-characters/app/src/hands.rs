@@ -195,6 +195,13 @@ fn stock_ball(h: &HandFile, shape: usize) -> Res<(Piece, V3)> {
     };
     Ok((piece, centre))
 }
+/// The ball in the glove comes from Donkey Kong's file, and there it is as big as his glove needs it. Every other glove gets it in proportion:
+/// how much smaller, for a glove with these points.
+fn ball_for<'a>(glove: impl Iterator<Item = &'a V3>) -> f64 {
+    const DONKEY_KONG: f64 = 1.108; // length of his closed glove
+    let (lo, hi) = glove.fold((f64::MAX, f64::MIN), |a, v| (a.0.min(v[0]), a.1.max(v[0])));
+    ((hi - lo) / DONKEY_KONG).min(1.0)
+}
 /// One hand file from pieces, on the pattern of a stock one. `every`: also store directions that no triangle uses.
 fn assemble(name: &str, pieces: &[Piece], script: &Script, pattern: &HandFile, every: bool) -> Res<Vec<u8>> {
     let mut s = pattern.shape.clone();
@@ -545,6 +552,8 @@ impl<'a> Hands<'a> {
         if !self.round() {
             return p.to_vec();
         }
+        // smaller inside a wrist that belongs to the body
+        let hidden = if self.job.c["body"]["wrist"].is_u64() { 0.75 } else { 1.0 };
         let z = self.wrist_size();
         let mut ring: Vec<(f64, f64)> = p.iter().filter(|v| v[0] > -0.05 * z && v[0] < 0.05 * z).map(|v| (atan2(v[2], v[1]), norm(*v))).collect();
         ring.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -562,7 +571,7 @@ impl<'a> Hands<'a> {
                 }
                 let a = atan2(v[2], v[1]);
                 let r = interp(a, &x, &y);
-                let k = (r * r - 0.09 * z * (0.09 * z)).max(0.04 * z * (0.04 * z)).sqrt();
+                let k = (r * r - 0.09 * z * (0.09 * z)).max(0.04 * z * (0.04 * z)).sqrt() * hidden;
                 [-0.09 * z, k * cos(a), k * sin(a)]
             })
             .collect()
@@ -738,12 +747,14 @@ impl<'a> Hands<'a> {
         };
         let (mut ball, centre) = stock_ball(&self.job.hand(2)?, 2)?;
         let size = self.job.size;
-        // the ball keeps its size and moves with the pocket
-        let caught: Vec<V3> = ball.shapes[0].iter().map(|v| add(add(*v, centre), scale(centre, size - 1.0))).collect();
+        // as big as the glove needs it, in its pocket
+        let glove = glove.scaled(size);
+        let k = ball_for(glove.shapes[2].iter());
+        let caught: Vec<V3> = ball.shapes[0].iter().map(|v| scale(add(*v, centre), k)).collect();
         let away = hidden(v3(&self.c["ball"]["glove_hide"]), caught.len());
         ball.shapes = vec![away.clone(), away, caught];
         ball.slot = self.slot("ball");
-        Ok(vec![glove.scaled(size), self.wrist()?.scaled(size), ball])
+        Ok(vec![glove, self.wrist()?.scaled(size), ball])
     }
 }
 
@@ -826,7 +837,11 @@ fn held_only(job: &Job, k: &Skeleton) -> Res<(Vec<Piece>, Vec<Piece>)> {
     let mut hands = mesh(&*job.own(2)?, &c["bat"]["joint"], bats, (0..12).map(|k| k == 2).collect());
     hands.push(ball(0, 1, "at", 1, 12)?);
     let mut gloves = mesh(&*job.own(3)?, &c["glove"]["joint"], &slots["glove"], vec![true; 3]);
-    gloves.push(ball(2, 2, "glove_at", 2, 3)?);
+    let k = ball_for(gloves.iter().flat_map(|g| &g.shapes[2]));
+    let mut caught = ball(2, 2, "glove_at", 2, 3)?;
+    let middle = place(&c["ball"]["joint"], v3(&c["ball"]["glove_at"]));
+    caught.shapes[2].iter_mut().for_each(|v| *v = add(middle, scale(sub(*v, middle), k)));
+    gloves.push(caught);
     Ok((hands, gloves))
 }
 fn held_scripts(job: &Job, used: &Used) -> Res<[Script; 3]> {

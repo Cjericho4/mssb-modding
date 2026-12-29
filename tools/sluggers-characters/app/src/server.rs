@@ -57,7 +57,7 @@ pub fn open(port: u16, show: bool) -> Res<()> {
     let seed = std::collections::hash_map::RandomState::new();
     let key = (0..2).map(|i| format!("{:016x}", std::hash::BuildHasher::hash_one(&seed, (i, std::process::id())))).collect::<String>();
     let url = format!("http://{host}/#{key}");
-    println!("Sluggers Characters is open in your browser:\n  {url}\nLeave this window open while you use it. Close it when you are done.");
+    println!("MSSB + Sluggers DLC is open in your browser:\n  {url}\nLeave this window open while you use it. Close it when you are done.");
     if show {
         start(&url);
     }

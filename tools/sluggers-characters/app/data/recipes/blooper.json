@@ -6,7 +6,6 @@
  "model_name": "blooper",
  "model_scale": 0.9167,
  "model_scale_why": "Sluggers plays him at 1.10; the game applies Boo's 1.20 (first number of his pair)",
- "face_from_bone": 5,
  "skeleton": {
   "bones": [
    [0, null, "ROOT", null, null, "root"],

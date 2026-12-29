@@ -12,7 +12,7 @@ use sluggers::{dolphin, edited, export, make, names, picks, sluggers as wii, sta
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const HELP: &str = "Sluggers Characters
+const HELP: &str = "MSSB + Sluggers DLC
 
 Takes characters out of your own Mario Super Sluggers disc (Wii, USA), as files for Blender with their sounds,
 and adds 17 of them to your own Mario Superstar Baseball (GameCube, USA) for Project Rio, with a stadium if you like.
