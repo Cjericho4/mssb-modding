@@ -13,7 +13,6 @@ use std::collections::{BTreeMap, HashMap};
 /// Super Sluggers' file with the heads of all characters, seen from the front: one sheet with 20 to a row, in the order of the characters.
 const HEADS: (usize, usize) = (119, 2);
 const CELL: [usize; 2] = [49, 52];
-const HEAD: [usize; 2] = [48, 51];
 /// The sheet stands in the list once for every colour table, from here on. Six characters before the new ones share a table with another.
 const FIRST: usize = 79;
 const SHARED: usize = 6;
@@ -27,10 +26,17 @@ fn head(job: &Job) -> Res<Picture> {
     let sheet = park::Picture::read(list, FIRST + c).pixels(list)?;
     let n = c + SHARED;
     let (x, y) = (n % 20 * CELL[0], n / 20 * CELL[1]);
-    if (sheet.w, sheet.h) != (1024, 256) || y + HEAD[1] > sheet.h {
+    if (sheet.w, sheet.h) != (1024, 256) || y + CELL[1] > sheet.h {
         return Err(missing());
     }
-    Ok(Picture { w: HEAD[0], h: HEAD[1], px: (y..y + HEAD[1]).flat_map(|y| sheet.px[y * sheet.w + x..][..HEAD[0]].iter().copied()).collect() })
+    let mut px: Vec<[u8; 4]> = (y..y + CELL[1]).flat_map(|y| sheet.px[y * sheet.w + x..][..CELL[0]].iter().copied()).collect();
+    // Funky Kong's has a faint line along the whole upper and left edge, which was forgotten in Super Sluggers. No head reaches these edges.
+    for (i, p) in px.iter_mut().enumerate() {
+        if i < CELL[0] || i % CELL[0] == 0 {
+            *p = [0; 4];
+        }
+    }
+    Ok(Picture { w: CELL[0], h: CELL[1], px })
 }
 /// In the middle of a clear picture of this size.
 fn framed(p: &Picture, w: usize, h: usize) -> Picture {
