@@ -1,6 +1,6 @@
 # Stadium editor: status
 
-Updated 2026-12-25. Tested on Linux. GitHub builds and starts the Windows version, but nobody has used it with a game yet.
+Updated 2026-12-29. Tested on Linux, and on a Windows 11 PC from the command line with a real game. The window has not been used by hand on Windows.
 
 ## Works
 - 114 surfaces across the six parks and Toy Field, with a 3D preview made from the user's own disc. A marked test design on all of them
@@ -63,4 +63,4 @@ its half-clear pixels one step (of 255) off, which is fixed. A pack made from th
 - Mario Stadium's round badge is mirrored by day but not at night, so letters on it read backwards at night.
 - The browser's software 3D renderer crashed here. The editor then continues without 3D.
 - Text on Wario Palace's far left banner reads backwards, because the game mirrors it.
-- Windows was not tested here.
+- Windows 11, 29 December 2026, test 4 from the command line: all 31 pictures of Mario Stadium came back the same after export and import, with new grass only the grass was different, and it showed in Project Rio 2.3.0. A copy with the right-center wall 8 m closer and 12 m high was played for one inning offline, and a hit bounced off the wall in its new place. Not tested on Windows: the window.
