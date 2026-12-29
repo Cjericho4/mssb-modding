@@ -46,7 +46,7 @@ function show() {
   if (!$('voices').checked) $('edited').checked = false;
   $('edited').disabled = !$('voices').checked;
   $('edited-more').hidden = !$('edited').checked;
-  no('build', wait || (!(good.sluggers && good.baseball) && 'Needs both discs.') || (!mods && !park && picks() !== 'sluggers' && 'Choose at least one of the 17, or a stadium.') || ($('edited').checked && !paths.edited && 'Choose the folder with your edited sounds.') || '');
+  no('build', wait || (!(good.sluggers && good.baseball) && 'Needs both discs.') || (!mods && !park && picks() !== 'sluggers' && 'Choose at least one of the 17, a stadium, or MSS.') || ($('edited').checked && !paths.edited && 'Choose the folder with your edited sounds.') || '');
   $('export').textContent = c.length > 1 ? `Export ${c.length} characters` : 'Export for Blender';
   $('sounds').textContent = c.length > 1 ? `Only the sounds of ${c.length}` : 'Only the sounds';
   $('build').textContent = mods ? `Build the mod with ${mods}${park ? ' and ' + park : ''}` : park ? 'Build the mod with ' + park : 'Build the mod';
@@ -253,7 +253,7 @@ run(async () => {
     $('picks').append(l);
     if (p.id !== 'superstar') continue;
     const y = make('label', '', { className: 'below' });
-    y.append(make('input', '', { type: 'checkbox', id: 'one-yoshi' }), make('span', "Treat Slugger's Yoshis as variants of captain Yoshi: If checked, the colored Yoshis will not be selectable if captain Yoshi is already selected and vice versa"));
+    y.append(make('input', '', { type: 'checkbox', id: 'one-yoshi' }), make('span', "Treat Sluggers' Yoshis as variants of captain Yoshi: If checked, the colored Yoshis will not be selectable if captain Yoshi is already selected and vice versa"));
     $('picks').append(y);
   }
   setPath('exports', v.exports);

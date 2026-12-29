@@ -346,9 +346,8 @@ fn one_yoshi(c: &mut Code, y: &Square, own: i32, (link, settings, grid, table): 
     c.cmpi(3, YOSHI); // not covered by a new page
     c.go_if(If::Not, "covered");
     c.stb(8, BADGE + own, grid);
+    // also when nobody has one any more: the loader clears that square only while a new character is in play
     c.label("covered");
-    c.cmpi(7, 0);
-    c.go_if(If::Equal, "draw end");
     c.lis(3, high(y.shown));
     c.lbz(3, low(y.shown), 3);
     c.cmpi(3, y.page as i32 + 1);

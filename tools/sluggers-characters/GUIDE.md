@@ -186,12 +186,12 @@ In a terminal there is also the way of version 2.2.0: `--stadium daisy-cruiser` 
 | MSSB | `superstar` | one colour: one Kritter, one coloured Yoshi | one colour |
 | MSS | `sluggers` | every colour once | every colour once: Toads, Bros, Nokis, Piantas, Koopas, Paratroopas, Magikoopas, Shy Guys, Dry Bones |
 
-- With *MSSB*, captain Yoshi and the coloured Yoshis are two characters: he and one of them can be picked. Tick *Treat Slugger's Yoshis as variants of captain Yoshi* below it (`--one-yoshi`), and only one of them all can be picked.
-- With *MSS*, a square stays open until all its colours are taken, and shows one that is still free. **L** goes to the next free one, also on a character who is already in the team.
+- With *MSSB*, captain Yoshi and the coloured Yoshis are two characters: he and one of them can be picked. Tick *Treat Sluggers' Yoshis as variants of captain Yoshi* below it (`--one-yoshi`), and only one of them all can be picked.
+- With *MSS*, a square stays open until all its colours are taken. Its picture stays the same; the name and the numbers beside it show the colour you get. **L** goes to the next free one, also on a character who is already in the team.
 - *Random* never takes a second colour of a character of the older game. It does not take the new characters, as before.
 - Challenge mode stays as it is.
 - **The same character twice,** such as Mario on both teams: use the Gecko code "All Duplicate Characters". It works with all three choices. While it is on, everybody can be picked as often as you like.
-- All but the first change the match code.
+- All but the first change the match code, if the mod has a character with colours.
 - For the last choice alone you need no new character and no stadium.
 
 ## 6. Play the mod

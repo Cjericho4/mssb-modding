@@ -462,7 +462,14 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     let folder = o.out.join(pack::FOLDER);
     fs::create_dir_all(&folder).map_err(|e| Fail::Write(format!("Cannot write to {}: {e}", o.out.display())))?;
     let names: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
-    let shown: Vec<String> = names.iter().cloned().chain(o.stadiums.list().iter().map(|s| s.name.to_string())).collect();
+    let rule = match o.picks {
+        Rule::Mixed => None,
+        Rule::Superstar if o.one_yoshi => Some("one colour of each character and one Yoshi"),
+        Rule::Superstar => Some("one colour of each character"),
+        Rule::Sluggers => Some("every colour of each character"),
+    };
+    // for Rio's list of games
+    let shown: Vec<String> = names.iter().cloned().chain(o.stadiums.list().iter().map(|s| s.name.to_string())).chain(rule.map(String::from)).collect();
     // the one that takes the place of Mario Stadium, and those with pages of their own
     let (instead, stadiums): (Option<&str>, Vec<&str>) = match &o.stadiums {
         Stadiums::Instead(s) => (Some(s.name), vec![]),

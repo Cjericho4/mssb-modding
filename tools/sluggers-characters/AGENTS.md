@@ -126,7 +126,7 @@ If `differs_from_reference` is not empty, this computer got other results than t
 
 `--stadium daisy-cruiser` is the way of 2.2.0, and only one of the two can be used: this one stadium takes the place of Mario Stadium in the day. The menu still shows Mario Stadium, and the minigames there lose their water. The answer then has `stadium` (its name) and `stadium_quality`. It gives the same match codes as 2.2.0.
 
-**Which colours can be picked:** `--picks RULE`, for both teams together. Every rule but `mixed` changes the match code, and the answer has it in `picks`.
+**Which colours can be picked:** `--picks RULE`, for both teams together. Every rule but `mixed` changes the match code, unless `superstar` finds no chosen character with colours: then the mod is the same. The answer has the rule in `picks`.
 
 - `mixed` (default, as in older versions): every colour of a new character once, one colour of a character of the older game.
 - `superstar`: one colour of each character, as in the older game. One Kritter, one coloured Yoshi, and the game's own green Yoshi besides. With `--one-yoshi` the green one counts as a colour too: only one of them all. The answer has it in `one_yoshi`.
