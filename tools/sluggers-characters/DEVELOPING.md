@@ -147,6 +147,10 @@ A hand is one stiff piece here, but in Super Sluggers its end is blended onto th
 
 The sleeve can be open too: Funky Kong's fur ends in a wide tube, and beside the bent wrist one looked into it. `"close": {"18": 19}` in `body` closes the end of the sleeve on bone 18 with a lid in its own colours, whose middle goes half with bone 19. With `"wrist": 12` the end of the hand that reaches into the sleeve is part of the body, in material 12: its inner end hangs on the forearm, its outer end on the hand, so it bends like the original. The lid then lies deeper in the sleeve.
 
+## Pitching
+
+A new character stands with the back foot on the rubber from the start (`Converter::stand`), and there as close as possible to where the ball leaves the base character's hand. From then on every step is the one of Super Sluggers. The game takes the ball from the hand, so a pitch takes up to 4 frames more or fewer to the plate than that of the base character (measured in Project Rio: Kritter and Wiggler more, King K. Rool fewer). The way back starts where he landed (`walk_back`).
+
 ## Recipes
 
 `app/data/recipes/KEY.json` says how one character is made. There are three routes:

@@ -22,6 +22,8 @@ const PATHS: [(usize, &[usize]); 2] = [(4, &[26, 27, 28, 38, 41]), (3, &[5, 6, 7
 const PITCHES: [(usize, usize, usize, f64); 2] = [(1, 2, 10, 50.0), (3, 4, 11, 30.0)];
 /// The back foot stands on the pitcher's rubber: from the middle this far to the side, and this far in front or behind.
 const RUBBER: (f64, [f64; 2]) = (0.25, [-0.12, 0.05]);
+/// Clips of the pitcher that begin and end where he waits, besides the pitches themselves.
+const WAITS: [usize; 2] = [0, 7];
 const CORE: [u16; 18] = [5, 6, 8, 9, 16, 17, 18, 19, 22, 23, 24, 25, 28, 29, 30, 32, 33, 34];
 
 /// One moment of a finished clip. Bones are in the order of `Converter::bones`.
@@ -429,38 +431,37 @@ impl<'a> Converter<'a> {
         }
         Ok(())
     }
-    /// A pitch on his own path. The game takes the ball from his hand, so at that moment his hips are where the base character's are. But the
-    /// feet must not slide: he is only moved while he sets the back foot on the rubber, and while he strides. Gives where
-    /// his hips are at the end.
-    fn mound(&self, s: usize, release: f64, frames: &mut Frames) -> Res<V3> {
-        let feet: Vec<[V3; 2]> = frames.iter().map(|f| self.feet(&f.1)).collect();
-        let time: Vec<f64> = frames.iter().map(|f| f.0).collect();
-        let index = |t: f64| time.iter().position(|x| *x >= t - 1e-9).unwrap_or(time.len() - 1);
-        let (set, leaves) = (index(release * 0.3), index(release));
-        // the wind-up: the lower foot is the one on the rubber
-        let wind = set..index(release - 6.0);
-        let height = |k: usize| wind.clone().map(|i| feet[i][k][1]).sum::<f64>();
-        let back = usize::from(snap(height(1)) < snap(height(0)));
-        let middle = scale(wind.clone().fold([0.0; 3], |a, i| add(a, feet[i][back])), 1.0 / wind.len() as f64);
-        let far = |i: usize| norm(sub(feet[i][back], middle));
-        // the foot leaves its place, or he jumps
-        let step = self.top * 0.12;
-        let go = (wind.start..leaves).rev().find(|i| snap(far(*i)) < snap(step)).unwrap_or(wind.end).min(leaves.saturating_sub(6)).max(set);
-        // the front foot is down
-        let front = |i: usize| feet[i][1 - back];
-        let down = (go..leaves).find(|i| snap(front(*i)[1]) < snap(step * 0.5) && *i > go + 4 && snap(norm(sub(front(*i), front(i + 1)))) < snap(step * 0.5)).unwrap_or(leaves);
-        let on = [middle[0].clamp(-RUBBER.0, RUBBER.0) - middle[0], 0.0, middle[2].clamp(RUBBER.1[0], RUBBER.1[1]) - middle[2]];
-        let mut there = sub(self.base_hip(&self.job.bank(5)?[s], release), frames[leaves].1.hip);
-        there[1] = 0.0;
-        // hops while he throws are lowered
-        let floor = feet[0][0][1].min(feet[0][1][1]);
-        for (i, (t, p)) in frames.iter_mut().enumerate() {
-            let a = scale(on, smooth(*t / time[set]));
-            let u = if i <= go { 0.0 } else { smooth((*t - time[go]) / (time[down] - time[go])) };
-            p.hip = add(p.hip, line3(a, there, u));
-            p.hip[1] -= (feet[i][0][1].min(feet[i][1][1]) - floor).max(0.0) * 0.8;
+    /// Where he stands to pitch, as a distance from where he stands in Super Sluggers: with the back foot on the rubber, and there as close as
+    /// possible to where the ball leaves the base character's hand. He stands there from the start and strides as in Super Sluggers, so no
+    /// foot slides. The ball starts at his hand, a little nearer to the batter or further away than for the base character.
+    fn stand(&self, shift: Option<V3>) -> Res<V3> {
+        let (mut foot, mut away) = ([0.0; 3], 0.0);
+        for (i, (s, _, _, release)) in PITCHES.into_iter().enumerate() {
+            let e = self.table[&5].get(&s).cloned().flatten();
+            let mut frames = self.build(&e, self.job.bank(5)?[s].length())?.2;
+            frames.iter_mut().for_each(|x| x.1.hip = add(x.1.hip, shift.unwrap_or([0.0; 3])));
+            let index = |t: f64| frames.iter().position(|x| x.0 >= t - 1e-9).unwrap_or(frames.len() - 1);
+            away += (self.base_hip(&self.job.bank(5)?[s], release)[2] - frames[index(release)].1.hip[2]) / 2.0;
+            if i == 0 {
+                // the wind-up: the lower foot is the one on the rubber
+                let feet: Vec<[V3; 2]> = frames[index(release * 0.3)..index(release - 6.0)].iter().map(|f| self.feet(&f.1)).collect();
+                let height = |k: usize| feet.iter().map(|f| f[k][1]).sum::<f64>();
+                let back = usize::from(snap(height(1)) < snap(height(0)));
+                foot = scale(feet.iter().fold([0.0; 3], |a, f| add(a, f[back])), 1.0 / feet.len() as f64);
+            }
         }
-        Ok(frames[frames.len() - 1].1.hip)
+        Ok([foot[0].clamp(-RUBBER.0, RUBBER.0) - foot[0], 0.0, away.clamp(RUBBER.1[0] - foot[2], RUBBER.1[1] - foot[2])])
+    }
+    /// Hops until the ball leaves the hand are lowered, but not the one with which he lands: in the air he covers ground. Gives where his hips
+    /// are at the end.
+    fn mound(&self, release: f64, frames: &mut Frames) -> V3 {
+        let feet: Vec<[V3; 2]> = frames.iter().map(|f| self.feet(&f.1)).collect();
+        let floor = feet[0][0][1].min(feet[0][1][1]);
+        for ((t, p), f) in frames.iter_mut().zip(&feet) {
+            let low = 0.8 * (1.0 - smooth((*t - release) / 4.0));
+            p.hip[1] -= (f[0][1].min(f[1][1]) - floor).max(0.0) * low;
+        }
+        frames[frames.len() - 1].1.hip
     }
     /// From where he landed to where this clip starts, on the ground.
     fn away(landed: V3, frames: &Frames) -> V3 {
@@ -547,11 +548,14 @@ impl<'a> Converter<'a> {
         let (mut out, mut used) = (BTreeMap::new(), Used::new());
         type Done = (Entry, Option<f64>, Option<V3>, (bool, usize), (f64, bool, Frames));
         let mut done: Vec<Done> = vec![];
-        let mut landed = [[0.0; 3]; 2];
+        let (mut landed, mut stand) = ([[0.0; 3]; 2], [0.0; 3]);
         for f in LOADED {
             let shift = c["shift"][f.to_string()].is_array().then(|| v3(&c["shift"][f.to_string()]));
             let mut path: Vec<usize> = PATHS.iter().find(|p| p.0 == f).map_or(vec![], |p| p.1.to_vec());
             path.extend(ids(&c["base_path"][f.to_string()]).iter().map(|x| *x as usize));
+            if f == 5 {
+                stand = self.stand(shift)?;
+            }
             let mut clips = vec![];
             for (s, clip) in self.job.bank(f)?.iter().enumerate() {
                 let mut e = self.table[&f].get(&s).cloned().flatten();
@@ -564,7 +568,7 @@ impl<'a> Converter<'a> {
                 }
                 // which part of which pitch it is
                 let pitch = if f == 5 { PITCHES.iter().enumerate().find_map(|(i, p)| [p.0, p.1, p.2].iter().position(|c| *c == s).map(|k| (i, k))) } else { None };
-                let (still, on_path) = (e.is_none().then_some(length), (path.contains(&s), pitch.map_or(0, |p| 1 + 3 * p.0 + p.1)));
+                let (still, on_path) = (e.is_none().then_some(length), (path.contains(&s), pitch.map_or(if f == 5 && WAITS.contains(&s) { 7 } else { 0 }, |p| 1 + 3 * p.0 + p.1)));
                 let known = done.iter().position(|d| d.0 == e && d.1 == still && d.2 == shift && d.3 == on_path);
                 let i = match known {
                     Some(i) => i,
@@ -577,8 +581,11 @@ impl<'a> Converter<'a> {
                             if on_path.0 {
                                 self.follow(f, s, &mut b.2)?;
                             }
+                            if on_path.1 > 0 {
+                                b.2.iter_mut().for_each(|x| x.1.hip = add(x.1.hip, stand));
+                            }
                             match pitch {
-                                Some((i, 0)) => landed[i] = self.mound(s, PITCHES[i].3, &mut b.2)?,
+                                Some((i, 0)) => landed[i] = self.mound(PITCHES[i].3, &mut b.2),
                                 Some((i, 1)) => self.walk_back(landed[i], &mut b.2),
                                 Some((i, _)) => {
                                     let by = Self::away(landed[i], &b.2);
