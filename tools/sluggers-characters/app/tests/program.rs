@@ -128,6 +128,11 @@ fn clear_refusals() {
         (&["build", &p("short.iso"), &p("nowhere"), "--stadiums", "all", "--stadium", "toy-field", "--out", &p("o")], 3, "Use either --stadiums"),
         (&["build", &p("short.iso"), &p("nowhere"), "--stadiums", "none", "--characters", "none", "--out", &p("o")], 3, "or a stadium"),
         (&["build", &p("short.iso"), &p("nowhere"), "--characters", "none", "--out", &p("o")], 3, "or a stadium"),
+        (&["build", &p("short.iso"), &p("nowhere"), "--picks", "pink", "--out", &p("o")], 3, "There is no rule"),
+        (&["build", &p("short.iso"), &p("nowhere"), "--characters", "none", "--picks", "superstar", "--out", &p("o")], 3, "or a stadium"),
+        (&["build", &p("short.iso"), &p("nowhere"), "--one-yoshi", "--out", &p("o")], 3, "only works together"),
+        // enough for a mod: the first complaint is about the disc
+        (&["build", &p("short.iso"), &p("nowhere"), "--characters", "none", "--picks", "sluggers", "--out", &p("o")], 3, "not a GameCube disc"),
         (&["build", &p("short.iso"), &p("nowhere"), "--characters", "mario", "--out", &p("o")], 3, "cannot be added"),
         (&["build", &p("short.iso"), &p("nowhere"), "--out", d.to_str().unwrap()], 4, "not empty"),
         (&["verify", d.to_str().unwrap()], 3, "not a mod folder"),
@@ -459,7 +464,7 @@ fn a_stadium_with_a_page_and_one_without() {
     };
     // toy-field is the quickest: its pictures need no work
     let page = build(&["--stadiums", "toy-field"]);
-    assert_eq!((&page["stadium"], &page["stadiums"][0], &page["match_code"]), (&Value::Null, &Value::from("Toy Field"), &Value::from("90ED15BF")));
+    assert_eq!((&page["stadium"], &page["stadiums"][0], &page["match_code"]), (&Value::Null, &Value::from("Toy Field"), &Value::from("C4268282")));
     assert!(out.join("Custom characters (mod files)/music.adp").exists() && !out.join("Custom characters (mod files)/props.bin").exists());
     // the way of 2.2.0, with its match code
     let instead = build(&["--stadium", "toy-field"]);

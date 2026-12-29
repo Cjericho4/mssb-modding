@@ -4,11 +4,12 @@
 # the game's settings that the game itself never uses: 0 = none, the game is untouched; 1 to 10 = the stadium with this number. Only an
 # exhibition game in stadium 0 in the day looks at it. So demos, challenge mode, minigames, Toy Field and practice always get their own.
 #
-# Four places of main.dol are hooked. None of them is used by the loader or by Rio's own codes:
+# Five places of main.dol are hooked. None of them is used by the loader or by Rio's own codes:
 #   on_code   every step of the menu goes through here: chosen, cursor moved
 #   on_frame  once per frame, between reading the controllers and the game's tasks: up and down, and the pictures of a page
 #   on_file   every file that the game loads: other entries for the stadium and its moving things
 #   on_music  every stream that the game opens: the right part of the music file of Mario Stadium
+#   on_play   the game starts a stream that it has opened: the same once more
 #
 # This code stands in a task for the memory card that the game never starts. The program puts it there and fills the tables at the end.
 
@@ -135,10 +136,35 @@ on_music:
 	lwz 4,music@l(12)               # every piece is as long as the game's own, which comes first
 	mullw 9,9,4
 	lwz 5,0x40(31)                  # where the file starts on the disc
+	stw 5,start@l(12)
 	add 5,5,9
 	stw 5,0x40(31)
 	stw 4,0x44(31)
 9:	b back_music
+
+# ---- a stream starts. r3 = its description, r4 to r6 = the rest for the replaced call. Free: r0, r7 to r12
+# After a match the game keeps the piece of its stadium, and starts it again if the next match has the same one. For the game all new
+# stadiums are Mario Stadium, so it would play the music of the last one.
+	.global on_play
+on_play:
+	lis 12,0x8035
+	subi 12,12,0x1B78               # 0x8034E488: the piece of Mario Stadium
+	cmpw 3,12
+	bne 9f
+	lis 12,music@ha
+	lwz 8,start@l(12)
+	cmpwi 8,0
+	beq 9f                          # not opened by on_music
+	mflr 11
+	bl choice
+	mtlr 11
+	bne 1f
+	li 9,0
+1:	lwz 7,music@l(12)
+	mullw 9,9,7
+	add 8,8,9
+	stw 8,0x30(3)
+9:	b DVDPrepareStreamAsync
 
 # ---- once per frame
 	.global on_frame
@@ -359,6 +385,7 @@ loading: .byte 0                        # 1 + the page that is being read
 last:	.byte 0                         # where the cursor was
 	.balign 4
 scratch: .long 0
+start:	.long 0                         # where the music file of Mario Stadium starts on the disc
 owners:	.byte 0,1,1,2,3,4,5,0,2,3,4,5   # whose the second and third previews are, in the order of the file
 	.balign 4
 park:	.long 0x06CFD000                # Mario Stadium in the day
