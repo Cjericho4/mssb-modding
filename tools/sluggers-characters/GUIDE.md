@@ -1,6 +1,6 @@
 # Characters of Mario Super Sluggers: for Blender, and in Mario Superstar Baseball
 
-**Sluggers Characters** does two things with your own discs:
+**MSSB + Sluggers DLC** does two things with your own discs:
 
 - **Export for Blender:** any of the 77 characters, with bones, textures, animations and his sounds. Or only the sounds.
 - **Build the mod:** 17 characters, with their own voices, on a second page of the team screen in Mario Superstar Baseball, for Project Rio. Nobody is replaced. The ten stadiums of Super Sluggers can come along, on pages of their own, or be the whole mod.
@@ -207,7 +207,7 @@ The normal entry still starts the normal game.
 
 **Version 2.1.0 does not play together with 2.0.2 or older ones,** because the mod has new voices now, and the bats of Tiny Kong and Wiggler are repaired: hers had holes, his had no handle. Everybody has to build again with 2.1.0 or newer.
 
-**Version 3.2.0 does not play together with older ones, if the mod has new characters:** they have new chemistry, hitboxes, icons and animations. Everybody has to build again. Mods with stadiums only are the same as in 3.1.0.
+**Version 1.0 is newer than 3.1.0, when the program was still called Sluggers Characters. It does not play together with older ones, if the mod has new characters:** they have new chemistry, hitboxes, icons and animations. Everybody has to build again. Mods with stadiums only are the same as in 3.1.0.
 
 **Versions 2.1.0 to 3.1.0 play together, if the mod has no stadium and *Character Selection Behavior* is *Hybrid*; 2.2.0 to 3.1.0 also with `--stadium`; pages of stadiums need 3.1.0.** What plays together is exactly the same mod, with the same match code. If you have such a mod, keep it.
 

@@ -1,4 +1,4 @@
-# Instructions for AI agents: Sluggers Characters
+# Instructions for AI agents: MSSB + Sluggers DLC
 
 You are helping your human with characters from their own copy of Mario Super Sluggers (Wii, USA). One program does two jobs:
 
