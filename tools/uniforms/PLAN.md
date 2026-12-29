@@ -44,7 +44,7 @@ Rust, one program for Windows, Mac and Linux, in `tools/uniforms`, with `../clon
 ### Interface (Engine offers, App uses). Engine writes it first as compiling stubs, within the first minutes, and says so. Changes are agreed in this file.
 Final form. The types are in `src/engine/design.rs` and `src/engine/game.rs`, with a comment on every field; those files are the contract. In short:
 ```rust
-Art { name, bytes, use }     Art::read(name, bytes) -> Result<Art>      art.picture() -> Result<(w, h, rgba)>    // PNG, JPEG, WebP or PSD
+Art { name, bytes, use }     Art::read(name, bytes) -> Result<Art>      art.picture() -> Result<(w, h, rgba)>    // PNG, JPEG, WebP, PSD, KRA or ORA
 starters() -> Vec<Starter { id, name, colors: Vec<(what, rgb)> }>       Chosen { id, colors }
 Design { version, name, art, logo, starter: Option<Chosen>, cloth: Option<rgb>, keepOnePart, mirroredLogo, own: { id: Own { look, touchUps } } }
 advice(&design) -> Vec<String>   // notes on the whole design: show them above the wall, with the mirroredLogo switch
@@ -92,6 +92,9 @@ every character; at most 0.7% of the spots differ by more than 8 (Donkey Kong, a
 two Koopas and two Paratroopas need far files of their own (`far_tNN_WxH.png`). League Desk takes them since 76b807c, which is not released yet. The export puts them into the folder
 "Needs the newer League Desk", because an older version refuses them and then builds nothing. `Report.notes` says so, and names paint by hand that League Desk cannot show. Its overlay has no folds and shadows, because those come from the game. Paint that changes
 the picture below it (filters, other blend modes, masks, see-through paint in a PNG) can hold traces of it; such a touch-up is marked unsure. Nothing was tried in the game or in Photoshop itself.
+**Paint programs.** Tried on 29 December with GIMP 3.2.8, Krita 5.3.5 and Krita 6.0.5 on Linux: template and touch-up files opened, painted, saved over while the app watched. `tests/editors` holds
+small files that they saved. GIMP keeps only the lock on transparent spots, Krita none, so paint on our own layers counts too. Krita opens a touch-up file on the lowest layer, not on PAINT HERE. GIMP's own
+.xcf is not read: it holds no finished picture, so the app would have to draw all of GIMP's layers, modes and effects itself.
 
 ## Proof, kept small
 - Engine: same pictures as the Python tool for all 54 characters in the three sample patterns, near and far, one run (say the allowed difference and the largest seen). Python stays the reference.

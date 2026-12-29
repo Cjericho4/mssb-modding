@@ -4,7 +4,7 @@ import {$,ask,el,trouble} from "./talk.mjs";
 
 const calm=matchMedia("(prefers-reduced-motion: reduce)"),nap=n=>new Promise(k=>setTimeout(k,calm.matches ? Math.min(n,300) : n));
 
-/** The sample: our own drawing, made here. The second one is the same after "a save in Photoshop". */
+/** The sample: our own drawing, made here. The second one is the same after "a save in the paint program". */
 async function sample(second=false) {
   const n=1024,c=el("canvas",{width:n,height:n}),x=c.getContext("2d"),colors=second ? ["#7a1f3d","#ffd9a0","#3b0f2b","#ff8a3d"] : ["#0e7c86","#f4efe3","#0b3a4a","#ff7a45"];
   for (let i=0,y=-n/8;y<n*1.2;i++,y+=n/16) {
@@ -34,7 +34,7 @@ export class Tour {
   steps() {
     const a=this.app,s=()=>a.state(),started=()=>s().art || s().starter,first=()=>document.querySelector("#wall .player:not([hidden])");
     return [
-      {at:()=>$("cloth"),title:"Drop your image here",text:"A PNG, a JPEG or a Photoshop file. You can also pick a ready design. No image at hand? Press Next, and the tour takes a sample.",
+      {at:()=>$("cloth"),title:"Drop your image here",text:"A PNG, a JPEG, or a file from Photoshop, GIMP or Krita. You can also pick a ready design. No image at hand? Press Next, and the tour takes a sample.",
         done:()=>started() && document.body.dataset.screen==="room",show:async()=>{await ask("art",await sample(),"Sample.png");await nap(300);}},
       {at:()=>s().art ? document.querySelector("#art .uses") : $("shirts"),title:"Choose how it is used",
         text:()=>s().art ? "All over, on the front, or as a logo. A picture made from the template fits every part exactly. Try another one." : "Pick another design or change its colors. Everybody changes with it.",
@@ -44,10 +44,10 @@ export class Tour {
         begin:()=>a.shut(),done:()=>a.one()!==null,show:async()=>{a.open(a.people()[0].id);await nap(900);}},
       {at:()=>document.querySelector("#stage .views"),title:"Turn the model",text:"Drag it, or use these buttons. The original stands beside your uniform, always from the same side.",
         begin:()=>this.yaw=a.turner()?.yaw ?? 0,done:()=>!a.turner() || Math.abs(a.turner().yaw-this.yaw)>40,show:async()=>{a.turner()?.to(180);await nap(1300);}},
-      {at:()=>document.querySelector("#about .hand"),title:"Paint one by hand",text:"This gives you the pictures of this character with your uniform on them. Paint in Photoshop and save: only this character changes.",tap:true,
+      {at:()=>document.querySelector("#about .hand"),title:"Paint one by hand",text:"This gives you the pictures of this character with your uniform on them. Paint in Photoshop, GIMP or Krita and save: only this character changes.",tap:true,
         begin:()=>a.tabs("one")},
-      {at:()=>document.querySelector("#art .watch") ?? $("art"),title:"Keep working in Photoshop",begin:()=>a.tabs("all"),
-        text:"This tab changes everybody. Switch on Watch this file, and every save in Photoshop dresses them again. Press Next to see what a save does.",tap:true,
+      {at:()=>document.querySelector("#art .watch") ?? $("art"),title:"Keep working in your paint program",begin:()=>a.tabs("all"),
+        text:"This tab changes everybody. Switch on Watch this file, and every save in Photoshop, GIMP or Krita dresses them again. Press Next to see what a save does.",tap:true,
         show:async()=>{await ask("art",await sample(true),"Sample.png");await nap(1500);}},
       {at:()=>$("save"),title:"Save your design",text:"You get one file with your image, logo, colors and paint. Open it again later, or send it to somebody.",tap:true},
       {at:()=>$("export"),title:"Put it in the game",text:"This adds the uniform to Project Rio and shows you the last clicks there. For league games it saves pictures for League Desk.",tap:true},
