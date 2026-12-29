@@ -115,10 +115,10 @@ sluggers-characters build "MSSB.iso" "SLUGGERS.iso" --out "MOD" --json
 The two discs may be given in either order. Options: `--characters "funky,kritter"` (default: all 17), `--stock-hitboxes` (leaves the new hitboxes out; changes the match code), `--no-sounds` (leaves the new voices out: they speak like the characters whose places they take; changes the match code), `--edited-sounds FOLDER` (see below), `--stadiums all|NAME,NAME` (see below), `--picks RULE` (see below), `--numbers FILE`, `--dolphin-tool PATH`. It takes about 3 seconds from an unpacked folder, 8 from an `.iso` and 14 from a `.wbfs`, on a desktop computer with 12 cores and Linux, and about 1 GB of memory.
 
 ```
-{"ok": true, "folder": "MOD", "match_code": "0F338AAC", "characters": [...], "new_hitboxes": true, "own_voices": true, "edited_sounds": [], "notes": [], "differs_from_reference": [], "warnings": [], "exit_code": 0}
+{"ok": true, "folder": "MOD", "match_code": "D9FED876", "characters": [...], "new_hitboxes": true, "own_voices": true, "edited_sounds": [], "notes": [], "differs_from_reference": [], "warnings": [], "exit_code": 0}
 ```
 
-All 17 characters give `0F338AAC`, `646E89FF` with `--stock-hitboxes`, `E8586004` with `--no-sounds`, or `F3116D02` with `--stadiums all`, unless `--numbers` or edited sounds are used. Mods from 2.0.2 and older (`E8FF8FE2`) do not play together with these: everybody has to build again. `warnings` names a Gecko code in Rio that would stop the game: tell your human.
+All 17 characters give `D9FED876`, `C62B8485` with `--stock-hitboxes`, `467C3A29` with `--no-sounds`, or `101C2A81` with `--stadiums all`, unless `--numbers` or edited sounds are used. Mods with new characters from 3.1.0 and older (`0F338AAC`, and `E8FF8FE2` before 2.1.0) do not play together with these: everybody has to build again. `warnings` names a Gecko code in Rio that would stop the game: tell your human.
 
 If `differs_from_reference` is not empty, this computer got other results than the makers of the program. Playing alone is fine. Report it, and do not use it online unless the match codes are equal.
 

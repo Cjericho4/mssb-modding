@@ -288,7 +288,7 @@ Never commit or upload what `export` or `build` write. `.gitignore` names the us
 
 | What | Where | Why it is there |
 |---|---|---|
-| Stats and a part of the chemistry | `data/character_numbers.json` | by clutch, used with permission |
+| Stats, chemistry and hitboxes | `data/character_numbers.json` | by clutch, used with permission. Body heights and the numbers for being hit by a pitch are ours |
 | The method for the stadiums, and the converter that ours was written after | `stadium`, `park`, `strips`, `sight`, `ground`, `squeeze` | from the stadium porting guide by Thanners |
 | Single original instructions of Superstar Baseball, 4 bytes each: 118 places, 58 different ones, 5 more for the stadiums and 5 for the choice of colours | `data/loader.json`, `data/pages.json`, `picks.rs`, `loader/` | the loader compares them before it changes a place, and does the replaced ones itself. Every Gecko code holds the same kind of data |
 | Addresses and offsets in both games | `loader.json`, `sluggers`, `baseball`, `pack` | to find things on the player's disc |
@@ -383,6 +383,7 @@ The window of 2.0.0 and 2.0.1 did not work: a typing mistake in `app.js`, made a
 | | The window by hand: the choice, and a build with it | right, the same match code as in the terminal. `tests/window.mjs` was changed, but not run | once |
 | | Leaving a match from the pause menu, then another stadium, with two on pages: Daisy Cruiser, Luigi's Mansion, the normal Mario Stadium, Luigi's Mansion, Daisy Cruiser | the right piece of music each time. The sound of the first two was recorded: sample for sample | five matches in one sitting |
 | | All 17 with all ten stadiums, and each stadium alone | F3116D02 with all of them; `custom.bin` and `music.adp` are the same as on Linux. The program found no difference from its checksums in any of them | once each |
+| Windows 11, version 3.2.0, built by hand | Chemistry and hitboxes by clutch: every number in the finished mod compared with his table; then a match in Project Rio 2.3.0, hidden, offline, with 16 of the 17 new characters | the same numbers. In the match, the stats of all 16, and the fielding numbers of all 12 who have their own, were right. The batting numbers were seen for three of them. No whole game was played | 28 Dec 2026, once |
 | Linux x64, two programs in NetPlay over a local connection, our own test version of Rio based on 2.3.0 | One inning in Daisy Cruiser. The guest turned the pages, the host chose. Each script pressed only its own controller | the same score and state on both sides, no desync | once |
 
 The older Python export (1.0) was used with real discs on a Mac with Apple's chip and on Windows 11, by others. The content was the same as on Linux, but the files were not: other last digits. That is why the rules above exist.

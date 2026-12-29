@@ -30,7 +30,7 @@ With real discs on Linux, on Windows 11 and on a Mac with Apple's chip: all thre
 
 The way to bring a stadium of Super Sluggers into Superstar Baseball follows the stadium porting guide by Thanners. The stadium part of this program is built on its converter.
 
-Character stats and part of the chemistry by clutch, used with permission: all batting, pitching, running and fielding numbers of the 17 characters, the chemistry of the five Yoshis and 29 values of Baby Peach. The rest of the chemistry and all hitboxes are by this project. `app/data/character_numbers.json` says for every character what comes from whom.
+Character stats, chemistry and hitboxes by clutch, used with permission: all batting, pitching, running and fielding numbers of the 17 characters, all their chemistry, and the hitboxes. Only the body heights and the numbers for being hit by a pitch are by this project. `app/data/character_numbers.json` says for every character what comes from whom.
 
 ## Licence
 
