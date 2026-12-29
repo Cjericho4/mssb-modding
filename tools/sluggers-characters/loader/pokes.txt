@@ -1,0 +1,35 @@
+# Changes of a single instruction: address, original word, new word. The program checks the original words against the player's disc.
+# The loaders read the file ID (+0x253) instead of the character ID (+0x252).
+# fielder banks (fn_80015468)
+80015504 88630252 88630253  # lbz r3, 0x252(r3)
+80015544 88630252 88630253  # lbz r3, 0x252(r3)
+80015584 88630252 88630253  # lbz r3, 0x252(r3)
+800156B8 88630252 88630253  # lbz r3, 0x252(r3)
+8001583C 88080252 88080253  # lbz r0, 0x252(r8)
+80015874 88080252 88080253  # lbz r0, 0x252(r8)
+800158B4 88080252 88080253  # lbz r0, 0x252(r8)
+# cutscene banks (fn_80016344)
+80016418 88080252 88080253  # lbz r0, 0x252(r8)
+80016428 88080252 88080253  # lbz r0, 0x252(r8)
+800164BC 88880252 88880253  # lbz r4, 0x252(r8)
+800164D4 88680252 88680253  # lbz r3, 0x252(r8)
+80016504 88080252 88080253  # lbz r0, 0x252(r8)
+80016538 88680252 88680253  # lbz r3, 0x252(r8)
+# runner banks (fn_80017340)
+800173B4 88040252 88040253  # lbz r0, 0x252(r4)
+800173EC 88070252 88070253  # lbz r0, 0x252(r7)
+800174D8 88E40252 88E40253  # lbz r7, 0x252(r4)
+80017508 88040252 88040253  # lbz r0, 0x252(r4)
+8001751C 88040252 88040253  # lbz r0, 0x252(r4)
+# body file and body cache (fn_8001758C)
+80017650 88DF0252 88DF0253  # lbz r6, 0x252(r31)
+80017704 887F0252 887F0253  # lbz r3, 0x252(r31)
+# hands and gloves (animateModelArmsGlovesBats)
+80013698 88630252 88630253  # lbz r3, 0x252(r3)
+80013AE4 88080252 88080253  # lbz r0, 0x252(r8)
+# file IDs up to 127 are valid for hands and pose banks
+80021CCC 2C1A0036 2C1A0080  # cmpwi r26, 0x36
+80021BDC 2C1E0036 2C1E0080  # cmpwi r30, 0x36
+# Toy Field copies an actor record: copy both bytes
+80017D48 89030252 A1030252  # lbz r8, 0x252(r3)
+80017D64 99050E56 B1050E56  # stb r8, 0xe56(r5)

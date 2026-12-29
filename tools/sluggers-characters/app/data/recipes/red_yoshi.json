@@ -1,0 +1,24 @@
+{
+ "name": "Red Yoshi",
+ "sluggers_folder": 84,
+ "base": 6,
+ "route": "recolour",
+ "same_shape_as": 24,
+ "recolour": [
+  {"slot": 0, "what": "egg bat", "pairs": ["bat", 0]},
+  {
+   "slot": 2,
+   "what": "glove, back with the badge",
+   "pairs": ["glove", 0],
+   "zones": [{"what": "badge", "mssb": [[11, 21, 21, 27]], "sluggers": [160, 80, 216, 112]}]
+  },
+  {"slot": 3, "what": "glove badge", "pairs": ["glove", 0]},
+  {
+   "slot": 5,
+   "what": "body and face",
+   "pairs": ["near", "atlas"],
+   "zones": [{"what": "boots", "mssb": [[64, 64, 96, 96], [16, 112, 48, 128]], "sluggers": [0, 256, 128, 448]}]
+  }
+ ],
+ "why": "Sluggers' coloured Yoshis differ from its green Yoshi only in their pictures, and MSSB's Yoshi uses a smaller copy of the same picture. So he is MSSB's own Yoshi with new colours: shape, hands, bat, glove and animations stay stock."
+}

@@ -1,0 +1,44 @@
+# The hooks that call page.c: address, hook number (page() in page.c), the original instruction there.
+# In the parts of the game that are loaded later also: another address, the word that must be there, and the part.
+# "call": the original instruction is a call, which page.c replaces.
+800092D4 1 880D8480                                 # main loop, every frame
+80009344 23 8B4D8464                                # main loop again: only the check in guard.c
+80065DEC 9 9421FF60                                 # characterSelectScreen: batting order, stats into the roster
+80066EA8 3 4E800020
+80047CE0 2 9421FFF0                                 # initTeamManagementScreen
+80047FE0 3 4E800020
+8004617C 2 9421FFE0                                 # teamManagement_takeInputs
+800471F0 3 4E800020
+800426DC 2 9421FFD0                                 # transferStatsToInMemRoster: star on and off
+80042BEC 3 4E800020
+80069854 2 3C608035                                 # setCaptainLocInRoster
+800698F4 3 4E800020
+80057C08 2 9421FFE0                                 # starMenu
+80057CA8 3 4E800020
+80061B9C 5 9421FFD0                                 # teamManagementGraphics_initialLoad
+80062368 3 4E800020
+80060184 5 9421FFC0                                 # teamManagementGraphics_steadyState
+80061B98 3 4E800020
+80050760 10 9421FF40                                # charGrid_moveCursor: X turns the page
+80050F74 18 4E800020                                # ... and what is under the cursor
+8005138C 11 9421FFE0                                # the character grid is drawn
+800363D8 12 9421FF90                                # load_Icon
+8000EC7C 13 90ED8498                                # a sprite's picture is chosen
+8000E970 13 90ED8498
+800628D4 14 9421FFF0                                # playPlayerSelectedSound
+80650144 2 9421FFF0 80650148 7C0802A6 menus.rel     # teamSelectScreenMain: everything the select screen decides
+80650384 3 4E800020 80650380 38210010 menus.rel
+806C06BC 4 9421FFA0 806C06C0 7C0802A6 menus.rel     # cssActions: everything the select screen draws in the team panels
+806C182C 3 4E800020 806C1828 38210060 menus.rel
+806DA198 6 4E800020 806DA194 38210020 game.rel      # end of draw_initStarGuageHud: pitcher, batter, next batter
+806D0EDC 7 4E800020 806D0ED8 38210010 game.rel      # end of fn_3_91D1C: next three batters
+806D59A4 8 4E800020 806D59A0 38210010 game.rel      # end of drawDiamondMiniMap_init: runners
+8079C26C 2 9421FFC0 8079C270 7C0802A6 game.rel      # compileStatsForBook
+8079CBD4 3 4E800020 8079CBD0 38210040 game.rel
+806C88A4 15 call 806C88A0 A8BF00E2 game.rel         # calculateChemistry: batter and runner
+8068CD5C 16 call 8068CD58 A8B8017A game.rel         # fielder and fielder after a bobble
+806EAF50 17 call 806EAF4C 7CA702AE game.rel         # thrower and receiver
+8064F35C 19 9421FFE0 8064F360 7C0802A6 menus.rel    # cssRandomFillRoster: a stand-in must not be drawn
+8064F58C 20 4E800020 8064F588 38210020 menus.rel
+8064F948 21 88680000 8064F944 4180FFC4 menus.rel    # characterSelectControls, L on a picked character: a custom of a colour group changes colour
+80643570 22 88680000 8064356C 4180FFC4 menus.rel    # fn_2_3624, the same while changing positions (after R)

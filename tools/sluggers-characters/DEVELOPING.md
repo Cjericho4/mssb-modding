@@ -1,0 +1,405 @@
+# Working on Sluggers Characters
+
+For people who want to change or check the program. How to use it is in `GUIDE.md` and `AGENTS.md`.
+
+**Contents:** [Overview](#overview) · [The code](#the-code) · [File formats](#file-formats) · [Voices](#voices) · [Holes](#holes) · [Recipes](#recipes) · [The same result everywhere](#the-same-result-everywhere) · [Opening discs](#opening-discs) · [The window](#the-window) · [Build and release](#build-and-release) · [What is not our own work](#what-is-not-our-own-work) · [Tests so far](#tests-so-far) · [Open points](#open-points)
+
+## Overview
+
+```
+ Mario Super Sluggers                      Mario Superstar Baseball
+ image or unpacked folder                  image
+        |                                         |
+   dolphin, image                               image
+        |                                         |
+    sluggers  -- models, pictures, clips --+   baseball -- patterns, animations, numbers
+        |                                  |      |
+     export                                make (one thread per character)
+        |                                  |
+  .glb .json .png                  17 recipes, clip table, character numbers
+                                           |
+                                    pack: custom.bin, customs.xml, .json entry
+```
+
+- **Export** reads a model with its clips and writes glTF. It needs only the Wii disc.
+- **The mod** converts each character into the files that Superstar Baseball expects, and packs them. Rio adds `custom.bin` to the end of the game's archive `ZZZZ.dat` and puts the loader from `customs.xml` into memory, while the new entry runs. The disc image stays as it is.
+- Nothing from a game is in this repository. Whatever is needed is read from the two discs at run time. A test looks for hidden data, see [Tests so far](#tests-so-far).
+
+It is one Rust crate without `unsafe` code of its own: a library, `sluggers`, and a program, `sluggers-characters`, that is the command line and the window.
+
+## The code
+
+All in `app/src`.
+
+| File | Job |
+|---|---|
+| `main` | command line, help, exit codes |
+| `server`, `app/ui` | the window |
+| `fail` | the four kinds of errors and their exit codes |
+| `image` | reads disc images and Dolphin's RVZ |
+| `dolphin` | finds and runs the person's DolphinTool, owns the temporary folder |
+| `sluggers`, `baseball` | the two discs: is it the right one, where is what. `sluggers` also reads models and pictures |
+| `names` | our names for characters, clips and joints |
+| `num` | vectors, turns, rounding rules |
+| `clips` | animation curves of both games |
+| `export` | glTF, and `verify` for it |
+| `job` | one character: recipe, discs, what was read so far |
+| `skeleton`, `rig` | the character's joints in the older game; posing |
+| `body`, `thin`, `lists` | the near and far body: weights, fewer triangles, drawing lists |
+| `pictures` | pictures: resizing, compression, recolouring |
+| `table`, `convert` | which clip becomes which animation; converting them |
+| `hands` | the six files with hands, bat and glove |
+| `faces` | menu pictures and the name |
+| `sounds` | the voices: the Wii sound archive, `.wav`, the older game's sound files, limits |
+| `edited`, `adpcm` | voices that a person changed: reading and checking the `.wav` files; packing them. Whole numbers only |
+| `stadium` | a stadium for the older game: the whole way, the size limit, the check |
+| `park`, `strips` | its model: reading both games' files, pieces with short numbers, triangle strips, writing |
+| `sight` | which triangles no camera sees |
+| `ground` | what the ball touches |
+| `squeeze` | makes its pictures pack smaller |
+| `music` | its music: reading BRSTM, 32,000 to 48,000 samples per second, repeating, packing as the GameCube's stream format |
+| `pages` | the extra pages of the stadium menu: their pictures, names and texts, and the tables for the code in `loader/pages.s` |
+| `font`, `view` | writing with a TrueType font; drawing a stadium from its model |
+| `gpc`, `lzss` | the older game's model files and its compression |
+| `pack` | the finished mod |
+| `picks` | which colours can be picked on the team screen: a small assembler and the code for it |
+| `codes` | warns about Gecko codes in Rio that change the same places |
+| `make` | puts it all together: build, check, verify, remove |
+
+The code that runs inside the game is separate, in `loader/`. See `loader/README.md`.
+
+`make::character` is the best place to start reading: it is the whole way of one character in thirty lines.
+
+## File formats
+
+The knowledge is in the code that reads or writes the format. Names of fields are ours.
+
+| Format | Where |
+|---|---|
+| Wii and GameCube disc: program, file list | `image::Image::find` |
+| RVZ | `image`, after Dolphin's `docs/WiaAndRvz.md` |
+| Super Sluggers: list of all files (in `main.dol`), models, joints, weights, textures | `sluggers` |
+| Clips of both games: keys, curves, easing | `clips` |
+| Superstar Baseball: file table, hand table, numbers, chemistry | `baseball` |
+| Superstar Baseball: bodies and hand files | `gpc` for the file, `lists` for drawing lists and weight lists |
+| Textures of both consoles: CMPR and the formats with palettes | reading in `sluggers`, writing in `pictures` |
+| The older game's compression | `lzss` |
+| Sound archive of Super Sluggers (BRSAR), and the recordings in it (RWSD, RWAR, RWAV) | `sounds::Archive` |
+| Sound files of Superstar Baseball (MusyX: project, pool, sample directory, samples) | `sounds::Bank` |
+| The mod for Rio: Riivolution XML, game entry, memory layout for the loader | `pack` |
+
+Known from others before us: the [format notes](https://thatsrightigame.com/sluggers/format_docs/), [Sluggies-dat-tools](https://github.com/Jaws-git/Sluggies-dat-tools) and [MSSB-Export-Models](https://github.com/roeming/MSSB-Export-Models). No code was copied from them.
+
+## Voices
+
+Both games store a voice in the same way: DSP-ADPCM, 32,000 Hz, one channel. `build` copies the packed bytes. Nothing is encoded, so every system gets the same file. For `.wav`, `Wave::unpack` calculates with whole numbers only.
+
+**Whose voice.** The Wii program has two tables: 0x80631550, 8 bytes per character, the third one is his "family" (0 to 40; colours share one), and 0x80631FD0, twelve sound numbers per family. `Disc::voices` reads them, so no list of ours is needed. Superstar Baseball has 32 families with one sound file each, and a list with one number per character ID (`characterSoundArray` in `game.rel`). To that number it adds the number of the moment.
+
+**Which voice for which moment.** The number of the moment is the same in both games, with one shift:
+
+| Superstar Baseball | Super Sluggers | Our name | When, in Superstar Baseball |
+|---|---|---|---|
+| 0 | `_v1` | `happy` | a well hit ball, scenes with the batter after a home run, a throw to a friend, a catch on the wall |
+| 1 | | | never played |
+| 2 | `_v3` | `charge` | the batter starts to charge |
+| 3 | `_v4` | `annoyed` | the pitcher after a walk; the batter after a big swing that was the third strike |
+| 4 | `_v5` | `strikeout_cheer` | the pitcher after a strikeout |
+| 5 | `_v6` | `throw` | a fielder's normal throw, a charged pitch |
+| 6 | `_v7` | `perfect_pitch` | a charged pitch that is let go at the perfect moment (`ChargePitchType` 3). There is no voice at a star pitch, for nobody: the code has a branch for it (`PauseSimulationFrameCount` 5), but it is never reached |
+| 7 | `_v8` | `win` | most valuable player |
+| 8 | | | never played |
+| 9 | `_v10` | `lose` | the losers of a minigame. The new characters are not in minigames |
+| 10 | `_v11` | `hurt` | hit by a pitch, tackled, a throw to somebody he does not like, the batter after a strikeout |
+| 11 | `_v12` | `burnt` | burnt, or against a wall |
+| 12, and the menu's own list | `_v13` | `picked` | picked on the team screen |
+| | `_v14` | `unused` | nothing like it; only in Super Sluggers |
+
+How we know: 12 families kept some of their old recordings, and comparing the sound itself finds 56 pairs. Some families use one recording for several moments, so not every pair says something, but the clear ones (Donkey Kong, Diddy Kong, King Boo, Paratroopa, Magikoopa) give this shift for 0, 2, 3, 5, 7, 9, 10 and 11. For 4 and 6 the length of the voices agrees best with this shift, over all 32 families (0.99 and 0.90 seconds, 0.43 and 0.46). And the Wii program plays the numbers in the same situations. No voice was judged by ear.
+
+**Changed voices.** `build --edited-sounds FOLDER` reads a folder in the form of the export. A file whose samples are the original ones changes nothing, so its packed bytes stay the original ones and the match code too. Only a changed file is packed again, by our own encoder. Colours share one set of voices: two different versions for one set are refused.
+
+**The ball on the bat.** In Superstar Baseball, a DK and a Petey have one sound of their own for every hit, instead of the normal ones and their voice. The new characters on their places do not. In Super Sluggers, Kritter and King K. Rool hit with an iron bat (three sounds, `bb_hit_iron_*`), and so they do here.
+
+**Room.** The game has 8,387,328 bytes of sound memory. The worst normal match needs 7.96 million: 18 characters with the biggest voices in the biggest stadium. With the new ones it is 8.11 million. `sounds::fit` calculates this for every build. A sound file must also not be bigger than the biggest one of the game (252,928 bytes), because main memory is made for that.
+
+## Pages of stadiums
+
+`build --stadiums` leaves every stadium of the game alone. The code in `loader/pages.s` does the rest while the game runs. It hooks five places of `main.dol`, and stands in the same unused task as `pack::marker`, behind it (0x8003AFB8, 1,460 of 1,528 bytes). The character loader and Rio's built-in codes use other places.
+
+**The choice.** The game has seven stadium numbers, and many tables with a row for each. So a new stadium is played as stadium 0 in the day. Which one it really is stands in a byte of the settings that the game never uses, 0x800E8753: 0 for none, else its number in the mod, from 1. It counts only in an exhibition game (mode 0) with stadium 0 in the day. Every confirmation in the menu sets it or clears it, and so does the main menu.
+
+**Files.** All of them go through `ARAMTransfer` (0x800A70DC). If the wanted entry is the one of Mario Stadium in the day, or that of its props, the code hands over ours. The game's tables stay as they are, so there is nothing to put back.
+
+**Music.** The game opens a stream by its number. Our pieces stand behind the game's own in `mario_01_h.adp`, each as long as that one, and the code sets start and length. The game's own piece needs its length too: otherwise the music of the normal Mario Stadium would go on into the first new one after 5 minutes. After a match the game keeps the opened piece, and starts it again if the next match has the same stadium number. So the code sets the start once more when the music starts (0x800A89F8). In 3.0.0 it did not: after Daisy Cruiser, Luigi's Mansion still had the music of Daisy Cruiser. No new files on the disc: the disc's list of files would grow, and it lies directly above the loader.
+
+**Pictures.** The menu's file has everything about the six stadiums in one piece of 510,368 bytes: colour tables, names, small pictures, texts and the first of three previews. A page is that piece with other pictures in it. The page of the game is in `custom.bin` too, to come back to it. A page is read into free memory (8 MB are free there, with 17 characters) and copied when it is complete. Until then the buttons do nothing. A new stadium has one preview, and the second and third entry point to it.
+
+**Empty places.** The cursor skips them, and R never picks one.
+
+## Holes
+
+The console reads short lists of points with 8-bit numbers, and there 255 means "leave this point out". A mesh with more than 255 points needs 16-bit numbers. Up to 2.0.2 the hand files changed over only above 256. Tiny Kong's hand (174 points) and bat (82) have exactly 256 together: one point of the bat was left out, every strip that used it was turned inside out from there on, and the bat had holes.
+
+So `rig::drawn` reads a finished file as the console does, and `rig::complete` compares the result with the triangles that were wanted, for every body and every hand file in every build. `tests/closed.rs` compares the finished characters with the discs: open edges, lost triangles, and the triangles of the bat. That is how the missing handle of Wiggler's bat was found.
+
+A hand is one stiff piece here, but in Super Sluggers its end is blended onto the forearm. Where the hand reaches far behind the wrist, that end sticks out when the wrist bends. `"wrist": {"style": "round", "size": ...}` in a recipe pulls it in and closes it. Funky Kong and Tiny Kong need it.
+
+## Recipes
+
+`app/data/recipes/KEY.json` says how one character is made. There are three routes:
+
+- **`full`** (9 characters): body, hands, bat, glove and clips come from Super Sluggers.
+- **`like`** (3 coloured Kritters): another recipe with other pictures. `"like": "kritter"`.
+- **`recolour`** (5 Yoshis): the older game's own character with new colours. `recolour` lists, per texture, which pictures give the old and the new colour, and `zones` where a part of the picture needs its own rule. `same_shape_as` is the uncoloured one in Super Sluggers.
+
+A `full` recipe:
+
+| Key | Meaning |
+|---|---|
+| `sluggers_folder` | his number in Super Sluggers, as `list` shows it |
+| `base` | the character of Superstar Baseball whose place he takes in the game's memory: timing, voice, cameras |
+| `model_scale`, `model_scale_why` | the game applies the size of the base; this makes up the difference |
+| `skeleton.bones` | per joint: number, parent, kind, joint in Super Sluggers, track of its animation, what it is |
+| `skeleton`, the rest | mirror pairs, order in the file, the joints on the middle line, hand and ground joints, helpers |
+| `body.weights` | joint in Super Sluggers to joints here, with shares |
+| `body.materials`, `texture_words`, `soft`, `glint`, `order` | how the parts are drawn |
+| `body.rules` | which triangles get which material. The first rule that fits wins |
+| `body.limits`, `thin` | the most bytes for the near and the far body, and what must not lose detail |
+| `clips` | joints that move, fallbacks from the base, how far a foot may be under the ground, shifts |
+| `clips.table` | the character's column in `table.rs` |
+| `textures` | per texture: which picture, which cut-out, size near and far |
+| `hands` | which clip and time gives each of the six hand poses; where bat, ball and glove are |
+
+`table.rs` says for every animation of the older game which clip fills it, from when to when. It was made by looking at the clips.
+
+`app/data/character_numbers.json` holds stats, chemistry and hitboxes, separate from the recipes, with a line on who made what.
+
+**To add a character** (not tried yet with this program; the 17 recipes were made before it):
+
+1. `export` him and look at joints, meshes and clips in Blender.
+2. Copy the recipe of the most similar character. Set the numbers, then the joints: every joint with weights needs a line in `skeleton.bones` and in `body.weights`.
+3. Add a column to `table.rs`, an entry to `character_numbers.json`, and the key to `RECIPES` in `job.rs`. A colour also goes into `GROUPS` in `make.rs`.
+4. Build only him: `build ... --characters KEY`. The program stops if a file is bigger than the game's memory for it.
+5. Look at him in the game: batting left and right, pitching, running, catching, the menus.
+6. Write the new checksums, see the next part.
+
+The loader has room for 19 characters (`counts` in `loader.json`).
+
+## The same result everywhere
+
+In an online game every computer calculates the game for itself. If one byte of a character differs, the two games drift apart. So Windows, macOS and Linux must build identical files. This is not a matter of course: the older Python version of the export gave other last digits on a Mac than on Linux.
+
+The rules that make it work:
+
+- **No sine from the system.** `sin`, `cos`, `acos` and `atan2` come from the `libm` crate, which is compiled into the program (`num.rs`). Everything else is plus, minus, times, divided and square root on `f64`, which the IEEE 754 standard fixes to the last digit. Do not use `f64::sin`, `powf`, `exp` or `mul_add`; the Rust compiler does not join multiplications and additions on its own.
+- **No rounding on the edge.** Where a number is turned into a whole number, compared with a limit or used to choose the smallest, it goes through `num::snap` first (nine decimals). `thin` uses `num::fine` for its costs. So even different digits far behind the point would not change a decision.
+- **Fixed order.** Threads work on whole characters and share nothing. Sums run in the order of the file. Lists that decide something are sorted, and maps that are written out are `BTreeMap`.
+- **No outside library for pictures.** Resizing and compression are in `pictures.rs`.
+
+How it is checked:
+
+- `tests/same_everywhere.rs` runs these parts on made-up data and compares fixed checksums. It needs no disc. The workflow runs it on Windows, on Macs with Apple's chip, on the Intel version for Macs, and on Linux.
+- `app/data/expected.json` has a checksum per character, and three per stadium: file, music and picture. Toy Field has a fourth, for its file with `--stadium`. If a build differs, `build` says so in `differs_from_reference` and ends with exit code 1.
+- `checksums/` lists all files that come out of the two USA discs.
+- The match code is the first eight digits of the SHA-256 of `customs.xml`, which contains the SHA-256 of `custom.bin`, the numbers, the hitboxes and the loader.
+
+After a change that is meant to alter the result:
+
+```
+cargo run --release --example parts all MSSB.iso SLUGGERS_FOLDER_OR_RVZ OUT > new.json   # then: data/expected.json
+sluggers-characters build ... --out MOD        # then: checksums/mod*.sha256, and the four codes in GUIDE.md and AGENTS.md
+sluggers-characters export ... all --out OUT   # then: checksums/exports.sha256
+```
+
+Also raise the version in `Cargo.toml`: players compare it. The version itself is in no file that is compared, so a new version alone does not change the lists.
+
+## The entry in Rio's lists
+
+The mod is a second entry in Rio's game list: a `.json` file with a name, a maker, the path of the player's disc and our `customs.xml`. It has the name of the original game. In the window for hosting an online game nobody can tell the two apart, but with another name the lobby of Rio 2.3.0 loses buttons: `NetPlayDialog::UpdateLobbyLayout` compares the exact text "Mario Superstar Baseball (GYQE01)" and takes everything else for Mario Golf (no *Night Mario Stadium*, *Disable Replays*, *Fast Reset*, *Random Stadium*). A change in Rio could compare the game ID there instead. The rest of Rio looks at the game ID (settings, Gecko codes, textures, stat files) or at the contents (the check in the lobby).
+
+Rio remembers every entry by the path of its file and does not read the file again when it changes. So the line with the maker, which lists the characters, stays the old one if you build again with other characters into the same folder, until you choose *View, Purge Game List Cache*. The game itself is always the new one.
+
+## Opening discs
+
+A Wii disc is encrypted. The key for that is Nintendo's and is not in this program. Dolphin opens the image instead: `DolphinTool convert` writes an RVZ file, in which Dolphin stores the game's data already decrypted. `image.rs` reads that.
+
+We chose `convert` and not `extract` for two reasons: `extract` cannot take out `main.dol` alone, only the whole disc, and the DolphinTool that comes with Project Rio 2.3.0 for Windows is reported to have `convert` but no `extract`.
+
+- Read directly: `.iso`, `.gcm` and `.ciso` of GameCube discs, `.rvz` without compression or with Zstandard, folders of unpacked Wii discs.
+- Through DolphinTool: Wii `.iso`, `.gcz`, `.wia`, `.rvz` with another compression.
+- Through a copy and then DolphinTool: Wii `.wbfs` (also split) and `.ciso`, see below.
+- Dolphin's Mac app contains the tool since release 2612. Rio's Mac app does not.
+- `dolphin::find` lists the places it looks at. It starts the tool with `-u`, so that Dolphin's own files stay in the temporary folder too.
+- The copy is not packed (`-c none`). For Dolphin that makes no difference (4.3 seconds, packed 4.3 to 4.4), but this program must unpack what it reads, and it reads almost everything twice, for the checksums and for the work: opening a packed copy and exporting one character took 4.1 to 4.7 seconds, with a plain one 0.7 to 1.0. The plain copy has 1.63 GB, the packed one 1.25 GB. `dolphin::way` decides: packed only if there is not enough space for the other. For a `.wbfs` or `.ciso` it counts the GCZ file too, which is there at the same time.
+- `dolphin::Work` deletes the temporary folder when the disc is closed. `dolphin::guard` does the same for Ctrl+C and a closed text window.
+
+**WBFS and CISO** leave out the unused parts of the disc and do not say how big it was. Dolphin's `convert` checks the opposite with `ASSERT(infile->GetDataSizeType() == DataSizeType::Accurate)` in `WIABlob.cpp`. On Windows a box asks "Ignore and continue?"; without a window the answer is always no, and the tool crashes. Dolphin's own window does not offer *Convert File* for these files. So `container.rs` reads them itself and first writes a GCZ file into the temporary folder, a format that states its size: used blocks as they are, empty ones packed to a few bytes each. It is about as big as the container, and the tool converts it without a question. An `.iso` with holes would need no format at all, but on Windows it takes the full 4.7 GB. The size is that of a Wii disc with one layer, or with two if something is used behind the first. A new version of this part must be tested with a tool that has no window: only there the fault cannot be clicked away. `examples/container_copy.rs` writes the copy alone.
+
+RVZ stores the disc's padding as a recipe for random numbers. We fill in zeros, because no file that we use has padding in it; the checksums of the files would show it.
+
+## The window
+
+The program serves one page on `127.0.0.1`, on a free port, and opens the browser. The address holds a random key after the `#`; every request must carry it, and the `Host` must be right. So no other website can use the program. The page may load nothing from elsewhere (Content-Security-Policy) and stores nothing in the browser.
+
+`export` and `sounds` work on several characters at a time, like `build`. `workers::in_order` gives out the characters in order and hands back the results in order, so text, progress and errors look as if one thread had done it. If one character fails, all before it are finished. Some after it may be there too.
+
+Long work runs in a thread; the page asks `/api/job` five times a second. The program ends with *Quit*, or after two hours without use.
+
+The idea comes from Park Editor in the same repository.
+
+## Build and release
+
+You need Rust (edition 2024). The Linux program for others is built with `--target x86_64-unknown-linux-musl`, and for that also `musl-gcc` (package `musl-tools`). For the test of the window also Node 22 or newer and Chrome, Chromium or Edge. No game.
+
+```
+cd app
+cargo test --release
+cargo build --release            # target/release/sluggers-characters
+cargo fmt --check
+cargo clippy --release --all-targets -- -D warnings
+node --check ui/app.js
+node tests/window.mjs target/release/sluggers-characters    # the window in a real browser
+python3 third_party.py           # after a change to Cargo.toml: writes THIRD-PARTY.md
+```
+
+Eight tests need your own discs. They are left out unless you ask for them, and write only into a temporary folder:
+
+```
+export MSSB=.../baseball.iso  SLUGGERS=.../sluggers.rvz  SLUGGERS_FOLDER=.../unpacked  BRSAR=.../unpacked/DATA/files/sound_NA/MY2.brsar
+cargo test --release -- --ignored
+```
+
+They compare the meshes with the original (holes, lost triangles, bats), the sounds of the export, all voices of the mod before and after our encoder, and the match codes of this version.
+
+The workflow `.github/workflows/build-sluggers-characters.yml` does this on GitHub's computers and offers three downloads:
+
+| Download | What is in it |
+|---|---|
+| Windows | `sluggers-characters.exe` for x64, with the C runtime inside |
+| macOS | one program for Apple's chip and Intel, macOS 11 or newer, signed only for itself ("ad hoc"), not by Apple |
+| Linux | x64, linked with musl, so that it starts on any distribution. With the allocator mimalloc: in musl's own, all threads wait for one lock, and most of the time was lost there. The other systems keep theirs |
+
+All three hold the guides, the licences and the checksums. A release: raise the version, run the workflow, build the mod once with real discs from each download, compare the match code, then publish these files.
+
+Never commit or upload what `export` or `build` write. `.gitignore` names the usual endings.
+
+## What is not our own work
+
+| What | Where | Why it is there |
+|---|---|---|
+| Stats and a part of the chemistry | `data/character_numbers.json` | by clutch, used with permission |
+| The method for the stadiums, and the converter that ours was written after | `stadium`, `park`, `strips`, `sight`, `ground`, `squeeze` | from the stadium porting guide by Thanners |
+| Single original instructions of Superstar Baseball, 4 bytes each: 118 places, 58 different ones, 5 more for the stadiums and 5 for the choice of colours | `data/loader.json`, `data/pages.json`, `picks.rs`, `loader/` | the loader compares them before it changes a place, and does the replaced ones itself. Every Gecko code holds the same kind of data |
+| Addresses and offsets in both games | `loader.json`, `sluggers`, `baseball`, `pack` | to find things on the player's disc |
+| Joint numbers, clip numbers, material words, two play sizes, 13 short lengths at the hands, places in the Yoshi pictures | recipes, `table.rs`, `names.rs` | facts about the games that a converter needs |
+| Libraries | `Cargo.toml`, `THIRD-PARTY.md` | compression, checksums, JSON, `libm`, Ctrl+C, free space, memory on Linux |
+| Two fonts, Inter and Rajdhani | `ui/`; the names of the new stadiums are written with Rajdhani | Open Font License |
+
+The loader's machine code, the small letters it shows and its message are ours. Its source, in C and assembler, is in `loader/`, with a README of its own. It gives exactly the `loader.json` that the program uses.
+
+Nintendo's models, pictures, animations, sounds and program code are not in here and must never be.
+
+## Tests so far
+
+Only what was really done. "Real discs" means both USA discs. A row without a version was done with 2.0.0. The mod files are the same in 2.0.0 to 2.0.2; 2.1.0 has new ones, because of the voices, and 2.1.1 to 3.1.0 have those of 2.1.0, if there is no stadium and no `--picks`. With `--stadium`, 3.0.0 and 3.1.0 have those of 2.2.0.
+
+The window of 2.0.0 and 2.0.1 did not work: a typing mistake in `app.js`, made after the window had been tested. Nothing was published with it. Since 2.0.2, `tests/window.mjs` opens the window in a browser on every system. If you change anything in `ui/`, run it, and go through the whole window once by hand.
+
+| System | What | Result | When, how often |
+|---|---|---|---|
+| Linux x64, real discs | Export of all 77 characters: same content as version 1.0 in 154 of 154 `.glb` files, largest difference 5e-13 | right | 26 Dec 2026, once. All 564 files repeated from the disc image: identical |
+| | An export opened in Blender 5.0.0, without a window | 95 joints, 145 clips, 3 pictures | once, Funky Kong |
+| | All 17 characters against the older Python converter | 135 of 135 character files and 17 of 17 menu files identical | once, plus the match codes of three selections |
+| | The mod from: folder, Wii `.iso`, `.rvz` without compression and with Zstandard; the other game as `.iso`, `.rvz` with Zstandard and with LZMA2, `.gcz` | always match code E8FF8FE2 | once each; the `.iso` pair four times |
+| | The same in two folders, with 1 and 8 threads, and as the musl build | identical files | once each |
+| | DolphinTool of Dolphin 2503 (from a Linux package) and 2609b (from Flatpak, found by the program itself) | `convert` works, nothing left in Dolphin's own folder | 2503: every image above that needs it. 2609b: one export |
+| | Project Rio 2.3.0, offline: menus, a 3-inning game with five new characters, then a normal game in the same sitting. All players' files, stats, hitboxes and the loader were compared in memory during the game | right. The normal game uses only the original files | twice, with ten different new characters, once with the `.rvz` as the game. In the first run the test list had more decimals for the strike zone of King K. Rool than the program (difference below 0.000001) and reported that |
+| | Version 2.0.2: the window in Firefox and Chromium, with both disc images. Discs mixed up; no DolphinTool, then one chosen; export of one; stop; build of all 17; match code and *Copy*; remove; quit | right, no script error, nothing left behind. The export and the mod match `checksums/` | once in each browser, 26 Dec 2026. *Show the folder* was not tried |
+| | Cut off, changed and wrong discs, wrong numbers, too little space, Ctrl+C, SIGTERM and SIGHUP while the disc is being opened | refused or stopped, nothing left behind | once each |
+| | Version 2.0.2: the mod with all 17, with and without the new hitboxes; the export of all 77 | E8FF8FE2 and BDFE6324, mod files as in 2.0.0. Exports as in 2.0.0, except that the `.glb` files no longer name the version of the program | once |
+| Linux x64, no disc | The loader built from its source, with freshly fetched tools | exactly `loader.json` | 26 Dec 2026, several times |
+| | All automatic tests, and the workflow's Linux steps run by hand | pass | several times |
+| Windows x64, macOS (Apple chip, and Intel through Rosetta), Linux x64, on GitHub's computers, no disc | The workflow: all automatic tests with the calculation checksums, and a first use of the program; since 2.0.2 also the window in a browser | pass on all | 26 Dec 2026, versions 2.0.0, 2.0.2 and 2.1.0 |
+| macOS 27.2.1, Apple M5 Max, real discs (the other game's `.iso`, the unpacked Wii folder), version 2.0.0 from the workflow, command line | All 17 characters, in two folders, one with accents in its name; and once with `--stock-hitboxes` | E8FF8FE2 twice, BDFE6324. All mod files match `checksums/` | 26 Dec 2026, once |
+| | Export of 74 and 84 | 15 of 15 files match the `checksums/` of 2.0.0 | once |
+| | 74 opened in Blender 5.3.1, without a window | 95 joints, 145 clips, 3 pictures | once |
+| | Wrong disc, missing file, a text file named `.iso`, no DolphinTool, a folder without write access; the Wii `.iso` without DolphinTool | clear messages, right exit codes | once |
+| | `remove` | nothing left, both discs unchanged | once |
+| Linux x64, real discs, version 2.0.0 from the workflow | The mod from both disc images, then `remove` | E8FF8FE2, discs unchanged, nothing left | once |
+| Windows 11, Intel Core i9, real discs (the complete Wii `.iso`), version 2.0.2 from the workflow | The mod with all 17, in the window, with the DolphinTool of the portable Rio 2.3.0. The program had found the one of the installed Rio by itself | E8FF8FE2, both files match `checksums/` | 26 Dec 2026, twice |
+| | Export of 74 and 84, with each of the two tools | 15 of 15 files match `checksums/` | once each |
+| | Project Rio 2.3.0, offline: the entry starts, the second page opens, new characters can be picked, a Kritter changes his colour | right. No whole game | once |
+| | Discs in both orders, an empty `.iso`, a folder that cannot be made, `remove` | right, nothing left | once each |
+| macOS, Apple chip, version 2.0.2 | The mod with all 17; Project Rio 2.3.0, offline: Funky Kong picked and at bat | E8FF8FE2, right. Stopped after the first out | mod twice, game once |
+| Linux x64, two programs in NetPlay on one computer, a private test version of Rio based on 2.3.0 | Lobby with the same mod, without the mod, and with the other hitboxes | "OK"; "Wrong hash"; "Wrong hash" | once each |
+| | Whole games with eight new characters on two teams: 3 innings and 1 inning with 2.0.2 on both sides | the same picks, marks, stat files and game states on both sides, no desync | two games |
+| | A normal game in the same session after a game with the mod | right, all file tables as in the original | once |
+| | Guest with the mod and the disc in other folders | accepted, right | once |
+| | Version 2.1.0: a whole game with 16 new characters at once, 3 innings | the same statistics and 312 game states on both sides, the same sounds in memory, 1.75 MB of sound memory free, no desync | once |
+| Linux x64, version 2.1.0, Project Rio 2.3.0, offline | Every sound that the game starts was written down by a small test code, with the place in the game that asked for it, and compared with who is speaking. The emulator's recorded sound was compared with the recordings from the Wii disc | |
+| | All 17 picked on the team screen, and a stock DK | everybody his own voice | once each |
+| | Four games of 3 innings, computer against computer: Funky Kong against a stock DK; and all other new kinds, up to seven at a time, with a stock DK in the same team | every voice belongs to the right one, none is missing in memory. Those of the first two games were also found in the recorded sound, always 0.04 to 0.06 seconds after the game starts them | once each |
+| | Three normal games with the mod switched on, one of them right after a game with new characters | 560, 598 and 768 sounds, all in memory, none of the new ones | once each |
+| | A changed voice: Funky Kong's `happy`, played backwards | the recorded sound fits the reversed voice, not the original; his other voices are the original ones | once |
+| | Funky Kong with the controller: charged and perfect pitch, strikeout, striking out; best player (made so by a memory write, a Kritter became it by himself) | his own voices | once or more each |
+| | Tiny Kong and Wiggler at bat, 80 to 90 pictures each: walk-up, stance, charge, bunt, swing, running; Tiny Kong also batting left-handed | bats without holes, wrists closed. The same pictures of 2.0.2's files show the holes | once each |
+| Linux x64, version 2.1.0 from the workflow | The mod with all 17, the export of all 77 with sounds, `remove` | 0F338AAC, 1,506 of 1,506 exported files match `checksums/` | once |
+| Windows 11 and macOS (Apple chip), real discs, version 2.1.0 from the workflow, command line | The mod with all 17 | 0F338AAC on both | once each |
+| | Export of 74 and 84 with sounds, and their sounds alone | 39 of 39 and 24 of 24 files the same on both | once each |
+| | A changed `picked` of Funky Kong. First the same command, 3 dB quieter, with FFmpeg 7.1 and 9.1: the two programs gave different samples, so two match codes. Then a calculation in whole numbers, each sample halved: the same file | the same file gives the same match code, on Linux too | once each |
+| Linux x64, real discs, version 2.1.1, a DolphinTool (2503) without a window | The mod with all 17 from a `.wbfs`, a `.wbfs` split in two and a `.ciso`, the other game as `.iso` and as `.ciso`. The same with 2.1.0 to compare | 0F338AAC and both files right each time. 2.1.0 fails with all three | 26 Dec 2026, two or three times each |
+| | The two other kinds of the mod from the `.wbfs`; the export of all 77 from the `.wbfs` and from the `.ciso` | 646E89FF and E8586004; 1,506 of 1,506 files match `checksums/` each time | once each |
+| | The window in Chromium with the split `.wbfs` and the other game as `.ciso`: exports, sounds, the mod with a changed sound | right, no script error | once |
+| | Containers cut off, a missing second part, a `.wbf1` chosen, 1.6 and 2.6 GB of space, Ctrl+C at four moments of both steps | refused with the reason, or stopped. Nothing left behind | once each |
+| | A made-up disc without a game as `.wbfs` and `.ciso`: the tool alone, and with our copy | alone it asks and crashes; the copy converts, and the SHA-1 of the whole disc is right | once |
+| Linux x64, 12-core desktop (Ryzen 9 3900X), real discs, version 2.1.2 from the workflow, 8 characters at a time, against 2.1.1 | The mod with all 17, from: unpacked folder; `.iso`; `.wbfs` | 0F338AAC each time. 3.1 seconds, 2.1.1 needed 17; 8 against 27; 14 against 34 | 26 Dec 2026, twice each |
+| | Export of all 77, from the same three | 1,506 of 1,506 files match `checksums/` each time. 3.5 seconds, 2.1.1 needed 36; 12 against 49; 15 against 56 (middle values). In one round 2.1.2 needed 21 and 29 from the images, while the disk was probably still writing older files | folder twice, images five times |
+| | The two other kinds of the mod; export of all with `--jobs` 1, 2, 4 and 8 | right, the same files. 20, 11, 6 and 4 seconds; 0.2, 0.3, 0.6 and 1.0 GB of memory at most. Building needs 1.0 GB, with 2.1.1 0.5 | once each |
+| Windows and macOS in NetPlay over a private connection, our own test version of Rio based on 2.3.0 | One inning with 2.0.2, one inning with 2.1.0. The inputs came from a script. With 2.1.0 Kritter, Funky Kong and a stock DK in one game; the last run was a walk | the same statistics on both sides, no desync | one game each |
+| | The recorded sound of the game with 2.1.0 | 805 seconds in common, the same bytes on both. In it: seven voices of the team screen, `charge`, `throw`, `perfect_pitch`, `strikeout_cheer`, `hurt` after a strikeout, `annoyed` after a walk, `win`. Found by comparing the waveform, nobody listened to all of it | once |
+| | Tiny Kong's and Wiggler's bats, on Metal and Direct3D 12 | closed, and the grip is there, from the angles that the game showed | once |
+| Windows 11, real discs, version 2.2.0 built by hand | All ten stadiums: converted, every triangle that was kept found again in the file, music included. Mods without a stadium | right. All 17 without a stadium still give 0F338AAC | 28 Dec 2026, each stadium several times: the same match code each time |
+| | Project Rio 2.3.0, hidden, offline, against the computer: all ten stadiums, and Daisy Cruiser and Luigi's Mansion with all 17 characters | about an inning each, no crash. Faults found there and repaired: a black patch and a hidden drop spot in Luigi's Mansion, streaks in the sky of Mario Stadium, chalk lines in Wario City. None of the new characters was on a team | once or more each |
+| | The recorded music of all ten, compared with ours by computer | the right theme, sample for sample. The start again after 5 minutes was not reached | once each |
+| | The window by hand in the browser of the Claude app: discs, stadium, music, build | right, no script error. `tests/window.mjs` was changed, but not run: no Node there | several times |
+| Linux x64, real discs, version 3.0.0 built by hand | The eight tests with real discs, and the window with both discs | right | 28 Dec 2026 |
+| | All 17 with all ten stadiums; one stadium from the unpacked folder and from the `.iso` | the same files each time, CE45B6E3 with all of them. 600 seconds with 4 cores, at most 0.8 GB of memory (GNU time), 198 MB on the disk | three times, the others once |
+| | Without a stadium: the three kinds. `--stadium` with Daisy Cruiser alone, and with Luigi's Mansion and all 17 | as before: 0F338AAC, 646E89FF, E8586004; 3E1BFD27 and A702D649 as with 2.2.0 | once each |
+| | Project Rio 2.3.0, offline, scripted controllers from the title, the mod with everything: all ten new stadiums and the six of the game, each for about a minute | right. The solid part of the stadium in memory was compared with the file, the place and length of the music on the disc with the plan | once or more each |
+| | The menu: all pages forwards and back, every place, R, B, back from the game settings | right. After coming back, the pictures of the first page in memory are the original ones, byte for byte | several times |
+| | One sitting: Peach Ice Garden to the end, Mario Stadium at night to the end, Toy Field; another one: Luigi's Mansion, then Mario Stadium in the day | right. With Rio's code for the night switched on, the new stadiums stay in the day | once each |
+| | The music of the normal Mario Stadium, recorded past its end | starts again from its own beginning. A first version of the code left it the whole, now longer file: found by comparing the length, and repaired | once |
+| | The demo, with a choice forced into memory | the game's own stadium | three demos, one of them in Mario Stadium |
+| | Nine innings, six new characters on the two teams, the computer plays both: Daisy Cruiser, Yoshi Park, Toy Field with its repaired ground, and the game's own Mario Stadium to compare | right, every play ended by itself: 119, 68, 176 and 84 plays | once each, Toy Field twice |
+| | The same in Toy Field with the ground of 2.2.0, three games | a loose ball at height 0.30 instead of 0.15 that nobody fetched, and once two runners on first base who did not move until the controller sent them. This one we cannot explain for certain. The third game, five innings, was right | three games |
+| | A scripted controller against the computer: Yoshi Park 3 innings, Daisy Cruiser 5, Mario Stadium of Super Sluggers and Bowser Jr. Playroom 1 each | right, every play ended by itself | once each |
+| | Free memory of the game in the two biggest stadiums, with the biggest characters on both teams, up to the end of the ceremony | at least 704,600 bytes. The lowest point is in the ceremony; until the end of the match it was 844,152. The game does not notice when its memory is full | three matches of one inning |
+| Windows 11, version 3.1.0 and before it 2.3.0, built by hand | Character Selection Behavior in Project Rio 2.3.0, hidden, offline, two controllers moved by a script: `superstar` with and without `--one-yoshi`, `sluggers`, and `sluggers` without new characters | right: every colour of Toad and Bro, some of Noki, all Yoshis and Kritters, captain Yoshi, L on the square, on a picked character and while changing positions, giving back, random teams, a team for the computer, the start of a match, and again after going back to the main menu | 28 Dec 2026, once or more each |
+| Linux, version 3.1.0, a second check by somebody else, Project Rio 2.3.0, offline | About 28,900 random presses with two controllers, 40 % of them in the same frame, with all three rules and `--one-yoshi`; one match of one inning with each | nobody twice and no colour too many. With `--one-yoshi` the square of the coloured Yoshis stayed closed after the game's own Yoshi was given back: corrected, and right since then. Still open: if both players press A in the same frame, one on the own Yoshi and one on the coloured ones, both get one | 28 Dec 2026 |
+| | Two programs over a local connection, `sluggers` with two stadiums | the same picks, teams and score on both sides, no desync. Only the first minutes of two matches | twice |
+| | The music, with 3.0.0 and with 3.1.0: a match in a new stadium left by the pause menu, then another stadium | 3.0.0 plays the music of the stadium before; 3.1.0 is right in all 8 matches | once each |
+| | The same with the Gecko code "All Duplicate Characters", and with `mixed` | Mario, red Toad, the same coloured Yoshi and the same Kritter on both teams, and Mario twice on one; random teams | once each |
+| | The window by hand: the choice, and a build with it | right, the same match code as in the terminal. `tests/window.mjs` was changed, but not run | once |
+| | Leaving a match from the pause menu, then another stadium, with two on pages: Daisy Cruiser, Luigi's Mansion, the normal Mario Stadium, Luigi's Mansion, Daisy Cruiser | the right piece of music each time. The sound of the first two was recorded: sample for sample | five matches in one sitting |
+| | All 17 with all ten stadiums, and each stadium alone | F3116D02 with all of them; `custom.bin` and `music.adp` are the same as on Linux. The program found no difference from its checksums in any of them | once each |
+| Linux x64, two programs in NetPlay over a local connection, our own test version of Rio based on 2.3.0 | One inning in Daisy Cruiser. The guest turned the pages, the host chose. Each script pressed only its own controller | the same score and state on both sides, no desync | once |
+
+The older Python export (1.0) was used with real discs on a Mac with Apple's chip and on Windows 11, by others. The content was the same as on Linux, but the files were not: other last digits. That is why the rules above exist.
+
+What the automatic tests cover: messages and exit codes; that several threads give the same results, order and errors as one; how the disc copy is written, and that it goes away after success, error and *Stop*; the window in a real browser (77 characters, both folders, every button that chooses something, the stadiums, the colours, a refused file, *Quit*, no script error); its protection; `remove`; RVZ files in 24 forms that the test writes itself, and 400 damaged ones; the calculation checksums; and a search for long runs of data in the source files.
+
+## Open points
+
+- Character Selection Behavior (`picks`): the loader is the same for all rules. `superstar` only leaves out the byte `rule` of the colour groups, and only `--one-yoshi` adds code, which ties the square of the coloured Yoshis to the game's own Yoshi. `sluggers` adds code for the nine groups of the older game. It lies at 0x80005800, in a table for C++ exceptions that the game never uses. It is called where the grid is drawn (0x800513B8), with `--one-yoshi` also where its cursor moves (0x80050784, and one word at 0x803C664C), both behind the loader's own hooks, and with `sluggers` from three places in `menus.rel` (0x8064F954, 0x8064357C, 0x8064F378) that it changes itself when the team screen is there. Once per frame it works out from the picks who is taken. If the instruction at 0x80067BAC is not the original one, a Gecko code for duplicates is on, and it does nothing; none of its places is one that those codes change. Not tried: online games, a memory card on which the Bros are still locked, real hardware.
+- Toy Field: its field is a plate 15 cm above the height of all others. `ground::level` moves it to 0, but only on the pages, so that `--stadium` keeps the match codes of 2.2.0. Other things in Toy Field are said to be wrong too; we do not know which.
+- Stadiums: only the day versions, nothing that moves. On the pages all of them are the game's stadium 0, see *Pages of stadiums*. With `--stadium`, the table of the files is at 0x800EFBE8 (7 stadiums, 3 kinds each, 16 bytes per entry). The table of the props is in the packed `game.rel`, so `props.bin` is written over the old file at its place and must not be longer. All ten were tried in the game, on Windows, each for part of an inning. A picture that repeats hundreds of times (Mario Stadium, Peach Ice Garden) gets objects of its own, see `Object::coarse`: it left the sky of Mario Stadium only 1/64 for its texture points, and streaks in it. Heights are whole steps of 1/128 m: `park::raise_markings` lifts a level marking by one step if it would get the same height as the ground below it (the chalk lines of Wario City). In Luigi's Mansion the drop spot of a fly ball lay hidden in the tall grass: `pack::marker` puts 236 bytes of code in the place of a task that the game never starts (0x8003AECC), called from 0x8001EED8. The music is `snd/my_snd_h/mario_01_h.adp`, stream 0 of the table at 0x800E87B4: 48,000 samples per second, played from the start again at its end. Ours has the same size, so nothing on the disc moves. Luigi's Mansion draws a clump of flowers before the field behind it: its clear pixels left a black patch in right field, so `sight::skip_clear` tells the chip to leave them out. The other nine have no such patch from three places and stay as they were.
+- Pages of stadiums: if Bowser's Castle is still locked, `pages.s` opens its place for the time a new page is shown. Rio always unlocks everything, so this was never seen working. Not tried are the official Rio online, Windows, macOS, and whole online games. In a match, small things that the game keeps per stadium are those of Mario Stadium, such as the shape behind the list of the next batters.
+- Windows and macOS: no whole game without the network yet.
+- macOS: not tried are the window by hand (the automatic test uses it in Chrome), the system's warning at the first start, DolphinTool with a Wii image, and a real Intel Mac.
+- Online games with the published Rio 2.3.0, and long ones, are not tested.
+- Voices: `burnt`, the stock DK at bat against new characters online, and a batter hit by a pitch were not heard yet.
+- The search for DolphinTool on macOS: written after reading Dolphin's source, not tried.
+- In Rio itself, fielding and dives with the new hitboxes were not tested.
+- Rio saves the base character in its statistics. That is why the mod is only for "No Game Mode".
+- Export: facial expressions and Miis are missing, and 54 of the 145 clips have no known meaning.
