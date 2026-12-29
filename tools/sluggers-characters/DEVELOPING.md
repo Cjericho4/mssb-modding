@@ -49,7 +49,7 @@ All in `app/src`.
 | `pictures` | pictures: resizing, compression, recolouring |
 | `table`, `convert` | which clip becomes which animation; converting them |
 | `hands` | the six files with hands, bat and glove |
-| `faces` | menu pictures and the name |
+| `faces` | the head from Super Sluggers' menu, and the name |
 | `sounds` | the voices: the Wii sound archive, `.wav`, the older game's sound files, limits |
 | `edited`, `adpcm` | voices that a person changed: reading and checking the `.wav` files; packing them. Whole numbers only |
 | `stadium` | a stadium for the older game: the whole way, the size limit, the check |

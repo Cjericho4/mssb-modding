@@ -36,7 +36,7 @@ pub fn character(key: &str, b: &baseball::Disc, s: &sluggers::Disc) -> Res<Parts
     let mut out = Parts::new();
     if job.c["route"] == "recolour" {
         let [near, far] = pictures::recolour(&job)?;
-        out.insert("menu".into(), faces::art(&job, &near, None)?);
+        out.insert("menu".into(), faces::art(&job)?);
         out.extend([("near.gpc".into(), near), ("far.gpc".into(), far)]);
         return Ok(out);
     }
@@ -44,14 +44,12 @@ pub fn character(key: &str, b: &baseball::Disc, s: &sluggers::Disc) -> Res<Parts
     let p = pictures::archives(&job)?;
     let w = Builder::new(&job, &k);
     let (near, far) = (w.build(0, &p[0])?, w.build(1, &p[1])?);
-    let mut results = None;
     if job.c["route"] == "full" {
         let (banks, used) = Converter::new(&job, &k, &near)?.banks()?;
-        results = banks.get(&16).cloned();
         out.extend(banks.into_iter().map(|(n, b)| (format!("t{n:02}.anm"), b)));
         out.extend(hands::files(&job, &k, &used)?.into_iter().enumerate().map(|(n, b)| (format!("hand{n}"), b)));
     }
-    out.insert("menu".into(), faces::art(&job, &near, results.as_deref())?);
+    out.insert("menu".into(), faces::art(&job)?);
     out.extend([("near.gpc".into(), near), ("far.gpc".into(), far)]);
     Ok(out)
 }
