@@ -552,6 +552,8 @@ impl<'a> Hands<'a> {
         if !self.round() {
             return p.to_vec();
         }
+        // smaller inside a wrist that belongs to the body
+        let hidden = if self.job.c["body"]["wrist"].is_u64() { 0.75 } else { 1.0 };
         let z = self.wrist_size();
         let mut ring: Vec<(f64, f64)> = p.iter().filter(|v| v[0] > -0.05 * z && v[0] < 0.05 * z).map(|v| (atan2(v[2], v[1]), norm(*v))).collect();
         ring.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -569,7 +571,7 @@ impl<'a> Hands<'a> {
                 }
                 let a = atan2(v[2], v[1]);
                 let r = interp(a, &x, &y);
-                let k = (r * r - 0.09 * z * (0.09 * z)).max(0.04 * z * (0.04 * z)).sqrt();
+                let k = (r * r - 0.09 * z * (0.09 * z)).max(0.04 * z * (0.04 * z)).sqrt() * hidden;
                 [-0.09 * z, k * cos(a), k * sin(a)]
             })
             .collect()

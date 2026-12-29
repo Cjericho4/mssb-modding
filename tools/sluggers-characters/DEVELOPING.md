@@ -145,7 +145,7 @@ So `rig::drawn` reads a finished file as the console does, and `rig::complete` c
 
 A hand is one stiff piece here, but in Super Sluggers its end is blended onto the forearm. Where the hand reaches far behind the wrist, that end sticks out when the wrist bends. `"wrist": {"style": "round", "size": ...}` in a recipe pulls it in and closes it. Funky Kong and Tiny Kong need it.
 
-The sleeve can be open too: Funky Kong's fur ends in a wide tube, and beside the bent wrist one looked into it. `"close": {"18": 19}` in `body` closes the end of the sleeve on bone 18 with a lid in its own colours, whose middle goes half with bone 19.
+The sleeve can be open too: Funky Kong's fur ends in a wide tube, and beside the bent wrist one looked into it. `"close": {"18": 19}` in `body` closes the end of the sleeve on bone 18 with a lid in its own colours, whose middle goes half with bone 19. With `"wrist": 12` the end of the hand that reaches into the sleeve is part of the body, in material 12: its inner end hangs on the forearm, its outer end on the hand, so it bends like the original. The lid then lies deeper in the sleeve.
 
 ## Recipes
 
