@@ -13,7 +13,8 @@ use std::collections::HashMap;
 
 pub const FOLDER: &str = "Custom characters (mod files)";
 pub const ENTRY: &str = "Mario Superstar Baseball with custom characters.json";
-const TOP: u32 = 0x817FDDC0; // the loader ends here, below what the game reads at start
+/// The loader ends here. What the game reads at start begins at 0x817FDDC0, but moves down when a mod adds a file to the disc: 1 KB stays free for that.
+const TOP: u32 = 0x817FD9C0;
 pub const STOCK: [&str; 54] = [
     "Mario",
     "Luigi",

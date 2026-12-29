@@ -33,7 +33,7 @@ hook:	stwu 1,-0x20(1)
 	stw 0,0x24(1)
 	stw 3,8(1)
 	lis 3,0x817F
-	ori 3,3,0xD9C0
+	ori 3,3,0xD5C0
 	lwz 12,0x34(3)                  # guard_link
 	mtctr 12
 	bctrl
