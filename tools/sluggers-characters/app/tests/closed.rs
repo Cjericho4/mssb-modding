@@ -48,9 +48,11 @@ fn as_closed_as_the_original() {
             println!("{name:12} {file}: {} of {} triangles, {} open edges, {} in the original, {pieces} pieces", new.0, old.0, new.1, old.1);
             // these have a part of the skin in the stiff piece: where it was cut off, both sides have an open edge
             let cut = ["Kritter", "King K. Rool", "Blooper", "Wiggler"].contains(&&name[..]);
-            assert!(new.1 == old.1 || cut && new.1 > old.1, "{name} {file} has new holes");
+            // open sleeves that were closed
+            let closed = r["body"]["close"].is_object();
+            assert!(new.1 == old.1 || cut && new.1 > old.1 || closed && new.1 < old.1, "{name} {file} has new holes");
             // some near models are thinned, no far one
-            assert!(new.0 == old.0 || i == 0 && new.0 * 10 > old.0 * 9, "{name} {file} lost triangles");
+            assert!(new.0 == old.0 || closed && new.0 > old.0 || i == 0 && new.0 * 10 > old.0 * 9, "{name} {file} lost triangles");
         }
         // bat, or the like: with the hand in the first hand file, in the shape for batting
         let bat = s.model(r["sluggers_folder"].as_u64().unwrap() as usize, 2).unwrap();

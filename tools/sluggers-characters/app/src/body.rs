@@ -135,11 +135,42 @@ impl<'a> Builder<'a> {
                 }
             }
         }
+        self.close(&mut skin);
         let order: Vec<usize> = list(&b["order"]).iter().map(u).collect();
         for l in [&mut skin, &mut head] {
             l.sort_by_key(|t| order.iter().position(|x| *x == t.0));
         }
         Ok([skin, head])
+    }
+    /// Closes the open ends of sleeves. A hand or foot here is one stiff piece: where it bends, one could look into the sleeve beside it. So
+    /// every end gets a lid in its own colours. The middle of it goes half with the sleeve's bone and half with that of the hand or foot.
+    fn close(&self, skin: &mut Vec<Tri>) {
+        type Spot = [i64; 3];
+        let spot = |v: &Vert| -> Spot { v.pos.map(|x| round(x * 2000.0) as i64) };
+        for (bone, next) in self.b["close"].as_object().into_iter().flatten() {
+            let (bone, next): (u16, u16) = (bone.parse().unwrap(), u(next) as u16);
+            let mut edges: BTreeMap<(Spot, Spot), Vec<(usize, Vert, Vert)>> = BTreeMap::new();
+            for (material, t) in skin.iter() {
+                for k in 0..3 {
+                    let (p, q) = (&t[k], &t[(k + 1) % 3]);
+                    let (x, y) = (spot(p), spot(q));
+                    edges.entry((x.min(y), x.max(y))).or_default().push((*material, p.clone(), q.clone()));
+                }
+            }
+            let only = |v: &Vert| v.bones.len() == 1 && v.bones[0].0 == bone;
+            let rim: Vec<(usize, Vert, Vert)> = edges.into_values().filter(|e| e.len() == 1 && only(&e[0].1) && only(&e[0].2)).flatten().collect();
+            if rim.is_empty() {
+                continue;
+            }
+            let part = 1.0 / rim.len() as f64;
+            let middle = rim.iter().fold([0.0; 3], |a, e| add(a, scale(e.1.pos, part)));
+            let out = unit(turned(sub(self.k.world[&next].t, self.k.world[&bone].t)));
+            for (material, p, q) in rim {
+                let uv = [0, 1].map(|k| (p.uv[k] + q.uv[k]) / 2.0);
+                let centre = Vert { pos: middle, nrm: out, uv, bones: vec![(bone, 0.5), (next, 0.5)] };
+                skin.push((material, [Vert { nrm: out, ..q }, Vert { nrm: out, ..p }, centre]));
+            }
+        }
     }
     fn layout(&self, old: &Layout, head: u16) -> Layout {
         let k = self.k;
