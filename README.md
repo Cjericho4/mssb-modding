@@ -14,7 +14,7 @@
 | **Clone Maker** | Makes a copy of your game where some characters are replaced by copies of others, with their own colours, stats and names. [Paused](https://github.com/Cjericho4/mssb-modding/issues/66), but it works. Windows and Mac | [Guide](tools/clonemaker/README.md) · [Download 0.9.0](https://github.com/Cjericho4/mssb-modding/releases/tag/v0.9.0) |
 | **Player tag** | A small Gecko code that lets two copies of the same character wear different textures, without replacing anybody | [Read more](tools/player-tag/README.md) |
 
-Running a draft league? [League Desk](https://github.com/Cjericho4/mssb-league-desk) is a season manager built around Project Rio, in its own repository.
+Running a draft league? [Front Office](https://github.com/Cjericho4/mssb-front-office) is a season manager built around Project Rio, in its own repository.
 
 **You need your own copy of the games.** There are no game files in this repository or in the downloads. Mods for new characters and stadiums are for *No Game Mode* only, never for ranked games. What the tools make from your disc is for your own use: please don't share or upload it.
 

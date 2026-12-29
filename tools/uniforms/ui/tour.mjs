@@ -50,7 +50,7 @@ export class Tour {
         text:"This tab changes everybody. Switch on Watch this file, and every save in Photoshop, GIMP or Krita dresses them again. Press Next to see what a save does.",tap:true,
         show:async()=>{await ask("art",await sample(true),"Sample.png");await nap(1500);}},
       {at:()=>$("save"),title:"Save your design",text:"You get one file with your image, logo, colors and paint. Open it again later, or send it to somebody.",tap:true},
-      {at:()=>$("export"),title:"Put it in the game",text:"This adds the uniform to Project Rio and shows you the last clicks there. For league games it saves pictures for League Desk.",tap:true},
+      {at:()=>$("export"),title:"Put it in the game",text:"This adds the uniform to Project Rio and shows you the last clicks there. For league games it saves pictures for Front Office.",tap:true},
     ];
   }
 

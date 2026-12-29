@@ -30,15 +30,15 @@ const HAZARD_PARKS: [&str; 4] = ["yoshi-park", "bowser-castle", "wario-palace", 
 
 const MINIGAME: &str = "Toy Field is a minigame, so it cannot be a league park.";
 
-/// Raise it when League Desk must learn something new to read the list. A new surface or park does not need it.
+/// Raise it when Front Office must learn something new to read the list. A new surface or park does not need it.
 const SURFACES_VERSION: u32 = 1;
 
-/// League Desk's list of parks and surfaces, written from the catalog. `ui/season-park-surfaces.mjs` holds exactly this text, so
-/// both programs read one source. It has what League Desk checks: names, picture keys, and which settings a surface takes.
+/// Front Office's list of parks and surfaces, written from the catalog. `ui/season-park-surfaces.mjs` holds exactly this text, so
+/// both programs read one source. It has what Front Office checks: names, picture keys, and which settings a surface takes.
 pub fn league_surfaces() -> String {
     let text = |v: Value| v.to_string();
     let mut out = String::from(
-        "// Written from tools/stadium/src/catalog.rs. Do not edit. After a change there, run in tools/stadium:\n// UPDATE_LEAGUE=1 cargo test league_desk\n",
+        "// Written from tools/stadium/src/catalog.rs. Do not edit. After a change there, run in tools/stadium:\n// UPDATE_LEAGUE=1 cargo test front_office\n",
     );
     out += &format!(
         "export const format=\"mssb-park-surfaces\";\nexport const version={SURFACES_VERSION};\nexport const maxRepeat={MAX_REPEAT};\nexport const parks=[\n"
@@ -168,7 +168,7 @@ pub struct Release {
     pub version: u32,
     /// Always `GYQE01-r0`.
     pub game: String,
-    /// League Desk ID of the club that owns the park.
+    /// Front Office ID of the club that owns the park.
     pub team: String,
     /// The pictures. They may be left out only when the rules are changed.
     pub project: Project,
@@ -206,7 +206,7 @@ impl Release {
     }
 }
 
-/// Pins one cosmetic release to one confirmed League Desk game.
+/// Pins one cosmetic release to one confirmed Front Office game.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Ticket {
@@ -214,9 +214,9 @@ pub struct Ticket {
     pub format: String,
     /// Always 1.
     pub version: u32,
-    /// League Desk book ID.
+    /// Front Office book ID.
     pub book_id: String,
-    /// League Desk game ID.
+    /// Front Office game ID.
     pub game_id: String,
     /// Starting ID assigned when this lineup was confirmed.
     pub start_game_id: String,
@@ -238,7 +238,7 @@ fn lower_hex(b: u8) -> bool {
     matches!(b, b'0'..=b'9' | b'a'..=b'f')
 }
 
-/// League Desk IDs are random (version 4) UUIDs in lowercase.
+/// Front Office IDs are random (version 4) UUIDs in lowercase.
 fn uuid(s: &str) -> bool {
     s.len() == 36
         && s.bytes().enumerate().all(|(i, b)| match i {
@@ -459,9 +459,9 @@ mod tests {
         }
     }
 
-    /// `UPDATE_LEAGUE=1 cargo test league_desk` writes the list again after the catalog has changed.
+    /// `UPDATE_LEAGUE=1 cargo test front_office` writes the list again after the catalog has changed.
     #[test]
-    fn league_desk_has_the_same_surfaces() {
+    fn front_office_has_the_same_surfaces() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../clonemaker/app/ui/season-park-surfaces.mjs"
@@ -478,14 +478,14 @@ mod tests {
         assert_eq!(wanted.matches("draw:").count(), league);
         assert!(!wanted.contains("toy-plastic") && wanted.contains(MINIGAME));
         if !std::path::Path::new(path).exists() {
-            return; // League Desk is not in this branch yet, so there is no list to compare.
+            return; // Front Office is not in this branch yet, so there is no list to compare.
         }
         let found = fs::read_to_string(path)
             .unwrap_or_default()
             .replace("\r\n", "\n");
         assert!(
             found == wanted,
-            "League Desk's surfaces differ from the catalog. Run: UPDATE_LEAGUE=1 cargo test league_desk"
+            "Front Office's surfaces differ from the catalog. Run: UPDATE_LEAGUE=1 cargo test front_office"
         );
     }
 

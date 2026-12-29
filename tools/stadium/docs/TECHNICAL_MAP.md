@@ -15,7 +15,7 @@ USA revision 0 (`GYQE01`). Source names are from the finished decompilation at `
 
 ## The parks
 
-| ID | Name in League Desk and Rio | Normal | Minigame | Practice |
+| ID | Name in Front Office and Rio | Normal | Minigame | Practice |
 |---|---|---|---|---|
 | 0 | Mario Stadium | own file | own file | own file |
 | 1 | Bowser Castle | own file | own file | own file (uses Mario Stadium's practice art) |
@@ -170,7 +170,7 @@ need the same pack to see the same park.
 
 ## League rules: whose art is shown
 
-These are the planned rules. The code comes with League Desk and is not in this branch yet. It decides from the scheduled stadium owner and
+These are the planned rules. The code comes with Front Office and is not in this branch yet. It decides from the scheduled stadium owner and
 the confirmed park, never from the host, home team or Player 1.
 
 - **Game 3**, where the host bats first: the stadium owner's design.

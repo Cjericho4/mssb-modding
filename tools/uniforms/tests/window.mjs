@@ -155,7 +155,7 @@ try {
   const again=await state();const plain=v=>v && {...v,mark:0};for (const k of ["name","art","logo","starter","own","keepOnePart"]) assert.deepEqual(["art","logo"].includes(k) ? plain(again[k]) : again[k],["art","logo"].includes(k) ? plain(kept[k]) : kept[k],k);
   await drawn();
 
-  // 7. Export: a made-up Rio, a folder, and League Desk
+  // 7. Export: a made-up Rio, a folder, and Front Office
   const rio=folder("Rio user");folder("Rio user/Config");const other=folder("Rio user/TexturePacks/Somebody else");writeFileSync(join(other,"tex1_a.png"),"x");
   await page.click("#export");await page.locator("dialog").getByRole("button",{name:/Choose folder|Change/}).click();await choose(rio);await page.getByRole("button",{name:"Use this folder"}).click();
   await shot("11 export");

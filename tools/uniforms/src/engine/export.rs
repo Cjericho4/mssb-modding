@@ -1,4 +1,4 @@
-//! Finished folders: a Rio texture pack, and pictures for League Desk.
+//! Finished folders: a Rio texture pack, and pictures for Front Office.
 use super::apart::CODE;
 use super::art::Image;
 use super::body::regions;
@@ -221,7 +221,7 @@ fn reduce(w: usize, h: usize, px: &[u8], k: usize) -> Vec<u8> {
     }
     out
 }
-/// Is there paint that shows on the original? League Desk refuses a layer without any.
+/// Is there paint that shows on the original? Front Office refuses a layer without any.
 fn shows(p: &Picture, under: &[&Tex]) -> bool {
     let (w, h) = (p.width as usize, p.height as usize);
     under.iter().all(|t| {
@@ -239,10 +239,10 @@ fn shows(p: &Picture, under: &[&Tex]) -> bool {
             >= 16
     })
 }
-/// Folder for the files that League Desk takes since it knows far pictures (76b807c, not released on 23 December 2026). Older versions refuse
+/// Folder for the files that Front Office takes since it knows far pictures (76b807c, not released on 23 December 2026). Older versions refuse
 /// them, and one refused file stops the whole build, so they are kept apart.
-pub const NEWER_DESK: &str = "Needs the newer League Desk";
-/// The far pictures that League Desk accepts beside a near one that has no copy on the far model. Its own table (`manual_targets`).
+pub const NEWER_DESK: &str = "Needs the newer Front Office";
+/// The far pictures that Front Office accepts beside a near one that has no copy on the far model. Its own table (`manual_targets`).
 fn desk_pairs(id: usize, near: usize) -> &'static [usize] {
     match (id, near) {
         (13 | 29..=32, 10) => &[7],
@@ -260,19 +260,19 @@ fn desk_pairs(id: usize, near: usize) -> &'static [usize] {
         _ => &[],
     }
 }
-/// What League Desk gets of one character.
+/// What Front Office gets of one character.
 #[derive(Default)]
 struct ForDesk {
     files: usize,
     /// Has files in `NEWER_DESK`.
     newer: bool,
-    /// Parts that League Desk cannot show: until the far picture is painted too, and never.
+    /// Parts that Front Office cannot show: until the far picture is painted too, and never.
     until_far: Vec<String>,
     never: Vec<String>,
 }
 /// `overlay`: only the artist's own colors on a transparent layer, without anything from the game.
 ///
-/// League Desk paints the far model from the near file when the far picture is a copy of the near one. Other far pictures get files of their
+/// Front Office paints the far model from the near file when the far picture is a copy of the near one. Other far pictures get files of their
 /// own, `far_tNN_WxH.png` with the number and size of the far model. A near picture without a copy goes along only with a far file that League
 /// Desk accepts for it.
 pub fn league(g: &Game, d: &Design, out: &Path, overlay: bool) -> Result<Report> {
@@ -288,7 +288,7 @@ pub fn league(g: &Game, d: &Design, out: &Path, overlay: bool) -> Result<Report>
         };
         let good = |p: &Picture, under: &[&Tex]| !overlay || shows(p, under);
         let mut done = ForDesk::default();
-        // near pictures that League Desk can put on the far model by itself
+        // near pictures that Front Office can put on the far model by itself
         let mut plain: Vec<&Picture> = vec![];
         let mut single: Vec<&Picture> = vec![];
         for p in pictures.iter().filter(|p| !p.far) {
@@ -350,7 +350,7 @@ pub fn league(g: &Game, d: &Design, out: &Path, overlay: bool) -> Result<Report>
                 let (mut w, mut h) = (p.width as usize, p.height as usize);
                 let k = w / t.w;
                 let small;
-                // League Desk takes up to 16 times the original size
+                // Front Office takes up to 16 times the original size
                 let px = if k > 16 {
                     small = reduce(w, h, &p.rgba, k / 16);
                     (w, h) = (w / (k / 16), h / (k / 16));
@@ -366,9 +366,9 @@ pub fn league(g: &Game, d: &Design, out: &Path, overlay: bool) -> Result<Report>
         Ok(done)
     })?;
     let mut notes = vec![if overlay {
-        "Original overlay: only your own colors, without the game's folds and shadows. In League Desk add these with \"Original overlay\". They may be shared.".to_string()
+        "Original overlay: only your own colors, without the game's folds and shadows. In Front Office add these with \"Original overlay\". They may be shared.".to_string()
     } else {
-        "Private replacement: complete pictures with the game's folds and shadows. In League Desk add these with \"Private replacement\". They contain game pictures, so do not pass them on.".to_string()
+        "Private replacement: complete pictures with the game's folds and shadows. In Front Office add these with \"Private replacement\". They contain game pictures, so do not pass them on.".to_string()
     }];
     let named = |f: &dyn Fn(&ForDesk) -> Option<String>| -> String {
         let all = list.iter().enumerate();
@@ -379,20 +379,20 @@ pub fn league(g: &Game, d: &Design, out: &Path, overlay: bool) -> Result<Report>
     let who = named(&|l| l.newer.then(String::new));
     if !who.is_empty() {
         notes.push(format!(
-            "The folder \"{NEWER_DESK}\" holds files for {who}. Add them as well if your League Desk is new enough. An older one refuses them."
+            "The folder \"{NEWER_DESK}\" holds files for {who}. Add them as well if your Front Office is new enough. An older one refuses them."
         ));
     }
     let part = |v: &[String]| (!v.is_empty()).then(|| format!(" ({})", v.join("; ")));
     let who = named(&|l| part(&l.until_far));
     if !who.is_empty() {
         notes.push(format!(
-            "League Desk cannot show your paint on {who} yet, because the game has another picture there for far away. Paint that one too: it is in the same touch-up file, marked \"seen from far away\"."
+            "Front Office cannot show your paint on {who} yet, because the game has another picture there for far away. Paint that one too: it is in the same touch-up file, marked \"seen from far away\"."
         ));
     }
     let who = named(&|l| part(&l.never));
     if !who.is_empty() {
         notes.push(format!(
-            "League Desk cannot show your paint on {who}. A pack for Project Rio does."
+            "Front Office cannot show your paint on {who}. A pack for Project Rio does."
         ));
     }
     Ok(Report {

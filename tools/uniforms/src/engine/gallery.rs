@@ -274,7 +274,7 @@ fn partners(a: &shirt::Actor, far: usize) -> Vec<usize> {
     v.sort_by(|a, b| b.1.total_cmp(&a.1));
     v.into_iter().map(|s| s.0).collect()
 }
-/// Files for League Desk with own far pictures, and which far file belongs to which near ones. UNIFORM_GAME=... UNIFORM_OUT=(new folder)
+/// Files for Front Office with own far pictures, and which far file belongs to which near ones. UNIFORM_GAME=... UNIFORM_OUT=(new folder)
 /// UNIFORM_LOGO=(picture)
 #[test]
 #[ignore]
@@ -299,7 +299,7 @@ fn far_files() {
         ..d.clone()
     };
     std::fs::write(out.join("design-all-parts.uniform"), all.to_json().unwrap()).unwrap();
-    // paint by hand: Mario's face near only, the trim of one Toad, and a picture that League Desk has no pair for
+    // paint by hand: Mario's face near only, the trim of one Toad, and a picture that Front Office has no pair for
     let mut hand = d.clone();
     for (id, i, c) in [
         (0, 2, [0, 200, 60]),
@@ -344,7 +344,7 @@ fn far_files() {
             r.notes[1..].iter().for_each(|n| println!("   {n}"));
         }
     }
-    // no ready design paints anything that League Desk cannot show
+    // no ready design paints anything that Front Office cannot show
     for s in starters() {
         for keep_one_part in [true, false] {
             let d = Design {

@@ -212,7 +212,7 @@ pub struct Fog {
 pub struct Park {
     /// ID used in saved projects.
     pub id: &'static str,
-    /// Name used by League Desk lineups and Rio HUD files.
+    /// Name used by Front Office lineups and Rio HUD files.
     pub name: &'static str,
     /// The game's stadium ID.
     pub stadium: usize,

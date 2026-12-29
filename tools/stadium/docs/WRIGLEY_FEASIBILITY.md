@@ -189,7 +189,7 @@ Undo by deleting the private copy. Stock discs and profiles are never touched.
 **Proposals, not league policy.** Nobody has agreed to these yet:
 
 - Keep changed walls out of the official mode, and decide how such games are recorded.
-- Let a skin follow the scheduled stadium owner, as the Park Editor's rule does, although League Desk does not use it yet.
+- Let a skin follow the scheduled stadium owner, as the Park Editor's rule does, although Front Office does not use it yet.
 - For a changed park: a league vote, a version number, a required fingerprint, and no private dimensions through home rights.
 
 ## 7. Later parks, including a city or Petco-inspired one

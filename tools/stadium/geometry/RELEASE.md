@@ -3,7 +3,7 @@
 `release.py` reads a `*.park-release.json` file, builds its Mario Stadium wall in memory and checks the finished bytes.
 It saves nothing and never prints game data.
 
-**Offline research only.** A pass does not make a wall eligible for League Desk, installing, NetPlay or gameplay export.
+**Offline research only.** A pass does not make a wall eligible for Front Office, installing, NetPlay or gameplay export.
 
 ## Run it
 
