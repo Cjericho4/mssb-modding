@@ -369,7 +369,7 @@ impl Game {
         check(id)?;
         touch::read(self, id, d, bytes)
     }
-    /// (near picture, far picture that is the same or a smaller copy), by the rule of Clone Maker and League Desk.
+    /// (near picture, far picture that is the same or a smaller copy), by the rule of Clone Maker and Front Office.
     pub(super) fn far_copies(&self, id: usize) -> Result<Vec<(usize, usize)>> {
         let near = Gpc::new(self.disc.effective_body(&self.dol, id)?)?;
         let far = Gpc::new(self.disc.load_subfile(&self.dol, id * 19 + 1)?)?;
@@ -437,8 +437,8 @@ impl Game {
     pub fn rio_pack(&self, d: &Design, out: &Path) -> Result<Report> {
         export::rio_pack(self, d, out)
     }
-    /// Write pictures for League Desk into a new folder, one folder for each character. Files that only the newer League Desk takes are in a
-    /// folder of their own; `Report::notes` says so, and names paint that League Desk cannot show.
+    /// Write pictures for Front Office into a new folder, one folder for each character. Files that only the newer Front Office takes are in a
+    /// folder of their own; `Report::notes` says so, and names paint that Front Office cannot show.
     pub fn league_pictures(&self, d: &Design, out: &Path, overlay: bool) -> Result<Report> {
         export::league(self, d, out, overlay)
     }

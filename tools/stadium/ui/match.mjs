@@ -5,7 +5,7 @@ async function read(file,allowed) {
   if (!file || file.size>Math.max(...allowed.map(k=>limits[k]))) throw Error("Choose a smaller league file.");
   const text=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(await file.arrayBuffer());
   const value=JSON.parse(text);
-  if (!allowed.includes(value?.format) || file.size>limits[value.format]) throw Error("Unexpected file. Check the files from League Desk.");
+  if (!allowed.includes(value?.format) || file.size>limits[value.format]) throw Error("Unexpected file. Check the files from Front Office.");
   return {value,text};
 }
 
@@ -36,10 +36,10 @@ export function leagueTools({$,el,dialog,call,browser,download,layout,changed,cu
       });
       return;
     }
-    dialog(study ? "Save an offline study" : "Share a park with League Desk",(form,close)=>{
+    dialog(study ? "Save an offline study" : "Share a park with Front Office",(form,close)=>{
       makeForm(form);
       const box=status();
-      const input=el("input",{type:"text",value:team || (study ? "study" : ""),placeholder:"Club ID from League Desk",maxLength:80,autocomplete:"off"});
+      const input=el("input",{type:"text",value:team || (study ? "study" : ""),placeholder:"Club ID from Front Office",maxLength:80,autocomplete:"off"});
       const match=fileInput(),clubs=el("select",{hidden:true,className:"league-input"});
       const rights=el("input",{type:"checkbox"});
       const save=button(study ? "Save study" : "Save release",async()=>{
@@ -47,7 +47,7 @@ export function leagueTools({$,el,dialog,call,browser,download,layout,changed,cu
         try {
           if (Object.keys(project.designs).length && !rights.checked) throw Error("Confirm that you can share the pictures.");
           const id=input.value.trim();
-          if (!id) throw Error("Choose your club from Matchup.json or enter its League Desk ID.");
+          if (!id) throw Error("Choose your club from Matchup.json or enter its Front Office ID.");
           const {text,sha256}=await call("release",{project,team:id,rules:layout.get()});
           if (!form.isConnected || !$("dialog").open) return;
           download(text,fileName()+".park-release.json");

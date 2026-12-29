@@ -132,5 +132,5 @@ MCP_CLIENT=clients PARK_EDITOR=target/release/mssb-park-editor node tests/mcp.mj
 `python3 audit.py DISC` searches the whole disc for other copies of the editable pictures. How the parks work,
 and what bigger changes would take, is in [docs/TECHNICAL_MAP.md](docs/TECHNICAL_MAP.md).
 
-The league side of a park release (League Desk) is not in this branch yet, so the steps that need it cannot be followed here.
+The league side of a park release (Front Office) is not in this branch yet, so the steps that need it cannot be followed here.
 The editor uses files from `../clonemaker`, so keep both folders.

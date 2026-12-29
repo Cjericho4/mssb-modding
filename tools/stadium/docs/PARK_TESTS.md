@@ -2,13 +2,13 @@
 
 ## What passed
 
-The rehearsal used a synthetic League Desk game with a CPU opponent. The matchup came from the stock exporter. The park release used the two Wiggley Field designs for Mario Stadium. Neither side started a game. This test checked the handoff and the files on disk.
+The rehearsal used a synthetic Front Office game with a CPU opponent. The matchup came from the stock exporter. The park release used the two Wiggley Field designs for Mario Stadium. Neither side started a game. This test checked the handoff and the files on disk.
 
 | Check | Result |
 | --- | --- |
 | Mac, Apple silicon, clean USA ISO | 27 Park Editor Rust tests passed. The folder-only revision test ran on Linux. |
 | Linux, clean extracted game | 28 Park Editor Rust tests passed, including the revision and patched-game checks. |
-| League Desk on Mac | 62 default Rust tests passed. 25 optional tests were excluded from that run. Separate runs passed 11 stock tests and two native rehearsal tests. |
+| Front Office on Mac | 62 default Rust tests passed. 25 optional tests were excluded from that run. Separate runs passed 11 stock tests and two native rehearsal tests. |
 | JavaScript on Mac | All 180 editor and app tests passed. |
 | Chromium on Linux | The editor built and checked the single game file with 3D. It also accepted the three separate files without 3D. |
 | Windows x64 under Wine | 21 tests passed. Five were filtered out. The Windows export for Wiggley matched the Linux files byte for byte. Both Windows applications were cross-compiled. |
@@ -28,11 +28,11 @@ A new rehearsal generates new IDs. Compare the two checks from that run. Keep th
 
 The rehearsal also tested rejection. A stale starting game ID, a second check for the same side, a changed lineup, a changed peer digest, an edited PNG and a competing replacement all failed. The editor preserved the edited file. Reopening the correct existing pack did not create a second copy.
 
-**The league steps on this page need League Desk and `tests/league.mjs`, which are not in this branch yet.**
+**The league steps on this page need Front Office and `tests/league.mjs`, which are not in this branch yet.**
 
 ## Repeat the tests
 
-Use a clean USA revision 0 game. Use absolute paths. Keep test folders outside your active Rio profile. Build the applications from the same repository checkout. For the extracted game, point MSSB_DISC to the root of the extraction. Use a full ISO for the League Desk exporter.
+Use a clean USA revision 0 game. Use absolute paths. Keep test folders outside your active Rio profile. Build the applications from the same repository checkout. For the extracted game, point MSSB_DISC to the root of the extraction. Use a full ISO for the Front Office exporter.
 
 ```sh
 cd tools/stadium
@@ -83,7 +83,7 @@ node tests/league.mjs away "$PARK_REHEARSAL" "/path/to/Wiggley.park.json"
 For a design of another park, name the park of the game: `node tests/league.mjs fixture "$PARK_REHEARSAL" "Peach Garden"`. Use a new folder for each design. The away step also checks
 that another club, a changed wall and changed hazards are refused.
 
-League Desk reads the surfaces from `../clonemaker/app/ui/season-park-surfaces.mjs`, which the catalog writes. After a change in `src/catalog.rs`, run `UPDATE_LEAGUE=1 cargo test league_desk`.
+Front Office reads the surfaces from `../clonemaker/app/ui/season-park-surfaces.mjs`, which the catalog writes. After a change in `src/catalog.rs`, run `UPDATE_LEAGUE=1 cargo test front_office`.
 Tests in both projects fail while the two differ.
 
 On computer B, build Park Editor. Set MSSB_DISC and PARK_EDITOR to local paths. Set PARK_REHEARSAL to a separate private folder. Copy only Stadium.park-release.json, Game.park-ticket.json, Matchup.json and away.park-check.json into it. Run `node tests/league.mjs home "$PARK_REHEARSAL"`. Copy home.park-check.json back to computer A. On computer A, run `node tests/league.mjs compare "$PARK_REHEARSAL"`. Both commands must pass.
@@ -92,6 +92,6 @@ To test the window, keep the full fixture on the browser test computer. Include 
 
 ## Remaining checks
 
-- Test both applications on a native Windows desktop. Open and save a real approval through the League Desk file dialogs on Windows and macOS. The rehearsal exercised the export code directly.
+- Test both applications on a native Windows desktop. Open and save a real approval through the Front Office file dialogs on Windows and macOS. The rehearsal exercised the export code directly.
 - Run the same approved matchup on two official Rio clients in a private unscored game. Verify the selected pack, both batting views, score, player identity, both Stream Helper overlays and both OBS recordings. Check rollback.
 - Treat earlier offline wall experiments as evidence for those exact presets only. No new shots, online games or live broadcasts ran during this build. Require the [competitive geometry checks](LEAGUE_PARKS.md#requirements-before-competitive-geometry) before enabling a changed wall or hazard for a league game.

@@ -85,7 +85,7 @@ Only this app: `stitch` #c23a2e / #ec7163, the red thread of a baseball, on the 
 
 ## Words (shared)
 Short sentences, sentence case, "you". No "we", "I" or "my" in the app. Verbs on buttons, and the same word everywhere: *Put it in the game*, *Save design*, *Watch this file*, *Everybody*,
-*Only Mario*. Names of Rio's and League Desk's own buttons are written exactly as they are there. No "texture hash", "LOD", "overlay" or "mirror UV". No exclamation marks, no congratulations.
+*Only Mario*. Names of Rio's and Front Office's own buttons are written exactly as they are there. No "texture hash", "LOD", "overlay" or "mirror UV". No exclamation marks, no congratulations.
 
 ## This app
 **Four screens, one next step each:** choose your game, drop your image, look at everybody, look at one. The main button moves along: *Choose your game*, *Choose a file*, *Put it in the game*.

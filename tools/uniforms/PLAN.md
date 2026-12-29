@@ -18,8 +18,8 @@ comparison. Everything else is second.
 6. Save design: one small file with the artist's image, logo, colors and touch-ups, **no game data**, safe to send to somebody. "Open design" gives the same result on another computer.
 7. Export:
    - **Rio texture pack** for friendly games (plain names, one look per character).
-   - **League Desk pictures**: PNGs with the template names, sorted per character, that League Desk's existing "Private replacement" and "Original overlay" pickers accept today. Read
-     `ui/season-art.mjs` and `docs/league-desk.md` in League Desk. Overlay output must hold no stock pixels. Say in the app which of the two to use.
+   - **Front Office pictures**: PNGs with the template names, sorted per character, that Front Office's existing "Private replacement" and "Original overlay" pickers accept today. Read
+     `ui/season-art.mjs` and `docs/front-office.md` in Front Office. Overlay output must hold no stock pixels. Say in the app which of the two to use.
 
 Off or left out: numbers stay off by default. No new character art, no changed disc, no NetPlay code, nothing online.
 
@@ -67,7 +67,7 @@ game.rio_pack_apart(&design, out) -> Report              // "Only Red Toad": lik
 CHARACTER_CODE: &str                                     // the 69 lines, for the Copy button
 ```
 - `read_named` still gives one entry for each character that shares a picture. Keep one entry (only him) or all (everyone). It also knows the names that the code makes; those belong to one character.
-- `rio_pack` stays as it is, with the note who else changes. League Desk pictures need no code: Desk marks every place in the lineup already, so a touch-up stays with its character there.
+- `rio_pack` stays as it is, with the note who else changes. Front Office pictures need no code: Desk marks every place in the lineup already, so a touch-up stays with its character there.
 - **What the app asks,** once, when somebody touches up or drops a shared picture (`shared_touch_ups` is not empty): "This picture is also on Blue Toad, Yellow Toad, ... Change it on: **Only
   Red Toad** (needs a small code in Rio) or **Everyone who shares it**." Until somebody chooses, nothing is shared.
 - **On export to Rio,** when `shared_touch_ups` is not empty: write with `rio_pack_apart` and show the code with a Copy button and the clicks in Rio 2.3.0: "Mods" in the
@@ -85,12 +85,12 @@ All calls are safe from several threads. `paint` for one prepared character shou
 a few seconds after a changed image. Measure and write the real numbers down.
 
 **Measured on 23 December** (Ryzen 3900X, four threads, real disc): first wall of 54 in 7.7 s, after a changed image 0.65 s; painting one prepared character 10 to 45 ms;
-Rio pack 10 s and 15 MB; League Desk pictures 1 to 2 s; touch-up files 1.3 s. Preparing is so quick that nothing is written to the cache folder. About 1.1 GB of memory at the peak.
+Rio pack 10 s and 15 MB; Front Office pictures 1 to 2 s; touch-up files 1.3 s. Preparing is so quick that nothing is written to the cache folder. About 1.1 GB of memory at the peak.
 **Compared with the Python tool** (`parity.rs`, last run on engine commit 1fd68ec, 54 characters, three sample patterns, near and far, bold looks, team-colored variants): average difference below 1 of 255 for
 every character; at most 0.7% of the spots differ by more than 8 (Donkey Kong, along the edge of his tie), everybody else below 0.07%.
-**Known limits.** Most characters mirror the chest, so letters cannot be read there. League Desk paints the far model from the near picture when that is right; the five Toads,
-two Koopas and two Paratroopas need far files of their own (`far_tNN_WxH.png`). League Desk takes them since 76b807c, which is not released yet. The export puts them into the folder
-"Needs the newer League Desk", because an older version refuses them and then builds nothing. `Report.notes` says so, and names paint by hand that League Desk cannot show. Its overlay has no folds and shadows, because those come from the game. Paint that changes
+**Known limits.** Most characters mirror the chest, so letters cannot be read there. Front Office paints the far model from the near picture when that is right; the five Toads,
+two Koopas and two Paratroopas need far files of their own (`far_tNN_WxH.png`). Front Office takes them since 76b807c, which is not released yet. The export puts them into the folder
+"Needs the newer Front Office", because an older version refuses them and then builds nothing. `Report.notes` says so, and names paint by hand that Front Office cannot show. Its overlay has no folds and shadows, because those come from the game. Paint that changes
 the picture below it (filters, other blend modes, masks, see-through paint in a PNG) can hold traces of it; such a touch-up is marked unsure. Nothing was tried in the game or in Photoshop itself.
 **Paint programs.** Tried on 29 December with GIMP 3.2.8, Krita 5.3.5 and Krita 6.0.5 on Linux: template and touch-up files opened, painted, saved over while the app watched. `tests/editors` holds
 small files that they saved. GIMP keeps only the lock on transparent spots, Krita none, so paint on our own layers counts too. Krita opens a touch-up file on the lowest layer, not on PAINT HERE. GIMP's own

@@ -1,4 +1,4 @@
-// Put it in the game: into Project Rio, into a folder, or pictures for League Desk.
+// Put it in the game: into Project Rio, into a folder, or pictures for Front Office.
 import {$,act,ask,el,icon} from "./talk.mjs";
 import {pick} from "./pick.mjs";
 
@@ -51,19 +51,19 @@ export async function send(state,many,named,saveDesign,kept,keep) {
         way==="rio" && !target && el("small",{textContent:"Choose the folder that has TexturePacks in it."})),change);
     const parts=[el("div",{className:"ways"},
       choice("rio","Project Rio","For friendly games","Everybody gets one look, for both teams."),
-      choice("league","League Desk","For league games","Also for two different uniforms in one game."))];
+      choice("league","Front Office","For league games","Also for two different uniforms in one game."))];
     if (way==="league") {
       const radio=(on,title,text)=>{
         const i=el("input",{type:"radio",name:"layer",checked:overlay===on,onchange:()=>{overlay=on;form();}});i.dataset.key="layer"+on;
         return el("label",{className:"check"},i,el("span",{},title,el("small",{textContent:text})));
       };
       parts.push(el("div",{className:"field"},el("span",{textContent:"What goes into the pictures"}),
-        radio(true,"Only your paint (use this one)","Goes under Original overlay in League Desk. You may share these pictures."),
+        radio(true,"Only your paint (use this one)","Goes under Original overlay in Front Office. You may share these pictures."),
         radio(false,"Complete pictures","Goes under Private replacement. They contain parts of the game, so keep them on your own computer.")));
     }
     parts.push(line("Name",name),el("div",{className:"field"},el("span",{textContent:way==="rio" ? "Project Rio folder" : "Folder"}),where));
     if (way==="rio") parts.push(el("button",{type:"button",className:"link",textContent:"Save the pack in another folder instead",onclick:()=>{way="pack";form();}}));
-    if (way==="league") parts.push(el("p",{className:"quiet",textContent:"The five Toads, two Koopas and two Paratroopas need the next League Desk, which is not out yet. Everybody else works today."}));
+    if (way==="league") parts.push(el("p",{className:"quiet",textContent:"The five Toads, two Koopas and two Paratroopas need the next Front Office, which is not out yet. Everybody else works today."}));
     if (state.mayHoldGameArt && way==="league" && overlay) parts.push(wrong("On one or more characters your paint could not be told apart from the game's own picture. Keep these pictures to yourself."));
     if (problem) parts.push(wrong(problem));
     const go=el("button",{type:"button",className:target ? "main big" : "big",textContent:way==="rio" ? "Add to Project Rio" : way==="pack" ? "Save the pack" : "Save the pictures",disabled:!target});
@@ -84,9 +84,9 @@ export async function send(state,many,named,saveDesign,kept,keep) {
 
   function done(r) {
     const short=name.value.trim(),list=way==="league" ? [
-      "In League Desk open Artwork and choose the club and the character.",
+      "In Front Office open Artwork and choose the club and the character.",
       `Choose ${overlay ? "Original overlay" : "Private replacement"}, press Add PNGs, and pick the files from that character's folder. Keep the file names.`,
-      "Leave the folder \"Needs the newer League Desk\" alone for now. Once you have the next League Desk, add those files too, to the same layer."] :
+      "Leave the folder \"Needs the newer Front Office\" alone for now. Once you have the next Front Office, add those files too, to the same layer."] :
       [
       ...(way==="pack" ? ["Copy the folder into Rio's texture pack folder. To find it, press Textures in Rio, then Open Texture Packs Folder."] : []),
       "In Project Rio press Textures. Load Custom Textures must be ticked.",
@@ -94,7 +94,7 @@ export async function send(state,many,named,saveDesign,kept,keep) {
       "Press Apply. Take other uniform packs out of the active list."];
     d.replaceChildren(head(way==="rio" ? (r.replaced ? "Updated in Project Rio" : "Added to Project Rio") : "Saved",icon("check","done")),el("div",{className:"in"},
       ...(r.replaced && way!=="league" ? [el("p",{textContent:"Is this pack already active in Rio? Then there is nothing to click. If a game is running, stop it and start it again."})] :
-        [el("h3",{textContent:way==="league" ? "The last clicks in League Desk" : "The last clicks in Rio"}),steps(list)]),
+        [el("h3",{textContent:way==="league" ? "The last clicks in Front Office" : "The last clicks in Rio"}),steps(list)]),
       ...(way==="league" ? r.notes.map(n=>el("p",{className:"quiet",textContent:n})) : [
         ...(r.code ? [codeBox(r.code)] : r.notes.map(n=>el("p",{className:"quiet",textContent:n}))),
         el("div",{className:"share"},el("p",{textContent:"Want to share the uniform? Send the design file. Please don't post the pack: it has pictures from your game in it."}),

@@ -6,7 +6,7 @@ to choose by hand and what to check. The pages themselves are described in `slot
 **It installs nothing.** Choosing None or More in the Park Editor, saving the release, or making a plan does not change a
 game, disc, profile or code setting. The page is active only after someone follows the plan's steps and its checks pass.
 
-**Private and offline only.** Use a separate copy of Rio and a clean disc. Not for NetPlay, League Desk or sharing.
+**Private and offline only.** Use a separate copy of Rio and a clean disc. Not for NetPlay, Front Office or sharing.
 
 ## Run it
 

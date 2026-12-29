@@ -4,7 +4,7 @@
 const WALL_PARK="mario-stadium";
 const DIRT=4.25;
 const BEND_START=0.306,BEND_PEAK=0.569;
-const OFFLINE="Offline research only. This cannot be used in League Desk, installed, played on NetPlay or exported for play.";
+const OFFLINE="Offline research only. This cannot be used in Front Office, installed, played on NetPlay or exported for play.";
 
 /** The stock wall, left to right, from CORNERS in geometry/geometry.py. Home plate is (0, 0). */
 export const CORNERS=[[-60.703,52.091],[-59.134,54.609],[-57.422,57.357],[-41.547,82.787],[-13.305,100.038],

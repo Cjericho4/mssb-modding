@@ -33,9 +33,9 @@ pub enum Side {
 pub struct Request {
     /// The exact release file.
     pub text: String,
-    /// Approval from League Desk.
+    /// Approval from Front Office.
     pub ticket: Ticket,
-    /// Stock League Desk matchup.
+    /// Stock Front Office matchup.
     pub matchup: Value,
     /// Club that ran this check.
     pub side: Side,
@@ -86,7 +86,7 @@ fn check_matchup(m: &Value, t: &Ticket, stadium: &str) -> Result<String> {
             && l["format"] == "mssb-stock-lineup-v1"
             && l["version"] == "2.3.0"
             && l["confirmed"] == true,
-        "Choose a confirmed League Desk Matchup.json.",
+        "Choose a confirmed Front Office Matchup.json.",
     )?;
     require(
         l["bookId"] == t.book_id && l["gameId"] == t.game_id && l["startGameId"] == t.start_game_id,

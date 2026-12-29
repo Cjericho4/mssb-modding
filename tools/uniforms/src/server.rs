@@ -865,7 +865,7 @@ impl Server {
 
 const PACK_NOTE: &str = "A uniform for every character, for Project Rio.
 
-Each character has one look here, for both teams. For two different uniforms in one game, use League Desk.
+Each character has one look here, for both teams. For two different uniforms in one game, use Front Office.
 In Rio: Textures, tick Load Custom Textures, Refresh, pick this pack on the left, Add, Apply.
 
 This pack contains pictures made from your game, so please don't post it. To share the uniform, send the design file instead
@@ -878,18 +878,18 @@ code in \"Code for Rio.txt\": Mods, Mario Superstar Baseball, Add New Code, past
 need the same code and the same pack. Only in No Game Mode, never in ranked games. Use only one player code at a time.
 Without the code everybody still wears the uniform, and only these touch-ups are missing.
 ";
-const OVERLAY_NOTE: &str = "Pictures for League Desk, with only your own paint on them.
+const OVERLAY_NOTE: &str = "Pictures for Front Office, with only your own paint on them.
 
-In League Desk: Artwork, choose the club and the character, Original overlay, Add PNGs, and pick the files from that character's folder.
+In Front Office: Artwork, choose the club and the character, Original overlay, Add PNGs, and pick the files from that character's folder.
 Keep the file names. They hold your own paint, so you may share them, unless Uniform Maker warned you.
-Leave the folder \"Needs the newer League Desk\" alone until you have the next League Desk: today's version refuses those files. With the
+Leave the folder \"Needs the newer Front Office\" alone until you have the next Front Office: today's version refuses those files. With the
 newer one, also add the files from the character's folder in there, to the same layer.
 ";
-const REPLACE_NOTE: &str = "Complete pictures for League Desk.
+const REPLACE_NOTE: &str = "Complete pictures for Front Office.
 
-In League Desk: Artwork, choose the club and the character, Private replacement, Add PNGs, and pick the files from that character's folder.
+In Front Office: Artwork, choose the club and the character, Private replacement, Add PNGs, and pick the files from that character's folder.
 Keep the file names. These pictures contain parts of the game. Keep them on your own computer.
-Leave the folder \"Needs the newer League Desk\" alone until you have the next League Desk: today's version refuses those files. With the
+Leave the folder \"Needs the newer Front Office\" alone until you have the next Front Office: today's version refuses those files. With the
 newer one, also add the files from the character's folder in there, to the same layer.
 ";
 

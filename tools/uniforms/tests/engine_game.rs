@@ -233,7 +233,7 @@ fn every_character_on_its_own() {
     let found = g.read_named(&d, pinks[0], &pink).unwrap();
     assert_eq!(found.iter().map(|v| v.0).collect::<Vec<_>>(), [1]);
 
-    // League Desk marks every place in the lineup, so its pictures are separate already
+    // Front Office marks every place in the lineup, so its pictures are separate already
     g.league_pictures(&d, &out.join("league"), true).unwrap();
     let has = |who: &str| {
         names(&out.join("league").join(who))

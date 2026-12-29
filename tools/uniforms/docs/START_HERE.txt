@@ -77,13 +77,13 @@ SAVE IT, AND PUT IT IN THE GAME
 to anybody who should have the uniform. The program warns you if your paint
 on a character could not be told apart from the game's own picture.
 "Put it in the game" adds the finished pack to Project Rio and shows the last
-clicks there, or saves pictures for League Desk.
+clicks there, or saves pictures for Front Office.
 A pack for Project Rio gives each character one look, for both teams. For two
-different uniforms in one game, use League Desk.
-League Desk can wear it on all 54 characters. The five Toads, two Koopas and
-two Paratroopas need the next League Desk, which is not out yet. Their files
-are in the folder "Needs the newer League Desk". Leave that folder alone until
-you have it: today's League Desk refuses those files. With the newer one, also
+different uniforms in one game, use Front Office.
+Front Office can wear it on all 54 characters. The five Toads, two Koopas and
+two Paratroopas need the next Front Office, which is not out yet. Their files
+are in the folder "Needs the newer Front Office". Leave that folder alone until
+you have it: today's Front Office refuses those files. With the newer one, also
 add the files from the character's folder in there, to the same layer.
 A pack for Project Rio dresses everybody now.
 Please do not post a finished pack: it contains pictures made from your game.
