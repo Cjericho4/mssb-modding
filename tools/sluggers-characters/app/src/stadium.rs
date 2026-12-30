@@ -45,6 +45,10 @@ impl Stadium {
         self.face.night_top = top;
         self
     }
+    /// In Super Sluggers nobody can climb its fence, or parts of it: Wario City, Yoshi Park, Peach Ice Garden, Luigi's Mansion, Daisy Cruiser.
+    pub fn smooth_fence(&self) -> bool {
+        matches!(self.directory, 9..=11 | 13 | 14)
+    }
     pub fn glowing_lines(&self) -> bool {
         self.directory == 13
     }
@@ -122,8 +126,8 @@ impl Made {
     }
 }
 
-/// Makes the park, in the day or at night. `as_before`: with the ground as in version 2.2.0, see `ground::convert`. Only Toy Field
-/// and the stadium with `glowing_lines` differ.
+/// Makes the park, in the day or at night. `as_before`: with the ground as in version 2.2.0, see `ground::convert`. Toy Field differs, and
+/// the stadiums with a `smooth_fence`.
 pub fn make(s: &Stadium, night: bool, new: &sluggers::Disc, old: &Disc, as_before: bool, say: Say) -> Res<Made> {
     let tell = |m: &str| if say(0, 1, m) { Ok(()) } else { Err(Fail::Stopped) };
     tell("reading the stadium")?;
@@ -136,7 +140,7 @@ pub fn make(s: &Stadium, night: bool, new: &sluggers::Disc, old: &Disc, as_befor
     if s.tall_grass {
         sight::skip_clear(&mut objects, &textures)?;
     }
-    let (ground, faces) = ground::convert(&new.file(s.directory, s.ground)?, as_before)?;
+    let (ground, faces) = ground::convert(&new.file(s.directory, s.ground)?, as_before, s.smooth_fence() && !as_before)?;
     let solids = sight::solids(&objects, &textures)?;
     let eyes = sight::eyes(&old.cameras()?);
     let pixels = sight::pixels(&solids, &eyes, &|i, n| say(1000 * i / n, 1000, "looking for what no camera sees"))?;

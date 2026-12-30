@@ -184,7 +184,7 @@ fn ground_goes_on_around_the_park() {
         c.f(q[i][0]).f(q[i][1]).f(q[i][2]).h(1).h(0);
     }
     c.w(0);
-    let (made, faces) = ground::convert(&c.0, false).unwrap();
+    let (made, faces) = ground::convert(&c.0, false, false).unwrap();
     let back = ground::read(&made).unwrap();
     assert_eq!(back.len(), faces.len());
     assert!(back.iter().flat_map(|f| f.0).any(|p| p[2] > 250.0), "it goes on far outside");
@@ -192,7 +192,7 @@ fn ground_goes_on_around_the_park() {
     // an unknown kind of surface is refused, not guessed
     let mut odd = c.0.clone();
     (0..6).for_each(|i| odd[16 + 16 * i + 13] = 99);
-    assert!(ground::convert(&odd, false).is_err());
+    assert!(ground::convert(&odd, false, false).is_err());
 }
 #[test]
 fn the_field_is_at_height_zero() {
@@ -211,7 +211,7 @@ fn the_field_is_at_height_zero() {
         c.0
     };
     let heights = |up: f64, as_before: bool| {
-        let mut h: Vec<i64> = ground::convert(&ground(up), as_before).unwrap().1.iter().flat_map(|f| f.0).map(|p| (p[1] * 100.0).round() as i64).collect();
+        let mut h: Vec<i64> = ground::convert(&ground(up), as_before, false).unwrap().1.iter().flat_map(|f| f.0).map(|p| (p[1] * 100.0).round() as i64).collect();
         h.sort();
         h.dedup();
         h
@@ -220,7 +220,7 @@ fn the_field_is_at_height_zero() {
     assert_eq!(heights(-0.15, true), [-35, -15, 5, 500]);
     assert_eq!(heights(-0.15, false), [-35, 0, 5, 500]);
     // everywhere else nothing changes
-    assert_eq!(ground::convert(&ground(0.0), false).unwrap().0, ground::convert(&ground(0.0), true).unwrap().0);
+    assert_eq!(ground::convert(&ground(0.0), false, false).unwrap().0, ground::convert(&ground(0.0), true, false).unwrap().0);
 }
 #[test]
 fn names() {
@@ -229,4 +229,27 @@ fn names() {
     }
     assert_eq!(stadium::find("bowser jr playroom").unwrap().id, "bowser-jr-playroom");
     assert!(stadium::find("daisy").err().unwrap().to_string().contains("daisy-cruiser"));
+}
+#[test]
+fn fences_that_players_can_use() {
+    let mut c = Out::default();
+    c.b(0).b(1).h(0).w(0).w(12).h(0).h(5);
+    let mut put = |q: [[f64; 3]; 3], t: usize| {
+        q.iter().for_each(|p| {
+            c.f(p[0]).f(p[1]).f(p[2]).h(t).h(0);
+        });
+    };
+    put([[-60.0, 0.0, -60.0], [-60.0, 0.0, 120.0], [60.0, 0.0, -60.0]], 1);
+    put([[60.0, 0.0, -60.0], [-60.0, 0.0, 120.0], [60.0, 0.0, 120.0]], 1);
+    // in fair ground, in foul ground, and one that is right already
+    put([[-9.0, 0.0, 90.0], [9.0, 0.0, 90.0], [0.0, -4.0, 90.0]], 5);
+    put([[-9.0, 0.0, -20.0], [9.0, 0.0, -20.0], [0.0, -4.0, -20.0]], 0x85);
+    put([[20.0, 0.0, 90.0], [30.0, 0.0, 90.0], [25.0, -4.0, 90.0]], 2);
+    c.w(0);
+    let kinds = |open| {
+        let (_, faces) = ground::convert(&c.0, false, open).unwrap();
+        faces.iter().filter(|f| f.0.iter().any(|p| p[1] < -3.0)).map(|f| f.1).collect::<Vec<_>>()
+    };
+    assert_eq!(kinds(false), [5, 0x85, 2]);
+    assert_eq!(kinds(true), [2, 0x85, 2]);
 }
