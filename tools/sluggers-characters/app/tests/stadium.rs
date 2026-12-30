@@ -87,6 +87,22 @@ fn a_park_comes_back_as_it_was() {
     }
 }
 #[test]
+fn two_files_become_one() {
+    // the sky first, then the park. Both use picture 5 of their own file
+    let (sky, floor) = (field(2, -90.0, 0x374), field(4, 0.0, 0x374));
+    let t = pictures();
+    let n = park::Picture::count(&t);
+    let (o, both) = park::join((vec![sky.clone()], t.clone()), (vec![floor.clone()], t.clone())).unwrap();
+    assert_eq!((o.len(), park::Picture::count(&both)), (2, 2 * n));
+    assert_eq!((look(&o[..1]), look(&o[1..])), (look(&[sky]), look(&[floor])));
+    assert!(o[0].parts[0].pictures().eq([5]) && o[1].parts[0].pictures().eq([5 + n]));
+    let [one, first, second] = [(&t, 5), (&both, 5), (&both, 5 + n)].map(|(t, i)| {
+        let p = park::Picture::read(t, i);
+        t[p.from..p.from + p.bytes().unwrap()].to_vec()
+    });
+    assert!(one == first && one == second);
+}
+#[test]
 fn a_picture_that_repeats_often_harms_no_other() {
     // two parts of one object: the second repeats its picture 400 times
     let mut o = field(4, 0.0, 0x374);

@@ -29,7 +29,7 @@ This file is complete: you do not need the web. `sluggers-characters agent-guide
 - "No Game Mode" only. Rio saves the character that a new one is based on (Funky Kong as DK), so never ranked games, leagues or public statistics.
 - New characters cannot be captains. RetroAchievements hardcore mode switches the mod off.
 - In Rio itself, fielding and dives with the new hitboxes were not tested.
-- The new stadiums are on extra pages of *Select Ball Park*: Down and Up change the page. The game's own stadiums stay. Nothing moves in the new ones, they have no night, and for Rio's statistics each of them is Mario Stadium.
+- The new stadiums are on extra pages of *Select Ball Park*: Down and Up change the page, L changes between day and night. The game's own stadiums stay, and its Mario Stadium gets a night. Six of the new ones have a night; Bowser Jr. Playroom (day) and Bowser Castle (night) share a place. `--no-nights` leaves all that out. Nothing moves in the new ones, and for Rio's statistics each of them is Mario Stadium.
 
 ## Commands
 
@@ -118,11 +118,11 @@ The two discs may be given in either order. Options: `--characters "funky,kritte
 {"ok": true, "folder": "MOD", "match_code": "854CA51A", "characters": [...], "new_hitboxes": true, "own_voices": true, "edited_sounds": [], "notes": [], "differs_from_reference": [], "warnings": [], "exit_code": 0}
 ```
 
-All 17 characters give `854CA51A`, `C1DEE283` with `--stock-hitboxes`, `4439EE9B` with `--no-sounds`, or `AD69F5A6` with `--stadiums all`, unless `--numbers` or edited sounds are used. Mods with new characters from 3.1.0 and older (`0F338AAC`, and `E8FF8FE2` before 2.1.0) do not play together with these: everybody has to build again. `warnings` names a Gecko code in Rio that would stop the game: tell your human.
+All 17 characters give `854CA51A`, `C1DEE283` with `--stock-hitboxes`, `4439EE9B` with `--no-sounds`, or `9EBE4F0C` with `--stadiums all`, unless `--numbers` or edited sounds are used. Mods with new characters from 3.1.0 and older (`0F338AAC`, and `E8FF8FE2` before 2.1.0) do not play together with these: everybody has to build again. `warnings` names a Gecko code in Rio that would stop the game: tell your human.
 
 If `differs_from_reference` is not empty, this computer got other results than the makers of the program. Playing alone is fine. Report it, and do not use it online unless the match codes are equal.
 
-**Stadiums:** `--stadiums all`, or for example `--stadiums daisy-cruiser,toy-field`, puts these stadiums of Super Sluggers on extra pages of *Select Ball Park*. `sluggers-characters stadiums --json` lists the ten names. `--characters none` makes a mod with only stadiums. Their music comes along, unless you add `--no-music`; the answer says so in `stadium_music`. The match code is another one then. The order in which you name them does not matter. The answer has `stadiums` (their names) and `stadium_qualities`: for each, how close the coarsest picture is to the original, in decibels. Above 32 nobody sees a difference, 99 means unchanged. Plan half a minute to a minute, and 18 MB of disk space, for each stadium. All 17 characters with all ten took 10 minutes on 4 processor cores, 0.8 GB of memory and 198 MB of disk space. Too little space is refused with exit code 4 before the work starts.
+**Stadiums:** `--stadiums all`, or for example `--stadiums daisy-cruiser,toy-field`, puts these stadiums of Super Sluggers on extra pages of *Select Ball Park*. `sluggers-characters stadiums --json` lists the ten names. `--characters none` makes a mod with only stadiums. Their music comes along, unless you add `--no-music`; the answer says so in `stadium_music`. The match code is another one then. The order in which you name them does not matter. The answer has `stadiums` (their names) and `stadium_qualities`: for each, how close the coarsest picture is to the original, in decibels. Above 32 nobody sees a difference, 99 means unchanged. Plan half a minute to a minute, and 18 MB of disk space, for each stadium. All 17 characters with all ten took 10 minutes on 4 processor cores, 0.8 GB of memory and 205 MB of disk space. Too little space is refused with exit code 4 before the work starts.
 
 `--stadium daisy-cruiser` is the way of 2.2.0, and only one of the two can be used: this one stadium takes the place of Mario Stadium in the day. The menu still shows Mario Stadium, and the minigames there lose their water. The answer then has `stadium` (its name) and `stadium_quality`. It gives the same match codes as 2.2.0.
 

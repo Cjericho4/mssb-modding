@@ -811,6 +811,35 @@ impl Picture {
         Pixels::decode(t, self.w, self.h, self.format, self.from, (self.palette, self.colours, self.palette_kind))
     }
 }
+/// Two files as one: the objects of the first are drawn first.
+pub fn join((mut objects, first): (Vec<Object>, Vec<u8>), (second, more): (Vec<Object>, Vec<u8>)) -> Res<(Vec<Object>, Vec<u8>)> {
+    let (n, m) = (Picture::count(&first), Picture::count(&more));
+    let mut o = Out::default();
+    o.zeros(32 * (n + m));
+    let mut number = 0;
+    for (t, count) in [(&first, n), (&more, m)] {
+        o.align(32);
+        let from = o.bytes(t);
+        for i in 0..count {
+            let mut row = t.get(32 * i..32 * i + 32).ok_or_else(cut)?.to_vec();
+            if i == 0 {
+                row[..4].fill(0); // how many there are
+            }
+            for k in [4, 8].into_iter().filter(|k| at(&row, *k) != 0).collect::<Vec<_>>() {
+                let v = (at(&row, k) + from) as u32;
+                row[k..k + 4].copy_from_slice(&v.to_be_bytes());
+            }
+            o.put(32 * number, &row);
+            number += 1;
+        }
+    }
+    o.put(0, &((n + m) as u16).to_be_bytes());
+    objects.extend(second.into_iter().map(|mut x| {
+        x.parts.iter_mut().flat_map(|p| &mut p.tex).for_each(|v| *v += n as u32);
+        x
+    }));
+    Ok((objects, o.0))
+}
 /// The pictures that are drawn, with the spare ones in front of number 2. The others become blanks.
 pub fn textures(t: &[u8], used: &BTreeSet<usize>) -> Res<Vec<u8>> {
     let n = Picture::count(t);

@@ -38,6 +38,8 @@ Both discs are only read. The program never uses the internet.
              --stadiums all|NAME,NAME       put these stadiums on extra pages of Select Ball Park. Their music comes along.
                                             The game's own stadiums stay. This changes the match code
              --stadium NAME                 instead of that: this one stadium takes the place of Mario Stadium in the day
+             --no-nights                    leave out the nights of the stadiums on pages, and with them L in that menu, which changes
+                                            between day and night. This changes the match code
              --no-music                     the stadiums keep the music of Mario Stadium. This changes the match code
              --picks mixed|superstar|sluggers   who can be picked on the team screen, by both teams together. This changes the match code
                                             superstar: one colour of each character. sluggers: every colour once
@@ -384,6 +386,7 @@ fn build(l: &Line) -> Res<(i32, Value)> {
             (None, Some(l)) if !l.is_empty() => make::Stadiums::Pages(l),
             _ => make::Stadiums::None,
         },
+        nights: l.get("--no-nights").is_none(),
         music: l.get("--no-music").is_none(),
         picks: picks::Rule::find(l.get("--picks").unwrap_or("mixed"))?,
         one_yoshi: l.get("--one-yoshi").is_some(),
@@ -402,6 +405,9 @@ fn build(l: &Line) -> Res<(i32, Value)> {
     match &o.stadiums {
         make::Stadiums::None => {}
         make::Stadiums::Instead(s) => l.say(format!("In the game, choose Mario Stadium in the day: it is {} now. Its name and picture in the menu stay.", s.name)),
+        make::Stadiums::Pages(_) if o.nights => {
+            l.say("In the game, press Down on Select Ball Park for the new stadiums, and L for day or night. The game's own Mario Stadium has a night too.")
+        }
         make::Stadiums::Pages(_) => l.say("In the game, press Down on Select Ball Park for the new stadiums. The first page stays as it is."),
     }
     if o.edited.is_some() && v["edited_sounds"].as_array().is_some_and(Vec::is_empty) {
@@ -485,7 +491,7 @@ const COMMANDS: [Command; 10] = [
         2,
         2,
         &["--out", "--characters", "--stadium", "--stadiums", "--picks", "--edited-sounds", "--numbers", "--jobs", "--dolphin-tool"],
-        &["--stock-hitboxes", "--no-sounds", "--no-music", "--one-yoshi"],
+        &["--stock-hitboxes", "--no-sounds", "--no-music", "--no-nights", "--one-yoshi"],
         build,
     ),
     ("verify", 1, 999, &[], &[], verify),

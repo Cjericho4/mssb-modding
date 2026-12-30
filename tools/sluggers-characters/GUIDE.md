@@ -160,19 +160,23 @@ Bodies, hands, bats, gloves, animations and voices are their own, from Super Slu
 
 ### Stadiums
 
-Tick any of the ten stadiums of Super Sluggers under *Stadiums*, above *Build the mod*. In a terminal: `sluggers-characters build MSSB.iso SLUGGERS.iso --stadiums all`, or `--stadiums daisy-cruiser,toy-field`. `sluggers-characters stadiums` lists the names. For a mod with only stadiums, choose no characters, or add `--characters none`. Each stadium takes half a minute to a minute longer. All 17 characters with all ten stadiums took 10 minutes on 4 processor cores, with 0.8 GB of memory, and the finished mod has 198 MB. The program looks for enough free space before it starts.
+Tick any of the ten stadiums of Super Sluggers under *Stadiums*, above *Build the mod*. In a terminal: `sluggers-characters build MSSB.iso SLUGGERS.iso --stadiums all`, or `--stadiums daisy-cruiser,toy-field`. `sluggers-characters stadiums` lists the names. For a mod with only stadiums, choose no characters, or add `--characters none`. Each stadium takes half a minute to a minute longer. All 17 characters with all ten stadiums took 10 minutes on 4 processor cores, with 0.8 GB of memory, and the finished mod has 205 MB. The program looks for enough free space before it starts.
 
 - They get **pages of their own**. On *Select Ball Park*, press **Down** for the next page and **Up** for the one before, six stadiums on each. **B** on a new page goes back to the first page. **R** picks one from the page that you see.
-- **The first page stays as it is.** All six stadiums of the game, Mario Stadium at night, the minigames, challenge mode and the demo are the original ones.
+- **L changes between day and night,** on all pages at once, until you leave the menu. A small label in the picture says if a stadium has both. Mario Stadium, Wario City, Yoshi Park, Peach Ice Garden, DK Jungle and Daisy Cruiser have a night of their own. **Bowser Jr. Playroom and Bowser Castle share one place,** as in Super Sluggers: the playroom in the day, the castle at night. If you build only one of the two, it keeps its place all the time. Luigi's Mansion and Toy Field look the same day and night in Super Sluggers too.
+- **On the first page, L gives you the game's own Mario Stadium at night.** It is the one that the game keeps for its minigames, the same as with Rio's option *Nighttime Mario Stadium*. You do not need that option. The other five stadiums of the first page have only a day.
+- At night, the players get the light that the game uses for Mario Stadium at night.
+- Do not want the nights? Switch off *Include night versions*, or add `--no-nights`. Then L does nothing, and the playroom and the castle have a place each. The nights make the mod about 7 MB bigger, and each of the six takes as long to build as another stadium.
+- **Otherwise the first page stays as it is.** All six stadiums of the game, the minigames, challenge mode and the demo are the original ones.
 - The pictures in the menu come from your Super Sluggers disc. That game has none of Toy Field, so the program draws it.
 - Nothing in them moves, and nothing gets in the way of the ball. There is no crowd that moves and no scoreboard with numbers.
-- **Each has its own music,** as loud as that of Mario Stadium. It repeats for 5 minutes, fades and starts again, as in the older game. For the music of Mario Stadium instead, switch off *With their own music*, or add `--no-music`. The music makes the mod 17 MB bigger for each stadium: 172 of the 198 MB with all ten.
-- Only the day version of each stadium. Rio's option for a night in Mario Stadium does nothing on the new pages.
+- **Each has its own music,** as loud as that of Mario Stadium. It repeats for 5 minutes, fades and starts again, as in the older game. For the music of Mario Stadium instead, switch off *With their own music*, or add `--no-music`. The music makes the mod 17 MB bigger for each stadium: 172 of the 205 MB with all ten.
+- Rio's option for a night in Mario Stadium does nothing on the new pages.
 - For the game, and so for Rio's statistics, a new stadium is Mario Stadium. If Rio starts a match by itself, without the menu, it can only take the original stadiums.
 - The game has little room. The program makes the pictures of most stadiums a little coarser until they fit. Wario City, DK Jungle, Luigi's Mansion and Bowser Jr. Playroom lose the most.
 - In Luigi's Mansion, the drop spot of a fly ball is shown on top of the tall grass.
 - The field of Toy Field was 15 cm too high in version 2.2.0, and in our tests a ball once stayed there that nobody fetched, so the play did not end. On a page this is repaired. Other things may still be wrong in Toy Field.
-- The stadiums and their music change the match code. Everybody in an online game needs **the same set of stadiums**, not only the one that is played. The order in which they are chosen does not matter. A mod with pages does not play with a mod of version 2.2.0 that has a stadium.
+- The stadiums, their nights and their music change the match code. Everybody in an online game needs **the same set of stadiums**, not only the one that is played. The order in which they are chosen does not matter. A mod with pages does not play with a mod of version 2.2.0 that has a stadium.
 
 In a terminal there is also the way of version 2.2.0: `--stadium daisy-cruiser` puts one stadium in the place of Mario Stadium in the day. It still makes the same mod as 2.2.0, so Toy Field keeps its old ground there. The menu then still shows Mario Stadium, the night version gets the new music too, and the minigames there lose their water.
 
@@ -203,9 +207,11 @@ In a terminal there is also the way of version 2.2.0: `--stadium daisy-cruiser` 
 
 The normal entry still starts the normal game.
 
-**With friends:** everybody builds from their own discs, with the same version, the same characters and the same settings (hitboxes, voices, character selection behavior). If somebody uses edited sounds, everybody needs the same ones, see part 4. The program shows a **match code**. It must be the same for everybody. All 17 characters give `854CA51A`. With "New hitboxes" switched off it is `C1DEE283`, with "Their own voices" switched off `4439EE9B`. All 17 characters with all ten stadiums give `AD69F5A6`. For *Character Selection Behavior*, all 17 give `371378E4` with *MSSB*, `484BA3F4` with the box for the Yoshis, and `AC572C9D` with *MSS*.
+**With friends:** everybody builds from their own discs, with the same version, the same characters and the same settings (hitboxes, voices, character selection behavior). If somebody uses edited sounds, everybody needs the same ones, see part 4. The program shows a **match code**. It must be the same for everybody. All 17 characters give `854CA51A`. With "New hitboxes" switched off it is `C1DEE283`, with "Their own voices" switched off `4439EE9B`. All 17 characters with all ten stadiums give `9EBE4F0C`. For *Character Selection Behavior*, all 17 give `371378E4` with *MSSB*, `484BA3F4` with the box for the Yoshis, and `AC572C9D` with *MSS*.
 
 **Version 2.1.0 does not play together with 2.0.2 or older ones,** because the mod has new voices now, and the bats of Tiny Kong and Wiggler are repaired: hers had holes, his had no handle. Everybody has to build again with 2.1.0 or newer.
+
+**Version 1.1 does not play together with 1.0 or older ones:** the loader of the new characters ends 1 KB lower, and the pages of stadiums have L for day and night. Everybody has to build again.
 
 **Version 1.0 is newer than 3.1.0, when the program was still called Sluggers Characters. It does not play together with older ones, if the mod has new characters:** they have new chemistry, hitboxes, icons and animations. Everybody has to build again. Mods with stadiums only are the same as in 3.1.0.
 

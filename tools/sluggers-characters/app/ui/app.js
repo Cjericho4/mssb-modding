@@ -50,7 +50,7 @@ function show() {
   $('export').textContent = c.length > 1 ? `Export ${c.length} characters` : 'Export for Blender';
   $('sounds').textContent = c.length > 1 ? `Only the sounds of ${c.length}` : 'Only the sounds';
   $('build').textContent = mods ? `Build the mod with ${mods}${park ? ' and ' + park : ''}` : park ? 'Build the mod with ' + park : 'Build the mod';
-  $('music').disabled = !park;
+  $('music').disabled = $('nights').disabled = !park;
   $('parks').textContent = parks.length ? `${parks.length} chosen` : 'No stadium chosen';
   if ($('one-yoshi')) $('one-yoshi').disabled = picks() !== 'superstar';
   $('remove').disabled = busy;
@@ -198,7 +198,7 @@ const exporting = only => run(async () => {
 $('export').onclick = exporting(false);
 $('sounds').onclick = exporting(true);
 $('build').onclick = run(async () => {
-  await call('build', { sluggers: paths.sluggers, tool: paths.tool, baseball: paths.baseball, characters: chosen().filter(c => c.mod).map(c => c.mod), out: paths.mod, stadiums: stadiums().map(s => s.value), music: $('music').checked, picks: picks(), one_yoshi: picks() === 'superstar' && $('one-yoshi').checked, hitboxes: $('hitboxes').checked, sounds: $('voices').checked, edited_sounds: $('edited').checked ? paths.edited : '' });
+  await call('build', { sluggers: paths.sluggers, tool: paths.tool, baseball: paths.baseball, characters: chosen().filter(c => c.mod).map(c => c.mod), out: paths.mod, stadiums: stadiums().map(s => s.value), music: $('music').checked, nights: $('nights').checked, picks: picks(), one_yoshi: picks() === 'superstar' && $('one-yoshi').checked, hitboxes: $('hitboxes').checked, sounds: $('voices').checked, edited_sounds: $('edited').checked ? paths.edited : '' });
   const r = await follow('Building the mod');
   const code = make('div', '', { className: 'code' });
   code.append(make('b', r.match_code), make('span', 'Match code. Everybody in an online game needs the same one.'),
@@ -209,7 +209,7 @@ $('build').onclick = run(async () => {
   for (const n of r.notes) parts.push(make('p', n, { className: 'bad' }));
   if (r.differs_from_reference.length) parts.push(make('p', 'These differ from the reference of this version: ' + r.differs_from_reference.join(', ') + '. Playing alone is fine.', { className: 'bad' }));
   for (const w of r.warnings) parts.push(make('p', w, { className: 'bad' }));
-  parts.push(make('strong', 'Next, in Project Rio'), bullets(['Options, Configuration, Paths, Add: this folder.', 'Start the second "Mario Superstar Baseball". Its maker begins with "with".', ...r.characters.length ? ['On the team screen, X shows the second page. L changes the colour of Kritter and Yoshi.'] : [], ...r.stadiums.length ? ['On Select Ball Park, Down shows the new stadiums: ' + r.stadiums.join(', ') + '.'] : [], '"No Game Mode" only. Never ranked or league games.']), make('p', KEEP));
+  parts.push(make('strong', 'Next, in Project Rio'), bullets(['Options, Configuration, Paths, Add: this folder.', 'Start the second "Mario Superstar Baseball". Its maker begins with "with".', ...r.characters.length ? ['On the team screen, X shows the second page. L changes the colour of Kritter and Yoshi.'] : [], ...r.stadiums.length ? ['On Select Ball Park, Down shows the new stadiums: ' + r.stadiums.join(', ') + '.', ...r.nights ? ['L there changes between day and night.'] : []] : [], '"No Game Mode" only. Never ranked or league games.']), make('p', KEEP));
   result('The mod is ready', parts, r.folder);
 });
 $('remove').onclick = run(async () => {

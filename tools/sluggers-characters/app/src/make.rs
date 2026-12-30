@@ -8,7 +8,7 @@ use crate::fail::*;
 use crate::image::{self, Image, Kind};
 use crate::job::*;
 use crate::pack::{self, Parks, Row, Store};
-use crate::pages::Pages;
+use crate::pages::{self, Pages};
 use crate::picks::Rule;
 use crate::skeleton::Skeleton;
 use crate::sounds::Voices;
@@ -126,6 +126,8 @@ pub struct Order {
     pub sluggers: PathBuf,
     pub characters: Vec<&'static str>,
     pub stadiums: Stadiums,
+    /// The stadiums on pages also come at night.
+    pub nights: bool,
     /// The stadiums bring their music along.
     pub music: bool,
     /// Who may be picked twice.
@@ -256,9 +258,9 @@ pub fn in_order(first: &Path, second: &Path) -> (PathBuf, PathBuf) {
     if turned { (second.into(), first.into()) } else { (first.into(), second.into()) }
 }
 
-/// The room that the mod needs at most: characters and voices, and for each stadium its file and its music.
-fn size(stadiums: usize, music: bool) -> u64 {
-    20_000_000 + stadiums as u64 * (stadium::MOST_PACKED as u64 + if music { music::SIZE as u64 } else { 0 })
+/// The room that the mod needs at most: characters, voices and pictures of the menu, the files of the stadiums and their music.
+fn size(files: usize, songs: usize) -> u64 {
+    22_000_000 + files as u64 * stadium::MOST_PACKED as u64 + songs as u64 * music::SIZE as u64
 }
 /// Comes before the long work: a full disk at the end would be a pity. An earlier mod in the same folder makes room.
 fn space(out: &Path, need: u64) -> Res<()> {
@@ -324,13 +326,16 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     let b = opener.baseball(&o.baseball)?;
     let s = opener.sluggers(&o.sluggers)?;
     let count = o.stadiums.list().len();
-    space(&o.out, size(count, o.music))?;
+    let nights = o.nights && matches!(o.stadiums, Stadiums::Pages(_));
+    let versions = pages::versions(o.stadiums.list(), nights);
+    space(&o.out, size(versions.len(), if o.music { count } else { 0 }))?;
     let Speech { voices, family, edited, changed } = speech(o, &b, &s)?;
     let (mut parks, mut music) = (vec![], Vec::with_capacity(if o.music { count * music::SIZE } else { 0 }));
-    for p in o.stadiums.list() {
+    for (p, night) in &versions {
+        let name = format!("{}{}", p.name, if *night { " at night" } else { "" });
         // in the place of Mario Stadium it stays the mod of 2.2.0, which others already have
-        parks.push(stadium::make(p, &s, &b, matches!(o.stadiums, Stadiums::Instead(_)), &|n, of, text| say(n, of, &format!("{}: {text}", p.name)))?);
-        if o.music {
+        parks.push(stadium::make(p, *night, &s, &b, matches!(o.stadiums, Stadiums::Instead(_)), &|n, of, text| say(n, of, &format!("{name}: {text}")))?);
+        if o.music && !night {
             if !say(0, 1, &format!("{}: writing the music", p.name)) {
                 return Err(Fail::Stopped);
             }
@@ -434,26 +439,27 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
         });
     }
     // behind the characters: they stay where they are without it
-    let mut stadiums: Vec<_> = o.stadiums.list().iter().zip(&parks).map(|(p, m)| (*p, store.add(&m.file, &m.packed))).collect();
+    let mut files: Vec<_> = parks.iter().map(|m| store.add(&m.file, &m.packed)).collect();
     let extra = match &o.stadiums {
         Stadiums::None => None,
-        Stadiums::Instead(p) => Some(Parks::Instead(pack::Park { name: p.name, file: stadiums.remove(0).1, props: props(&b)?, tall_grass: p.tall_grass, music })),
-        Stadiums::Pages(_) => {
+        Stadiums::Instead(p) => Some(Parks::Instead(pack::Park { name: p.name, file: files.remove(0), props: props(&b)?, tall_grass: p.tall_grass, music })),
+        Stadiums::Pages(l) => {
             let things = stadium::clear_props(&b.props()?)?;
             let things = store.add(&things, &lzss::pack(&things));
-            Some(Parks::Pages(Pages::new(stadiums, things, music, &mut store, &b, &s)?))
+            Some(Parks::Pages(Pages::new(l, nights, files, things, music, &mut store, (&b, &s))?))
         }
     };
     let m = pack::assemble(&rows, o.picks, o.one_yoshi, &store.bin, menu.as_ref(), &b, extra.as_ref())?;
     let want: Value = serde_json::from_str(include_str!("../data/expected.json")).unwrap_or_default();
     let mut differ: Vec<String> = need.iter().filter(|k| want[**k].as_str().is_some_and(|w| w != done[*k].1)).map(|k| recipe(k)["name"].as_str().unwrap().into()).collect();
     differ.extend(voices.values().filter(|v| edited.names(v.family).is_empty() && want["voices"][v.word()] != v.digest()).map(|v| format!("the voices {}", v.word())));
-    for (i, p) in o.stadiums.list().iter().enumerate() {
+    for (i, (p, night)) in versions.iter().enumerate() {
         let shot = if let Some(Parks::Pages(e)) = &extra { e.shots.get(i) } else { None };
         let file = if matches!(o.stadiums, Stadiums::Instead(_)) && want["stadiums"][p.id]["file_2.2.0"].is_string() { "file_2.2.0" } else { "file" };
-        let made = [(file, Some(&parks[i].digest())), ("music", songs.get(i)), ("picture", shot)];
+        let (file, picture) = if *night { ("night_file", "night_picture") } else { (file, "picture") };
+        let made = [(file, Some(&parks[i].digest())), ("music", songs.get(i)), (picture, shot)];
         if made.iter().any(|(k, d)| d.is_some_and(|d| want["stadiums"][p.id][k] != **d)) {
-            differ.push(format!("the stadium {}", p.name));
+            differ.push(format!("the stadium {}{}", p.name, if *night { " at night" } else { "" }));
         }
     }
     say(steps - 1, steps, "Writing the mod");
@@ -504,6 +510,7 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     note["characters"] = names.clone().into();
     note["stadium"] = instead.into();
     note["stadiums"] = stadiums.clone().into();
+    note["nights"] = nights.into();
     note["stadium_music"] = extra[1].1.is_some().into();
     note["picks"] = o.picks.id().into();
     note["one_yoshi"] = o.one_yoshi.into();
@@ -515,7 +522,7 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     say(steps, steps, "Finished");
     let place = o.out.canonicalize().map(plain).unwrap_or(o.out.clone());
     Ok(
-        json!({"ok": differ.is_empty(), "folder": place, "entry": pack::ENTRY, "match_code": m.code, "characters": names, "stadium": instead, "stadium_quality": instead.map(|_| decimals(parks[0].quality)), "stadiums": stadiums, "stadium_qualities": if instead.is_none() { parks.iter().map(|p| decimals(p.quality)).collect() } else { vec![] }, "stadium_music": extra[1].1.is_some(), "picks": o.picks.id(), "one_yoshi": o.one_yoshi, "new_hitboxes": o.hitboxes, "own_voices": speak, "edited_sounds": changed, "notes": edited.notes, "files": files,
+        json!({"ok": differ.is_empty(), "folder": place, "entry": pack::ENTRY, "match_code": m.code, "characters": names, "stadium": instead, "stadium_quality": instead.map(|_| decimals(parks[0].quality)), "stadiums": stadiums, "stadium_qualities": if instead.is_none() { parks.iter().map(|p| decimals(p.quality)).collect() } else { vec![] }, "nights": nights, "stadium_music": extra[1].1.is_some(), "picks": o.picks.id(), "one_yoshi": o.one_yoshi, "new_hitboxes": o.hitboxes, "own_voices": speak, "edited_sounds": changed, "notes": edited.notes, "files": files,
         "differs_from_reference": differ, "warnings": warnings(), "seconds": decimals(start.elapsed().as_secs_f64())}),
     )
 }
@@ -560,7 +567,7 @@ pub fn verify(folder: &Path) -> Res<Value> {
         _ => {}
     }
     Ok(
-        json!({"ok": wrong.is_empty(), "wrong": wrong, "match_code": code, "characters": v["characters"], "stadium": v["stadium"], "stadiums": v["stadiums"].as_array().cloned().unwrap_or_default(), "stadium_music": v["stadium_music"] == true, "picks": v["picks"].as_str().unwrap_or("mixed"), "one_yoshi": v["one_yoshi"] == true, "new_hitboxes": v["new_hitboxes"], "own_voices": v["own_voices"] == true, "edited_sounds": v["edited_sounds"], "warnings": warnings()}),
+        json!({"ok": wrong.is_empty(), "wrong": wrong, "match_code": code, "characters": v["characters"], "stadium": v["stadium"], "stadiums": v["stadiums"].as_array().cloned().unwrap_or_default(), "nights": v["nights"] == true, "stadium_music": v["stadium_music"] == true, "picks": v["picks"].as_str().unwrap_or("mixed"), "one_yoshi": v["one_yoshi"] == true, "new_hitboxes": v["new_hitboxes"], "own_voices": v["own_voices"] == true, "edited_sounds": v["edited_sounds"], "warnings": warnings()}),
     )
 }
 /// Deletes what `build` made, nothing else.
@@ -624,9 +631,9 @@ mod tests {
     #[test]
     fn too_little_space_is_noticed_before_the_work() {
         let d = std::env::temp_dir().join(format!("sluggers space {}", std::process::id()));
-        // ten stadiums with music: the real mod with all of them and all characters has 198 MB
-        assert!((198_000_000..230_000_000).contains(&size(10, true)));
-        assert!(size(0, true) < size(1, false) && size(1, false) < size(1, true));
+        // ten stadiums with music: the real mod with all of them, six nights and all characters has 205 MB
+        assert!((204_000_000..230_000_000).contains(&size(16, 10)));
+        assert!(size(0, 0) < size(1, 0) && size(1, 0) < size(1, 1));
         // the folder does not exist yet: the one above counts
         assert!(space(&d.join("new"), 1).is_ok());
         let Err(Fail::Write(e)) = space(&d.join("new"), u64::MAX) else { panic!("no refusal") };

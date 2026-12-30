@@ -24,29 +24,45 @@ pub struct Stadium {
     /// Grass as high as a player. It is drawn before the field behind it: its clear pixels must be left out, see `sight::skip_clear`. And it
     /// hides the drop spot, see `pack::marker`.
     pub tall_grass: bool,
+    /// It has another model for the night. The ground and the music are the same.
+    pub night: bool,
     /// What the menu shows on a page of its own.
     pub face: Face,
 }
 const fn stadium(id: &'static str, name: &'static str, music: &'static str, directory: usize, ground: usize, sun: bool) -> Stadium {
     // the pictures of the first nine follow each other, each in the day and at night
     let shot = if directory < 16 { Some(51 + 2 * (directory - 7)) } else { None };
-    Stadium { id, name, music, directory, ground, sun, tall_grass: directory == 13, face: Face { shot, top: 0, text: [""; 2] } }
+    // Bowser Castle and Luigi's Mansion have the same model twice, the "night" of Bowser Jr. Playroom is a test, and Toy Field has none
+    let night = matches!(directory, 7 | 9..=12 | 14);
+    Stadium { id, name, music, directory, ground, sun, tall_grass: directory == 13, night, face: Face { shot, top: 0, night_top: 0, text: [""; 2] } }
 }
 impl Stadium {
     const fn shown(mut self, top: usize, text: [&'static str; 2]) -> Stadium {
-        (self.face.top, self.face.text) = (top, text);
+        (self.face.top, self.face.night_top, self.face.text) = (top, top, text);
         self
     }
-    /// The file with its model.
-    pub fn model(&self, disc: &sluggers::Disc) -> Res<Vec<u8>> {
-        disc.file(self.directory, 0)
+    const fn night_from(mut self, top: usize) -> Stadium {
+        self.face.night_top = top;
+        self
+    }
+    /// Its model: the objects and their pictures.
+    pub fn model(&self, disc: &sluggers::Disc, night: bool) -> Res<(Vec<Object>, Vec<u8>)> {
+        let (objects, textures) = park::read(&disc.file(self.directory, night as usize)?, false)?;
+        if !night || self.directory != 14 {
+            return Ok((objects, textures));
+        }
+        // the night of Daisy Cruiser has its sky, the moon and the sea in a file of its own. They come first
+        park::join(park::read(&disc.file(NIGHT_SKY.0, NIGHT_SKY.1)?, false)?, (objects, textures))
     }
 }
+const NIGHT_SKY: (usize, usize) = (137, 159);
+/// One place in the menu of Super Sluggers: the first is there in the day, the second at night.
+pub const PAIR: [&str; 2] = ["bowser-jr-playroom", "bowser-castle"];
 pub const ALL: [Stadium; 10] = [
     stadium("mario-stadium", "Mario Stadium", "bgm_st_mario", 7, 3, true).shown(147, ["A big ball park by the harbor,", "with a lighthouse behind it."]),
     stadium("bowser-castle", "Bowser Castle", "bgm_st_koopa", 8, 3, false).shown(150, ["A fortress of stone", "between two volcanoes."]),
     stadium("wario-city", "Wario City", "bgm_st_wario_us", 9, 2, true).shown(53, ["Bright lights, a rainbow,", "and Wario on every wall."]),
-    stadium("yoshi-park", "Yoshi Park", "bgm_st_yoshi", 10, 3, true).shown(27, ["An amusement park", "with a coaster overhead."]),
+    stadium("yoshi-park", "Yoshi Park", "bgm_st_yoshi", 10, 3, true).shown(27, ["An amusement park", "with a coaster overhead."]).night_from(195),
     stadium("peach-ice-garden", "Peach Ice Garden", "bgm_st_peach", 11, 3, false).shown(30, ["A royal ice rink", "in front of a stage."]),
     stadium("dk-jungle", "DK Jungle", "bgm_st_donkey", 12, 3, true).shown(100, ["A clearing", "deep in the jungle."]),
     stadium("luigis-mansion", "Luigi's Mansion", "bgm_st_luigi", 13, 2, false).shown(60, ["A haunted yard at full moon.", "Mind the tall grass."]),
@@ -101,12 +117,11 @@ impl Made {
     }
 }
 
-/// Makes the park. `as_before`: with the ground as in version 2.2.0, see `ground::convert`. Only Toy Field differs.
-pub fn make(s: &Stadium, new: &sluggers::Disc, old: &Disc, as_before: bool, say: Say) -> Res<Made> {
+/// Makes the park, in the day or at night. `as_before`: with the ground as in version 2.2.0, see `ground::convert`. Only Toy Field differs.
+pub fn make(s: &Stadium, night: bool, new: &sluggers::Disc, old: &Disc, as_before: bool, say: Say) -> Res<Made> {
     let tell = |m: &str| if say(0, 1, m) { Ok(()) } else { Err(Fail::Stopped) };
     tell("reading the stadium")?;
-    let source = s.model(new)?;
-    let (mut objects, textures) = park::read(&source, false)?;
+    let (mut objects, textures) = s.model(new, night)?;
     park::raise_markings(&mut objects);
     if s.tall_grass {
         sight::skip_clear(&mut objects, &textures)?;
@@ -121,7 +136,7 @@ pub fn make(s: &Stadium, new: &sluggers::Disc, old: &Disc, as_before: bool, say:
         return fault(format!("{bare} places of the field of {} would be black", s.name));
     }
     tell("writing the stadium")?;
-    let shell = Shell::new(&objects, &seen, ground, &old.park()?, s.sun)?;
+    let shell = Shell::new(&objects, &seen, ground, &old.park()?, s.sun && !night)?;
     let mut made = fit(&shell, &textures, &seen, say)?;
     tell("checking the stadium")?;
     check(&objects, &seen.hidden, &made.file)?;

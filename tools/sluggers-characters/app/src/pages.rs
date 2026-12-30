@@ -5,9 +5,9 @@ use crate::bytes::*;
 use crate::fail::*;
 use crate::font::{Font, Ink, RAJDHANI};
 use crate::pack::Store;
-use crate::park::{self, Picture};
+use crate::park::Picture;
 use crate::pictures::{self, Img, Kind};
-use crate::stadium::Stadium;
+use crate::stadium::{PAIR, Stadium};
 use crate::view::{self, Camera};
 use crate::{music, sluggers};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -34,10 +34,11 @@ const PREVIEW: (usize, usize) = (588, 218);
 
 /// What the menu shows of a stadium.
 pub struct Face {
-    /// Its picture in Super Sluggers, in the day. None: it is drawn from the stadium.
+    /// Its picture in Super Sluggers, in the day. The next one shows the night. None: it is drawn from the stadium.
     pub shot: Option<usize>,
     /// The preview is a strip of the picture. Its first row.
     pub top: usize,
+    pub night_top: usize,
     pub text: [&'static str; 2],
 }
 /// Toy Field, seen from behind home plate.
@@ -105,12 +106,107 @@ fn letters(ink: &Ink, table: &[u8], dark: bool) -> Vec<u8> {
 fn put(block: &mut [u8], from: usize, b: &[u8]) {
     block[from - BLOCK.start..][..b.len()].copy_from_slice(b);
 }
+/// What the menu shows in one place.
+struct Shown<'a> {
+    stadium: &'a Stadium,
+    picture: &'a sluggers::Picture,
+    /// The first row of its strip.
+    top: usize,
+    /// What L changes to.
+    hint: Option<&'static str>,
+}
+/// A dark label with a button of the controller and a word, in the upper right corner of a strip.
+fn label(strip: &mut [[u8; 4]], w: usize, font: &Font, word: &str) {
+    const WIDE: usize = 96;
+    const HIGH: usize = 28;
+    let (left, top) = (w - WIDE - 26, 28);
+    let (mut button, mut text) = (Ink::new(WIDE, HIGH), Ink::new(WIDE, HIGH));
+    button.write(font, "L", [18.0, 20.5], 20.0, 1.2, 20.0);
+    text.write(font, word, [62.0, 20.5], 21.0, 1.15, 60.0);
+    for y in 0..HIGH {
+        for x in 0..WIDE {
+            let p = &mut strip[(top + y) * w + left + x];
+            // the button is a light plate with a dark letter
+            let plate = (6..30).contains(&x) && (5..HIGH - 5).contains(&y);
+            let i = y * WIDE + x;
+            for v in p.iter_mut().take(3) {
+                let under = if plate { 215.0 } else { *v as f64 * 0.3 };
+                *v = (under + (15.0 - under) * button.px[i] + (255.0 - under) * text.px[i]).clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+}
+/// The small picture and the preview of the place that belongs to this stadium of the game. `top`: the first row of the strip.
+fn pictures_of(out: &mut [u8], menu: &[u8], stadium: usize, picture: &sluggers::Picture, top: usize, hint: Option<&str>) {
+    let [_, _, little, _, preview] = rows(stadium).map(|i| row(menu, i));
+    // the small picture has 16 colours and a light line around
+    let mut p = pictures::resize_rgba(picture, little.w, little.h);
+    for (i, c) in p.px.iter_mut().enumerate() {
+        let (x, y) = (i % little.w, i / little.w);
+        if x == 0 || y == 0 || x == little.w - 1 || y == little.h - 1 {
+            *c = [176, 176, 176, 255];
+        }
+    }
+    let raw: Vec<u16> = p.px.iter().map(|c| pictures::colour16(*c)).collect();
+    let map = pictures::fewer(&raw, 16);
+    let mut colours: Vec<u16> = map.values().copied().collect();
+    colours.sort_unstable();
+    colours.dedup();
+    let px: Vec<u8> = raw.iter().map(|v| colours.binary_search(&map[v]).unwrap() as u8).collect();
+    colours.resize(16, 0);
+    put(out, little.table, &colours.iter().flat_map(|c| c.to_be_bytes()).collect::<Vec<_>>());
+    put(out, little.pixels, &tiles(&px, little.w, little.h));
+    // the big one: a strip, compressed. It fills whole tiles
+    let high = SHOT.0 * PREVIEW.1 / PREVIEW.0;
+    let mut strip: Vec<[u8; 4]> = picture.px[top * SHOT.0..][..high * SHOT.0].to_vec();
+    if let Some(word) = hint {
+        label(&mut strip, SHOT.0, &Font::new(RAJDHANI), word);
+    }
+    let layer = |k: usize| pictures::resize8(&strip.iter().map(|c| c[k]).collect::<Vec<_>>(), SHOT.0, PREVIEW, Kind::Lanczos);
+    let l = [layer(0), layer(1), layer(2)];
+    let (w, h) = (align(preview.w, 8), align(preview.h, 8));
+    let px = (0..w * h).map(|i| {
+        let from = (i / w).min(PREVIEW.1 - 1) * PREVIEW.0 + (i % w).min(PREVIEW.0 - 1);
+        [l[0][from] as f64, l[1][from] as f64, l[2][from] as f64, 255.0]
+    });
+    put(out, preview.pixels, &pictures::compress(&Img { w, h, px: px.collect() }));
+}
+/// Mario Stadium of the older game has a night, but no picture of it: its own pictures, darker and blue.
+fn at_night(own: &mut [u8], menu: &[u8]) -> Res<()> {
+    let [_, _, little, text, preview] = rows(0).map(|i| row(menu, i));
+    // the game's own says "sun-drenched"
+    let (font, mut ink) = (Font::new(RAJDHANI), Ink::new(text.w, text.h));
+    for (line, base) in [("The beachside stadium", 17.0), ("under the night sky.", 40.0)] {
+        ink.write(&font, line, [text.w as f64 / 2.0, base], 20.0, 1.25, text.w as f64 - 6.0);
+    }
+    put(own, text.pixels, &tiles(&letters(&ink, &menu[text.table..text.table + 32], true), text.w, text.h));
+    let dark = |c: [u8; 4]| [c[0] as f64 * 0.30, c[1] as f64 * 0.36, c[2] as f64 * 0.52].map(|v| v as u8);
+    let table = menu[little.table..little.table + 32].chunks(2).flat_map(|c| {
+        let [r, g, b] = dark(colour_of(u16::from_be_bytes([c[0], c[1]])));
+        pictures::colour16([r, g, b, 255]).to_be_bytes()
+    });
+    put(own, little.table, &table.collect::<Vec<_>>());
+    let (w, h) = (align(preview.w, 8), align(preview.h, 8));
+    let mut p = sluggers::Picture::cmpr(&menu[preview.pixels..], w, h)?;
+    for c in &mut p.px {
+        let [r, g, b] = dark(*c);
+        *c = [r, g, b, 255];
+    }
+    label(&mut p.px, w, &font, "Day");
+    let px = p.px.iter().map(|c| c.map(f64::from)).collect();
+    put(own, preview.pixels, &pictures::compress(&Img { w, h, px }));
+    Ok(())
+}
+/// A solid colour of 16 bits.
+fn colour_of(v: u16) -> [u8; 4] {
+    if v & 0x8000 != 0 { [v >> 10, v >> 5, v, 31].map(|x| ((x & 31) * 255 / 31) as u8) } else { [v >> 8, v >> 4, v, 15].map(|x| (x & 15) as u8 * 17) }
+}
 /// One page: the block of the menu's file with other pictures in it. A place without a stadium stays empty.
-fn page(menu: &[u8], stadiums: &[(&Stadium, sluggers::Picture)]) -> Res<Vec<u8>> {
+fn page(menu: &[u8], stadiums: &[Shown]) -> Vec<u8> {
     let mut out = menu[BLOCK].to_vec();
     let font = Font::new(RAJDHANI);
     for (place, stadium) in ORDER.into_iter().enumerate() {
-        let [small, big, little, text, preview] = rows(stadium).map(|i| row(menu, i));
+        let [small, big, little, text, _] = rows(stadium).map(|i| row(menu, i));
         let table = |r: &Row| &menu[r.table..r.table + 32];
         let write = |r: &Row, dark: bool, lines: &[&str], size: f64, wide: f64, base: f64, step: f64| {
             let mut ink = Ink::new(r.w, r.h);
@@ -120,60 +216,33 @@ fn page(menu: &[u8], stadiums: &[(&Stadium, sluggers::Picture)]) -> Res<Vec<u8>>
             tiles(&letters(&ink, table(r), dark), r.w, r.h)
         };
         let s = stadiums.get(place);
-        let name = s.map_or("", |s| s.0.name);
+        let name = s.map_or("", |s| s.stadium.name);
         put(&mut out, small.pixels, &write(&small, false, &[name], 23.0, 1.0, 18.0, 0.0));
         put(&mut out, big.pixels, &write(&big, true, &[name], 22.0, 1.3, 18.0, 0.0));
-        put(&mut out, text.pixels, &write(&text, true, &s.map_or(["", ""], |s| s.0.face.text), 20.0, 1.25, 17.0, 23.0));
-        let Some((s, picture)) = s else {
+        put(&mut out, text.pixels, &write(&text, true, &s.map_or(["", ""], |s| s.stadium.face.text), 20.0, 1.25, 17.0, 23.0));
+        let Some(s) = s else {
             // clear
             put(&mut out, little.table, &[0; 32]);
             continue;
         };
-        // the small picture has 16 colours and a light line around
-        let mut p = pictures::resize_rgba(picture, little.w, little.h);
-        for (i, c) in p.px.iter_mut().enumerate() {
-            let (x, y) = (i % little.w, i / little.w);
-            if x == 0 || y == 0 || x == little.w - 1 || y == little.h - 1 {
-                *c = [176, 176, 176, 255];
-            }
-        }
-        let raw: Vec<u16> = p.px.iter().map(|c| pictures::colour16(*c)).collect();
-        let map = pictures::fewer(&raw, 16);
-        let mut colours: Vec<u16> = map.values().copied().collect();
-        colours.sort_unstable();
-        colours.dedup();
-        let px: Vec<u8> = raw.iter().map(|v| colours.binary_search(&map[v]).unwrap() as u8).collect();
-        colours.resize(16, 0);
-        put(&mut out, little.table, &colours.iter().flat_map(|c| c.to_be_bytes()).collect::<Vec<_>>());
-        put(&mut out, little.pixels, &tiles(&px, little.w, little.h));
-        // the big one: a strip, compressed. It fills whole tiles
-        let high = SHOT.0 * PREVIEW.1 / PREVIEW.0;
-        let strip: Vec<[u8; 4]> = picture.px[s.face.top * SHOT.0..][..high * SHOT.0].to_vec();
-        let layer = |k: usize| pictures::resize8(&strip.iter().map(|c| c[k]).collect::<Vec<_>>(), SHOT.0, PREVIEW, Kind::Lanczos);
-        let l = [layer(0), layer(1), layer(2)];
-        let (w, h) = (align(preview.w, 8), align(preview.h, 8));
-        let px = (0..w * h).map(|i| {
-            let from = (i / w).min(PREVIEW.1 - 1) * PREVIEW.0 + (i % w).min(PREVIEW.0 - 1);
-            [l[0][from] as f64, l[1][from] as f64, l[2][from] as f64, 255.0]
-        });
-        put(&mut out, preview.pixels, &pictures::compress(&Img { w, h, px: px.collect() }));
+        pictures_of(&mut out, menu, stadium, s.picture, s.top, s.hint);
     }
-    Ok(out)
+    out
 }
 /// Checksum over the picture of a stadium.
 pub fn digest(p: &sluggers::Picture) -> String {
     sha(p.px.as_flattened())[..16].into()
 }
 /// The picture of a stadium, from Super Sluggers' menu or drawn.
-pub fn shot(s: &Stadium, new: &sluggers::Disc) -> Res<sluggers::Picture> {
+pub fn shot(s: &Stadium, night: bool, new: &sluggers::Disc) -> Res<sluggers::Picture> {
     let p = match s.face.shot {
         Some(n) => {
-            let b = new.file(SHOTS, n)?;
+            let b = new.file(SHOTS, n + night as usize)?;
             let Some(list) = b.get(..4).and_then(|_| b.get(at(&b, 0)..)).filter(|l| l.len() > 32) else { return fault(format!("the picture of {}", s.name)) };
             Picture::read(list, 0).pixels(list)?
         }
         None => {
-            let (objects, textures) = park::read(&s.model(new)?, false)?;
+            let (objects, textures) = s.model(new, night)?;
             view::take(&objects, &textures, &TOYS, SHOT.0, SHOT.1)?
         }
     };
@@ -182,52 +251,126 @@ pub fn shot(s: &Stadium, new: &sluggers::Disc) -> Res<sluggers::Picture> {
 
 // ---- the mod ----
 
+/// A stadium in the day or at night.
+pub type Version = (&'static Stadium, bool);
+/// All versions that the mod needs: first the days, then the nights.
+pub fn versions(stadiums: &[&'static Stadium], nights: bool) -> Vec<Version> {
+    let night = stadiums.iter().filter(|s| nights && s.night).map(|s| (*s, true));
+    stadiums.iter().map(|s| (*s, false)).chain(night).collect()
+}
+/// The places in the menu, each in the day and at night. With `nights`, `PAIR` shares one. A stadium without a night shows its day.
+pub fn spots(stadiums: &[&'static Stadium], nights: bool) -> Vec<[Version; 2]> {
+    let find = |id: &str| stadiums.iter().find(|s| nights && s.id == id).copied();
+    let other = find(PAIR[0]).and(find(PAIR[1]));
+    let places = stadiums.iter().filter(|s| other.is_none_or(|o| o.id != s.id));
+    places.map(|s| [(*s, false), other.filter(|_| s.id == PAIR[0]).map_or((*s, nights && s.night), |o| (o, false))]).collect()
+}
+/// Rows of the game's table of lights: Mario Stadium in the day, and at night.
+const LIGHTS: [u8; 2] = [0, 7];
+/// The most files, and the most places.
+const FILES: usize = 16;
+const SPOTS: usize = 10;
+
 pub struct Pages {
-    /// The stadiums and their files, in the order of the places.
-    pub stadiums: Vec<(&'static Stadium, Entry)>,
+    /// The stadiums, each once.
+    pub stadiums: Vec<&'static Stadium>,
+    /// Their versions and files. The number of a file in the game is its place here, from 1.
+    files: Vec<(Version, Entry)>,
+    /// L changes between day and night.
+    pub nights: bool,
     /// Mario Stadium's own moving things, made invisible.
     pub things: Entry,
     /// Where the pictures of the game's own page are on the disc. Those of the new pages follow.
     pictures: u32,
     /// All music in one piece, in the order of the stadiums, each as long as the game's own.
     pub music: Option<Vec<u8>>,
-    /// Checksums of their pictures.
+    /// Checksums of the pictures of all versions.
     pub shots: Vec<String>,
 }
 impl Pages {
-    /// Puts the pictures into the store.
-    pub fn new(stadiums: Vec<(&'static Stadium, Entry)>, things: Entry, music: Option<Vec<u8>>, store: &mut Store, old: &Disc, new: &sluggers::Disc) -> Res<Pages> {
+    /// Puts the pictures into the store. `files`: those of `versions`.
+    pub fn new(
+        stadiums: &[&'static Stadium],
+        nights: bool,
+        files: Vec<Entry>,
+        things: Entry,
+        music: Option<Vec<u8>>,
+        store: &mut Store,
+        (old, new): (&Disc, &sluggers::Disc),
+    ) -> Res<Pages> {
         let menu = old.file(MENU)?;
         let ends = |i: usize, k: usize| at(&menu, LIST + 4 + 32 * i + k) + LIST;
         if ends(0, 4) != BLOCK.start || ends(31, 0) != BLOCK.end {
             return fault("the menu's pictures of the stadiums are at another place than expected");
         }
-        let shots = stadiums.iter().map(|s| Ok((s.0, shot(s.0, new)?))).collect::<Res<Vec<_>>>()?;
+        let files: Vec<(Version, Entry)> = versions(stadiums, nights).into_iter().zip(files).collect();
+        let shots = files.iter().map(|((s, night), _)| shot(s, *night, new)).collect::<Res<Vec<_>>>()?;
+        let spots = spots(stadiums, nights);
+        let picture = |v: &Version| &shots[files.iter().position(|f| f.0.0.id == v.0.id && f.0.1 == v.1).unwrap()];
+        let mut blocks = vec![];
+        for time in 0..1 + nights as usize {
+            // the page of the game. At night only Mario Stadium differs
+            let mut own = menu[BLOCK].to_vec();
+            if time == 1 {
+                at_night(&mut own, &menu)?;
+            }
+            blocks.push(own);
+            let shown: Vec<Shown> = spots
+                .iter()
+                .map(|s| {
+                    let differs = s[0].0.id != s[1].0.id || s[0].1 != s[1].1;
+                    Shown {
+                        stadium: s[time].0,
+                        top: if s[time].1 { s[time].0.face.night_top } else { s[time].0.face.top },
+                        picture: picture(&s[time]),
+                        hint: differs.then_some(["Night", "Day"][time]),
+                    }
+                })
+                .collect();
+            blocks.extend(shown.chunks(PLACES).map(|s| page(&menu, s)));
+        }
         let mut first = None;
-        for b in std::iter::once(Ok(menu[BLOCK].to_vec())).chain(shots.chunks(PLACES).map(|s| page(&menu, s))) {
-            let mut b = b?;
+        for mut b in blocks {
             b.resize(STEP, 0);
             let e = store.raw(&b);
             first.get_or_insert(e[2]);
         }
-        let shots = shots.iter().map(|s| digest(&s.1)).collect();
-        Ok(Pages { stadiums, things, pictures: first.unwrap(), music, shots })
+        let shots = shots.iter().map(digest).collect();
+        Ok(Pages { stadiums: stadiums.to_vec(), files, nights, things, pictures: first.unwrap(), music, shots })
     }
     /// The lines of the mod file that put the code into the game.
     pub fn lines(&self, disc: &Disc) -> Vec<String> {
         let made: Value = serde_json::from_str(include_str!("../data/pages.json")).expect("the code of the pages");
         let int = |v: &Value| v.as_u64().unwrap() as u32;
         let mut code = STANDARD.decode(made["code"].as_str().unwrap()).unwrap();
-        let n = self.stadiums.len();
+        let spots = spots(&self.stadiums, self.nights);
         let mut o = Out::default();
-        o.w(if self.music.is_some() { music::SIZE } else { 0 }).b(n).b(n.div_ceil(PLACES)).h(0);
-        for e in std::iter::once(&self.things).chain(self.stadiums.iter().map(|s| &s.1)) {
+        o.w(if self.music.is_some() { music::SIZE } else { 0 }).b(spots.len()).b(spots.len().div_ceil(PLACES)).b(self.nights as usize).b(0);
+        for e in std::iter::once(&self.things).chain(self.files.iter().map(|s| &s.1)) {
             e.iter().for_each(|w| {
                 o.w(*w as usize);
             });
         }
-        o.zeros(16 * (10 - n));
+        o.zeros(16 * (FILES - self.files.len()));
         o.w(self.pictures as usize);
+        // which file is in each place, in the day and at night
+        let number = |v: &Version| 1 + self.files.iter().position(|f| f.0.0.id == v.0.id && f.0.1 == v.1).unwrap();
+        for time in [0, 1] {
+            spots.iter().for_each(|s| {
+                o.b(number(&s[time]));
+            });
+            o.zeros(SPOTS - spots.len());
+        }
+        // the music and the lights of each file. Number 0 is the game's own stadium
+        let tune = |v: &Version| 1 + self.stadiums.iter().position(|s| s.id == v.0.id).unwrap();
+        for one in [&tune as &dyn Fn(&Version) -> usize, &|v| LIGHTS[v.1 as usize] as usize] {
+            o.b(0);
+            self.files.iter().for_each(|f| {
+                o.b(one(&f.0));
+            });
+            o.zeros(FILES - self.files.len());
+        }
+        o.zeros(2);
         let fill = int(&made["fill"]) as usize;
         assert_eq!(code.len(), fill + o.len(), "the code of the pages and its tables");
         code[fill..].copy_from_slice(&o.0);
@@ -236,7 +379,7 @@ impl Pages {
         for h in made["hooks"].as_array().unwrap() {
             let (at, original, new) = (int(&h[0]), int(&h[1]), int(&h[2]));
             assert_eq!(u32be(&disc.dol, disc.place(at)), original, "the game's program");
-            // the last two are for the music
+            // two are for the music
             if !MUSIC_HOOKS.contains(&at) || self.music.is_some() {
                 lines.push(crate::pack::memory(disc, at, &new.to_be_bytes()));
             }
@@ -245,7 +388,7 @@ impl Pages {
     }
     /// The number of the stadium with tall grass, if it is there.
     pub fn tall_grass(&self) -> Option<u32> {
-        self.stadiums.iter().position(|s| s.0.tall_grass).map(|i| i as u32 + 1)
+        self.files.iter().position(|f| f.0.0.tall_grass).map(|i| i as u32 + 1)
     }
 }
 /// A stream is opened, and it starts.
@@ -266,14 +409,30 @@ mod tests {
         const { assert!(STEP >= BLOCK.end - BLOCK.start) };
         // the hooks: inside the code, and out of it only to known places
         let at = made["at"].as_u64().unwrap() as u32;
-        assert!(at as usize + code.len() <= 0x8003B5B0);
+        assert!(at as usize + code.len() <= 0x8003F23C);
         for h in made["hooks"].as_array().unwrap() {
             let (from, new) = (h[0].as_u64().unwrap() as u32, h[2].as_u64().unwrap() as u32);
             let to = from.wrapping_add((((new & 0x3FFFFFC) << 6) as i32 >> 6) as u32);
             assert!((at..at + code.len() as u32).contains(&to));
         }
         assert!(MUSIC_HOOKS.iter().enumerate().all(|(i, h)| made["hooks"][3 + i][0] == *h));
-        assert_eq!(made["hooks"].as_array().unwrap().len(), 5);
+        assert_eq!(made["hooks"].as_array().unwrap().len(), 7);
+    }
+    #[test]
+    fn day_and_night_share_a_place() {
+        let all: Vec<&'static Stadium> = crate::stadium::ALL.iter().collect();
+        let name = |v: &Version| format!("{}{}", v.0.id, if v.1 { " at night" } else { "" });
+        assert_eq!(versions(&all, false).len(), 10);
+        assert_eq!(versions(&all, true).len(), FILES, "six of them have a night");
+        assert!(spots(&all, false).len() == SPOTS && spots(&all, false).iter().all(|s| name(&s[0]) == name(&s[1])));
+        let s = spots(&all, true);
+        assert_eq!(s.len(), 9);
+        assert!(s.iter().any(|s| name(&s[0]) == "bowser-jr-playroom" && name(&s[1]) == "bowser-castle"));
+        assert!(s.iter().any(|s| name(&s[0]) == "daisy-cruiser" && name(&s[1]) == "daisy-cruiser at night"));
+        assert!(s.iter().any(|s| name(&s[0]) == "toy-field" && name(&s[1]) == "toy-field"));
+        // alone, each of the pair keeps a place of its own
+        let one: Vec<&'static Stadium> = all.into_iter().filter(|s| s.id == PAIR[1]).collect();
+        assert_eq!(spots(&one, true).iter().map(|s| s.each_ref().map(name)).collect::<Vec<_>>(), [["bowser-castle", "bowser-castle"]]);
     }
     #[test]
     fn pictures_have_the_order_of_the_game() {

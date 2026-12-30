@@ -28,7 +28,7 @@ ROOT, ROOT_SIZE, ENTRY = 0x817FD5C0, 0x400, 0x80  # the root block, see root.s
 MAIN_LOOP = 0x800092D4  # here one hook has two jobs, see boot.s
 LINK_END = 0x80071930  # the last instruction of OSLink
 FIRST_MODULE_HOOK = 64  # numbers below are handled by page.c
-PAGES_AT, PAGES_END = 0x8003AFB8, 0x8003B5B0  # room for pages.s: a task that the game never starts, behind the code for the tall grass
+PAGES_AT, PAGES_END = 0x8003E8D8, 0x8003F23C  # room for pages.s: a task for the memory card that the game never starts
 # where the game calls pages.s: address, original instruction, new one, its target
 PAGE_HOOKS = [
     [0x800625A4, 0x9421FFF0, 0x48000000, "on_code"],
@@ -36,6 +36,8 @@ PAGE_HOOKS = [
     [0x800A70FC, 0x7C781B78, 0x48000000, "on_file"],
     [0x800A8D4C, 0x93BE0718, 0x48000000, "on_music"],
     [0x800A89F8, 0x4BFCF7C9, 0x48000001, "on_play"],
+    [0x8001CC0C, 0x88E30009, 0x48000001, "on_lights"],
+    [0x8001CEBC, 0x88C30009, 0x48000001, "on_lights"],
 ]
 # what pages.s uses of the game
 GAME = dict(

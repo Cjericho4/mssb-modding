@@ -478,7 +478,7 @@ pub fn assemble(rows: &[Row], rule: Rule, one_yoshi: bool, bin: &[u8], menu: Opt
         }
     }
     if let Some(Parks::Pages(p)) = parks {
-        names.extend(p.stadiums.iter().map(|s| s.0.name));
+        names.extend(p.stadiums.iter().map(|s| s.name));
         lines.extend(p.lines(disc));
         if let Some(n) = p.tall_grass() {
             lines.extend(marker(disc, Some(n)));
