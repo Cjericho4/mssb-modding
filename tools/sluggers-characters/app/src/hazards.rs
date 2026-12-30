@@ -241,8 +241,24 @@ fn some(t: &[u8], wanted: &[usize]) -> Res<Vec<u8>> {
     }
     Ok(o.0)
 }
-/// The file with the hazards of a stadium. None: it has none.
-pub fn file(s: &Stadium, night: bool, disc: &sluggers::Disc, old: &baseball::Disc) -> Res<Option<Vec<u8>>> {
+/// For the flames of the glowing lines: how many pieces they have. For each piece, where its texture points are in the park, how many there are,
+/// what is one width of the picture, and the points as they are at the start.
+fn flames(park: &[u8]) -> Res<Vec<u8>> {
+    let pieces = park::last_coords(park)?;
+    let mut o = Out::default();
+    o.w(pieces.len());
+    for (place, places, points) in pieces {
+        let one = 1 << places;
+        if points.iter().any(|p| p[0] as i32 + one > i16::MAX as i32) {
+            return fault("the glowing lines cannot move so far");
+        }
+        o.w(place).w(points.len()).w(one as usize);
+        o.bytes(&points.iter().flatten().flat_map(|v| v.to_be_bytes()).collect::<Vec<_>>());
+    }
+    Ok(o.0)
+}
+/// The file with the hazards of a stadium. None: it has none. `park`: the finished file of the stadium.
+pub fn file(s: &Stadium, night: bool, disc: &sluggers::Disc, old: &baseball::Disc, park: &[u8]) -> Res<Option<Vec<u8>>> {
     let Some((kind, list)) = models(s, night) else { return Ok(None) };
     let mut all: Option<(Vec<Object>, Vec<u8>)> = None;
     let mut ends = vec![];
@@ -288,6 +304,9 @@ pub fn file(s: &Stadium, night: bool, disc: &sluggers::Disc, old: &baseball::Dis
     if s.id == "bowser-castle" {
         parts.push(some(&old.effects()?, &BLAST)?);
     }
+    if s.glowing_lines() {
+        parts.push(flames(park)?);
+    }
     let mut o = Out::default();
     o.zeros(align(4 * parts.len(), 32));
     for (i, p) in parts.iter().enumerate() {
@@ -316,6 +335,30 @@ mod tests {
                 assert_eq!(b[from + place] >> 2, 18, "a branch");
             }
         }
+    }
+    #[test]
+    fn flames_know_their_texture_points() {
+        let corner = |p: u32| [p, 0, p, 0, 0, 0, 0, 0, 0, 0];
+        let part = park::Part { mode: 0x79, shadow: false, ops: vec![0], masks: vec![false], tex: vec![0], tris: vec![[0, 1, 2].map(corner)] };
+        let points = vec![[0.0, 0.0, 0.0], [9.0, 0.0, 0.0], [0.0, 0.0, 9.0]];
+        let park = |far: f64| {
+            let o =
+                Object { parts: vec![part.clone()], points: points.clone(), colour_format: 0, colours: vec![[255; 2]], coords: vec![vec![[-2.0, 0.0], [far, 0.5], [1.0, 1.0]]] };
+            let made = park::convert(&o, &[(&part, part.tris.clone())], 200).unwrap().remove(0);
+            let mut f = Out::default();
+            f.zeros(64);
+            let from = f.bytes(&park::geometry(&[("o0c0".into(), &made.data), ("o1c1".into(), &made.data)]));
+            f.put32(12, from);
+            f.0
+        };
+        let (file, one) = (park(3.0), 4096);
+        let b = flames(&file).unwrap();
+        // one piece: that of the first object does not count
+        assert_eq!((at(&b, 0), at(&b, 8), at(&b, 12), b.len()), (1, 3, one, 16 + 12));
+        assert_eq!(file[at(&b, 4)..][..12], b[16..]);
+        assert_eq!(i16::from_be_bytes([b[16], b[17]]), -2 * one as i16);
+        // there must be room for one more width
+        assert!(flames(&park(7.5)).is_err());
     }
     #[test]
     fn only_some_stadiums_have_hazards() {

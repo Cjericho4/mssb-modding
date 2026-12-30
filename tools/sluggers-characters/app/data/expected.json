@@ -35,7 +35,7 @@
     "yoshi-park": { "file": "73c1d39413ef48e8", "music": "e7158757f0ed82b8", "picture": "bf573ec4d02450fc", "night_file": "698c53349b74febc", "night_picture": "fb77ed4e49e5011f" },
     "peach-ice-garden": { "file": "c1df6dc419cc0317", "music": "59fc6466fa64b197", "picture": "4f35b246795c18de", "night_file": "068e6fba996a353b", "night_picture": "3787ba70dd519b87" },
     "dk-jungle": { "file": "a98569946b3e675d", "music": "8773ecacdfc80d1b", "picture": "9e108a664da47da2", "night_file": "1cfa551f68fad192", "night_picture": "5f31178b7d724652" },
-    "luigis-mansion": { "file": "f9e2267f10923ef2", "music": "d75dead224601b15", "picture": "33e98b7276bd9344" },
+    "luigis-mansion": { "file": "bb25329ec0e580f6", "file_2.2.0": "f9e2267f10923ef2", "music": "d75dead224601b15", "picture": "33e98b7276bd9344" },
     "daisy-cruiser": { "file": "6adc99ba78d6f2c1", "music": "a0955ab911c82343", "picture": "0b4745d581235a67", "night_file": "1a85baa606b7a633", "night_picture": "ff1951905b930997" },
     "bowser-jr-playroom": { "file": "d073e34b6416309b", "music": "9c8fd918f8a7ad89", "picture": "38a7437e2a0bd431" },
     "toy-field": { "file": "0f92630c7e3d3970", "file_2.2.0": "8c741dc000aebaee", "music": "9dd41b9be024921c", "picture": "dda74e8b09a549ae" }

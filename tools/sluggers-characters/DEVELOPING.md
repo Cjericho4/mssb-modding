@@ -196,6 +196,7 @@ Luigi's Mansion (`...Luigi`, 0x802F8804 to 0x802FA518) and Daisy Cruiser (`...Da
 
 | What | Super Sluggers | Here |
 |---|---|---|
+| The foul lines and batter's boxes | file 146, drawn with number 68. Its picture runs along the lines once in 250 frames | the last object of the park, so they are there without hazards too. `glow` moves the texture points. Not with `--stadium`: that keeps the mod of 2.2.0 |
 | Graves | eight. Ball or fielder: 30 frames flickering, then gone; 60 frames later the ghost waits until the ball is within 10 m. All are back in the next half inning | the same |
 | Ghosts | in 66 of 100 cases, after 12 to 30 frames, 2 m in front of the fielder with the ball, else of the nearest one. He is frightened for 90 frames and loses the ball; the ghost goes up. Three kinds, each once at a time. Not for Boo and King Boo | the same, but this game has no frightened players: he falls over. Four poses for each ghost |
 | Tables (day) | ten, in one of five orders for each half inning. From above the ball goes up again, with at most 0.5; from the side it bounces off. Fielders break them | the same, with four poses |

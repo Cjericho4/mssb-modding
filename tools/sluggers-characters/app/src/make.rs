@@ -463,8 +463,8 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
             let things = stadium::clear_props(&b.props()?)?;
             let things = store.add(&things, &lzss::pack(&things));
             let mut files = vec![];
-            for ((p, night), file) in versions.iter().zip(&parked) {
-                let hazards = if o.hazards { hazards::file(p, *night, &s, &b)? } else { None };
+            for (((p, night), file), park) in versions.iter().zip(&parked).zip(&parks) {
+                let hazards = if o.hazards { hazards::file(p, *night, &s, &b, &park.file)? } else { None };
                 files.push((*file, hazards.map(|h| store.add(&h, &lzss::pack(&h)))));
             }
             let mut p = Pages::new(l, nights, files, things, music, &mut store, (&b, &s))?;

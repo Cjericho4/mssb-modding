@@ -45,6 +45,9 @@ impl Stadium {
         self.face.night_top = top;
         self
     }
+    pub fn glowing_lines(&self) -> bool {
+        self.directory == 13
+    }
     /// Its model: the objects and their pictures.
     pub fn model(&self, disc: &sluggers::Disc, night: bool) -> Res<(Vec<Object>, Vec<u8>)> {
         let (objects, textures) = park::read(&disc.file(self.directory, night as usize)?, false)?;
@@ -56,6 +59,8 @@ impl Stadium {
     }
 }
 const NIGHT_SKY: (usize, usize) = (137, 159);
+/// The foul lines and batter's boxes of Luigi's Mansion are blue flames, a thing of their own. All other stadiums have them in their model.
+const GLOWING_LINES: (usize, usize) = (137, 146);
 /// One place in the menu of Super Sluggers: the first is there in the day, the second at night.
 pub const PAIR: [&str; 2] = ["bowser-jr-playroom", "bowser-castle"];
 pub const ALL: [Stadium; 10] = [
@@ -117,11 +122,16 @@ impl Made {
     }
 }
 
-/// Makes the park, in the day or at night. `as_before`: with the ground as in version 2.2.0, see `ground::convert`. Only Toy Field differs.
+/// Makes the park, in the day or at night. `as_before`: with the ground as in version 2.2.0, see `ground::convert`. Only Toy Field
+/// and the stadium with `glowing_lines` differ.
 pub fn make(s: &Stadium, night: bool, new: &sluggers::Disc, old: &Disc, as_before: bool, say: Say) -> Res<Made> {
     let tell = |m: &str| if say(0, 1, m) { Ok(()) } else { Err(Fail::Stopped) };
     tell("reading the stadium")?;
-    let (mut objects, textures) = s.model(new, night)?;
+    let (mut objects, mut textures) = s.model(new, night)?;
+    if s.glowing_lines() && !as_before {
+        // the last object: light on top of the finished field. `hazards::file` looks for it there
+        (objects, textures) = park::join((objects, textures), park::read(&new.file(GLOWING_LINES.0, GLOWING_LINES.1)?, false)?)?;
+    }
     park::raise_markings(&mut objects);
     if s.tall_grass {
         sight::skip_clear(&mut objects, &textures)?;

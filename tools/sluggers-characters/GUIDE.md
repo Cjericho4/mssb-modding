@@ -184,7 +184,7 @@ Tick any of the ten stadiums of Super Sluggers under *Stadiums*, above *Build th
 - Rio's option for a night in Mario Stadium does nothing on the new pages.
 - For the game, and so for Rio's statistics, a new stadium is Mario Stadium. If Rio starts a match by itself, without the menu, it can only take the original stadiums.
 - The game has little room. The program makes the pictures of most stadiums a little coarser until they fit. Wario City, DK Jungle, Luigi's Mansion and Bowser Jr. Playroom lose the most.
-- In Luigi's Mansion, the drop spot of a fly ball is shown on top of the tall grass.
+- In Luigi's Mansion, the drop spot of a fly ball is shown on top of the tall grass. Its foul lines and batter's boxes are blue flames. They move only with the hazards.
 - The field of Toy Field was 15 cm too high in version 2.2.0, and in our tests a ball once stayed there that nobody fetched, so the play did not end. On a page this is repaired. Other things may still be wrong in Toy Field.
 - The stadiums, their nights, their hazards and their music change the match code. Everybody in an online game needs **the same set of stadiums**, not only the one that is played. The order in which they are chosen does not matter. A mod with pages does not play with a mod of version 2.2.0 that has a stadium.
 

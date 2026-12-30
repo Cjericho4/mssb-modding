@@ -739,6 +739,23 @@ pub fn geometry(items: &[(String, &[u8])]) -> Vec<u8> {
     }
     o.0
 }
+/// The first texture points of the last object of a park in the older game's form, which may be in several pieces. For each piece: where they are
+/// in the file, how many places they have, and the points.
+pub fn last_coords(file: &[u8]) -> Res<Vec<(usize, u32, Vec<[i16; 2]>)>> {
+    let from = at(file, 12);
+    let g = part(file, from)?;
+    let items: Vec<(usize, &[u8])> = (0..at(g, 12)).map(|i| (at(g, 0x14 + 8 * i), &g[at(g, 0x18 + 8 * i)..][..16])).collect();
+    let object = |name: &[u8]| name.split(|c| *c == b'c').next().unwrap().to_vec();
+    let Some(last) = items.last().map(|i| object(i.1)) else { return Err(cut()) };
+    let pieces = items.iter().filter(|i| object(i.1) == last);
+    pieces
+        .map(|(item, _)| {
+            let (start, form) = (item + at(g, item + 0x44), at(g, item + 0x48));
+            let b = g.get(start..start + 4 * (form >> 16)).ok_or_else(cut)?;
+            Ok((from + start, form as u32 >> 8 & 15, b.as_chunks::<4>().0.iter().map(|c| [i16::from_be_bytes([c[0], c[1]]), i16::from_be_bytes([c[2], c[3]])]).collect()))
+        })
+        .collect()
+}
 /// A skeleton: per bone the number of its object (0xFFFF: none), whether it catches shadows, and its place.
 pub fn actor(bones: &[(usize, bool, [f64; 3])], name: &str) -> Vec<u8> {
     let n = bones.len();

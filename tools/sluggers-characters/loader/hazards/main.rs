@@ -39,6 +39,7 @@ use mini::*;
 //@ checkCollision 0x8063F9A8
 //@ hold_ball 0x806456B4
 //@ shake 0x80653EE4
+//@ storeCache 0x8006E8C4
 //@ readPictures 0x800C0770
 //@ newEffect 0x80033A24
 //@ bombBlast 0x8078680C
@@ -66,6 +67,7 @@ extern "C" {
     fn angle_xy(x: f32, y: f32) -> f32; // from the x axis
     fn hold_ball(); // it stays where it is, as in one of the game's plants, until ballFree
     fn shake(); // the camera
+    fn storeCache(p: u32, size: u32);
     fn readPictures(file: u32);
     fn newEffect(update: u32, order: i32, kind: i32, particles: i32, all: i32, id: u32) -> *mut u32;
     // the bomb of the minigame Piranha Panic
@@ -140,6 +142,7 @@ const BALL_STATE: u32 = BALL + 0x1BC9; // 0 hit, 1 held, 2 thrown, 3 loose
 const BALL_DEAD: u32 = BALL + 0x1BD1;
 const BALL_ROLLS: u32 = BALL + 0x1BE4;
 const BALL_TOUCHED: u32 = BALL + 0x1BF1; // the ball has hit something of the stadium in this play
+const PARK_FILE: u32 = 0x8036_E54C;
 const LOGIC: u32 = 0x8089_298C;
 const AT_BAT: u32 = LOGIC + 4; // the team
 const BATTER: u32 = LOGIC + 0xDC; // per team
@@ -319,7 +322,7 @@ unsafe extern "C" fn load(file: *mut u32, what: u32) {
         jungle_load(file);
         (*obj(0)).update = jungle as u32;
     } else if kind == MANSION {
-        mansion_load();
+        mansion_load(file, models);
         (*obj(0)).update = mansion as u32;
     } else {
         ship_load();
@@ -2699,7 +2702,31 @@ fn grave_place(i: u32) -> (f32, f32) {
         (25.0, 48.0)
     }
 }
-unsafe fn mansion_load() {
+/// The flames of the foul lines and batter's boxes run once along their picture in 250 frames. `list`: see `flames` in hazards.rs. The lines
+/// belong to the park, so they are there without this code too.
+unsafe fn glow(me: *mut Obj) {
+    let clock = if (*me).m3 >= 249 { 0 } else { (*me).m3 + 1 };
+    (*me).m3 = clock;
+    let mut at = (*me)._more0 as u32;
+    let mut pieces = u32at(at);
+    at = at + 4;
+    while pieces != 0 {
+        let (first, count) = (u32at(PARK_FILE) + u32at(at), u32at(at + 4));
+        let by = (clock as f32 * u32at(at + 8) as i32 as f32 * 0.004) as i32 as u32;
+        at = at + 12;
+        let mut i = 0;
+        while i < count {
+            // two numbers of 16 bits. The first moves and stays below 0x8000
+            put32(first + 4 * i, u32at(at + 4 * i) + (by << 16));
+            i = i + 1;
+        }
+        storeCache(first, 4 * count);
+        at = at + 4 * count;
+        pieces = pieces - 1;
+    }
+}
+unsafe fn mansion_load(file: *mut u32, models: u32) {
+    (*obj(0))._more0 = (file as u32 + *file.add(2 + 2 * models as usize)) as i32;
     let mut i = 0;
     while i < 8 {
         let (o, (x, z)) = (obj(GRAVE + i), grave_place(i));
@@ -2729,6 +2756,7 @@ unsafe extern "C" fn mansion(me: *mut Obj) {
     if new != 0 {
         mansion_new(new);
     }
+    glow(me);
     let mut i = 0;
     while i < 8 {
         grave(obj(GRAVE + i));
