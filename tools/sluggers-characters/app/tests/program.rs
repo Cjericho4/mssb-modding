@@ -381,9 +381,9 @@ fn part(out: &Path, change: impl FnOnce(&mut Order)) -> Result<Value, String> {
     make::build(&o, &|_, _, _| true).map_err(|e| e.to_string())
 }
 /// The match code with two made-up sounds for Funky Kong: the same on every computer.
-const EDITED: &str = "2059D4E3";
+const EDITED: &str = "518667E1";
 /// All 17 characters without a stadium.
-const PLAIN: &str = "78ABB1C4";
+const PLAIN: &str = "18F926DC";
 /// The fixed rule: without changed sounds the match codes of this version stay, whatever way the sounds go. Then changed ones.
 #[test]
 #[ignore = "needs your own discs"]
@@ -470,7 +470,7 @@ fn a_stadium_with_a_page_and_one_without() {
     let toy = || vec![stadium::find("toy-field").unwrap()];
     // toy-field is the quickest: its pictures need no work
     let page = build(Stadiums::Pages(toy()), true);
-    assert_eq!((&page["stadium"], &page["stadiums"][0], &page["match_code"]), (&Value::Null, &Value::from("Toy Field"), &Value::from("B9D0B112")));
+    assert_eq!((&page["stadium"], &page["stadiums"][0], &page["match_code"]), (&Value::Null, &Value::from("Toy Field"), &Value::from("33411D6D")));
     assert!(out.join("Custom characters (mod files)/music.adp").exists() && !out.join("Custom characters (mod files)/props.bin").exists());
     // the way of 2.2.0, with its match code
     let instead = build(Stadiums::Instead(toy()[0]), true);

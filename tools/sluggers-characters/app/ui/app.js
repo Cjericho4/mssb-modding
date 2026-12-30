@@ -200,7 +200,7 @@ $('build').onclick = run(async () => {
   for (const n of r.notes) parts.push(make('p', n, { className: 'bad' }));
   if (r.differs_from_reference.length) parts.push(make('p', 'These differ from the reference of this version: ' + r.differs_from_reference.join(', ') + '. Playing alone is fine.', { className: 'bad' }));
   for (const w of r.warnings) parts.push(make('p', w, { className: 'bad' }));
-  parts.push(make('strong', 'Next, in Project Rio'), bullets(['Options, Configuration, Paths, Add: this folder.', 'Start the second "Mario Superstar Baseball". Its maker begins with "with".', 'Mods in the main menu has the settings.', 'On the team screen, X shows the second page. L changes the colour of Kritter and Yoshi.', 'On Select Ball Park, Down shows the new stadiums, and L changes between day and night.', '"No Game Mode" only. Never ranked or league games.']), make('p', KEEP));
+  parts.push(make('strong', 'Next, in Project Rio'), bullets(['Options, Configuration, Paths, Add: this folder.', 'Start the second "Mario Superstar Baseball". Its maker begins with "with".', 'Mods in the main menu has the settings.', 'On the team screen, X shows the second page. L changes the colour of Kritter and Yoshi.', 'On Select Ball Park, Down shows the new stadiums, Y changes between day and night, and X switches the hazards off.', '"No Game Mode" only. Never ranked or league games.']), make('p', KEEP));
   result('The mod is ready', parts, r.folder);
 });
 $('remove').onclick = run(async () => {

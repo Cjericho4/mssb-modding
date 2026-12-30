@@ -5,12 +5,12 @@
 # has a night has two of them. Only an exhibition game in stadium 0 in the day looks at it. So demos, challenge mode, minigames, Toy Field
 # and practice always get their own.
 #
-# L changes all pages between day and night. On the first page only Mario Stadium has a night: the game has it for its minigames, and plays a
+# Y changes all pages between day and night (loader/menu shows which one it is, and has X for the hazards). On the first page only Mario Stadium has a night: the game has it for its minigames, and plays a
 # normal match in it if VARIANT is 1. Rio's code "Nighttime Mario Stadium" does the same.
 #
 # Seven places of main.dol are hooked. None of them is used by the loader or by Rio's own codes:
 #   on_code   every step of the menu goes through here: chosen, cursor moved
-#   on_frame  once per frame, between reading the controllers and the game's tasks: up, down and L, and the pictures of a page
+#   on_frame  once per frame, between reading the controllers and the game's tasks: up, down and Y, and the pictures of a page
 #   on_file   every file that the game loads: other entries for the stadium, its moving things and its sounds. on_things sets up its hazards
 #   on_music  every stream that the game opens: the right part of the music file of Mario Stadium
 #   on_play   the game starts a stream that it has opened: the same once more
@@ -465,7 +465,7 @@ wait:	# for a button, while nothing moves
 	lbz 6,pages_last-vars(31)
 	lbz 28,night-vars(31)
 	lbz 5,nights-vars(31)
-	andi. 0,4,0x40                  # L
+	andi. 0,4,0x800                 # Y
 	beq 8f
 	cmpwi 5,0
 	beq 8f
@@ -544,7 +544,7 @@ fill:	# the rest is for the program
 music:	.long 0                         # length of a piece of music
 count:	.byte 0                         # places with a stadium
 pages_last: .byte 0                     # new pages
-nights:	.byte 0                         # 1 = L changes to the night
+nights:	.byte 0                         # 1 = Y changes to the night
 	.balign 4
 tables:	.space 17*16                    # the things of Mario Stadium, invisible; then the files of the stadiums
 hazards: .space 16*16                   # the moving things of each file, if it has hazards

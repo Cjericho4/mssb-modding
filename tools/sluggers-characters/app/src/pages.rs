@@ -112,32 +112,9 @@ struct Shown<'a> {
     picture: &'a sluggers::Picture,
     /// The first row of its strip.
     top: usize,
-    /// What L changes to.
-    hint: Option<&'static str>,
-}
-/// A dark label with a button of the controller and a word, in the upper right corner of a strip.
-fn label(strip: &mut [[u8; 4]], w: usize, font: &Font, word: &str) {
-    const WIDE: usize = 96;
-    const HIGH: usize = 28;
-    let (left, top) = (w - WIDE - 26, 28);
-    let (mut button, mut text) = (Ink::new(WIDE, HIGH), Ink::new(WIDE, HIGH));
-    button.write(font, "L", [18.0, 20.5], 20.0, 1.2, 20.0);
-    text.write(font, word, [62.0, 20.5], 21.0, 1.15, 60.0);
-    for y in 0..HIGH {
-        for x in 0..WIDE {
-            let p = &mut strip[(top + y) * w + left + x];
-            // the button is a light plate with a dark letter
-            let plate = (6..30).contains(&x) && (5..HIGH - 5).contains(&y);
-            let i = y * WIDE + x;
-            for v in p.iter_mut().take(3) {
-                let under = if plate { 215.0 } else { *v as f64 * 0.3 };
-                *v = (under + (15.0 - under) * button.px[i] + (255.0 - under) * text.px[i]).clamp(0.0, 255.0) as u8;
-            }
-        }
-    }
 }
 /// The small picture and the preview of the place that belongs to this stadium of the game. `top`: the first row of the strip.
-fn pictures_of(out: &mut [u8], menu: &[u8], stadium: usize, picture: &sluggers::Picture, top: usize, hint: Option<&str>) {
+fn pictures_of(out: &mut [u8], menu: &[u8], stadium: usize, picture: &sluggers::Picture, top: usize) {
     let [_, _, little, _, preview] = rows(stadium).map(|i| row(menu, i));
     // the small picture has 16 colours and a light line around
     let mut p = pictures::resize_rgba(picture, little.w, little.h);
@@ -158,10 +135,7 @@ fn pictures_of(out: &mut [u8], menu: &[u8], stadium: usize, picture: &sluggers::
     put(out, little.pixels, &tiles(&px, little.w, little.h));
     // the big one: a strip, compressed. It fills whole tiles
     let high = SHOT.0 * PREVIEW.1 / PREVIEW.0;
-    let mut strip: Vec<[u8; 4]> = picture.px[top * SHOT.0..][..high * SHOT.0].to_vec();
-    if let Some(word) = hint {
-        label(&mut strip, SHOT.0, &Font::new(RAJDHANI), word);
-    }
+    let strip = &picture.px[top * SHOT.0..][..high * SHOT.0];
     let layer = |k: usize| pictures::resize8(&strip.iter().map(|c| c[k]).collect::<Vec<_>>(), SHOT.0, PREVIEW, Kind::Lanczos);
     let l = [layer(0), layer(1), layer(2)];
     let (w, h) = (align(preview.w, 8), align(preview.h, 8));
@@ -192,7 +166,6 @@ fn at_night(own: &mut [u8], menu: &[u8]) -> Res<()> {
         let [r, g, b] = dark(*c);
         *c = [r, g, b, 255];
     }
-    label(&mut p.px, w, &font, "Day");
     let px = p.px.iter().map(|c| c.map(f64::from)).collect();
     put(own, preview.pixels, &pictures::compress(&Img { w, h, px }));
     Ok(())
@@ -225,7 +198,7 @@ fn page(menu: &[u8], stadiums: &[Shown]) -> Vec<u8> {
             put(&mut out, little.table, &[0; 32]);
             continue;
         };
-        pictures_of(&mut out, menu, stadium, s.picture, s.top, s.hint);
+        pictures_of(&mut out, menu, stadium, s.picture, s.top);
     }
     out
 }
@@ -278,7 +251,7 @@ pub struct Pages {
     pub stadiums: Vec<&'static Stadium>,
     /// Their versions and files. The number of a file in the game is its place here, from 1.
     files: Vec<(Version, Files)>,
-    /// L changes between day and night.
+    /// Y changes between day and night.
     pub nights: bool,
     /// Mario Stadium's own moving things, made invisible.
     pub things: Entry,
@@ -321,15 +294,7 @@ impl Pages {
             blocks.push(own);
             let shown: Vec<Shown> = spots
                 .iter()
-                .map(|s| {
-                    let differs = s[0].0.id != s[1].0.id || s[0].1 != s[1].1;
-                    Shown {
-                        stadium: s[time].0,
-                        top: if s[time].1 { s[time].0.face.night_top } else { s[time].0.face.top },
-                        picture: picture(&s[time]),
-                        hint: differs.then_some(["Night", "Day"][time]),
-                    }
-                })
+                .map(|s| Shown { stadium: s[time].0, top: if s[time].1 { s[time].0.face.night_top } else { s[time].0.face.top }, picture: picture(&s[time]) })
                 .collect();
             blocks.extend(shown.chunks(PLACES).map(|s| page(&menu, s)));
         }
@@ -440,6 +405,18 @@ mod tests {
         }
         assert!(MUSIC_HOOKS.iter().enumerate().all(|(i, h)| made["hooks"][3 + i][0] == *h));
         assert_eq!(made["hooks"].as_array().unwrap().len(), 7);
+    }
+    /// `loader/menu` looks into the tables behind the code, to show the day or the night.
+    #[test]
+    fn the_menu_knows_where_the_tables_are() {
+        let made: Value = serde_json::from_str(include_str!("../data/pages.json")).unwrap();
+        let code = STANDARD.decode(made["code"].as_str().unwrap()).unwrap();
+        let (at, fill) = (made["at"].as_u64().unwrap() as usize, made["fill"].as_u64().unwrap() as usize);
+        assert_eq!(at + fill, 0x8003EFD0);
+        assert!(include_str!("../../loader/menu/main.rs").contains("const TABLES: u32 = 0x8003_EFD0;"));
+        // 24 bytes before: the place of Mario Stadium on the disc, 48 before: the page, which is 0
+        assert_eq!((u32be(&code, fill - 24), u32be(&code, fill - 48)), (0x06CFD000, 0));
+        assert_eq!(code.len(), fill + 8 + 17 * 16 + FILES * 16 + 4 + 2 * SPOTS + 17 + 17 + 2);
     }
     #[test]
     fn day_and_night_share_a_place() {

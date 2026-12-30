@@ -30,7 +30,7 @@ This file is complete: you do not need the web. `sluggers-characters agent-guide
 - *Mods* in the main menu of the game has the settings: who can be picked twice, and whether all Yoshis count as one. They do not change the match code.
 - New characters cannot be captains. RetroAchievements hardcore mode switches the mod off.
 - In Rio itself, fielding and dives with the new hitboxes were not tested.
-- The new stadiums are on extra pages of *Select Ball Park*: Down and Up change the page, L changes between day and night. The game's own stadiums stay, and its Mario Stadium gets a night. Six of the new ones have a night; Bowser Jr. Playroom (day) and Bowser Castle (night) share a place. All but Mario Stadium and Toy Field have their hazards of Super Sluggers. For Rio's statistics each of them is Mario Stadium.
+- The new stadiums are on extra pages of *Select Ball Park*: Down and Up change the page, Y changes between day and night, X switches the hazards off and on. The game's own stadiums stay, and its Mario Stadium gets a night. Six of the new ones have a night; Bowser Jr. Playroom (day) and Bowser Castle (night) share a place. All but Mario Stadium and Toy Field have their hazards of Super Sluggers. For Rio's statistics each of them is Mario Stadium.
 
 ## Commands
 

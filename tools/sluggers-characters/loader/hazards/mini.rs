@@ -8,6 +8,7 @@
 impl<T: PointeeSized> LegacyReceiver for &T {}
 #[lang = "sync"] pub unsafe trait Sync {}
 unsafe impl<const N: usize> Sync for [u16; N] {}
+unsafe impl<const N: usize> Sync for [[u32; 3]; N] {}
 impl<T: PointeeSized> Copy for *mut T {}
 impl<T: PointeeSized> Copy for *const T {}
 macro_rules! op { ($l:literal $t:ident $f:ident $o:tt : $($p:ty)*) => {

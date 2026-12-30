@@ -65,6 +65,12 @@ extern "C" {
 //= IS_NO Captain Yoshi and one of Sluggers' Yoshis\ncan both be selected.
 //= IS_UNUSED Only used when Character Selection\nBehavior is set to MSSB.
 //= CHANGE Change
+//= HAZARDS_ON Hazards
+//= HAZARDS_OFF Hazardless
+//= DAY Day
+//= NIGHT Night
+//= LETTER_X X
+//= LETTER_Y Y
 
 // ---- the game's memory ----
 const TASK: u32 = 0x803C_BBCC; // pointer: +2 the screen, +4 its state
@@ -91,6 +97,10 @@ const UP: u32 = 8;
 const A: u32 = 0x100;
 const B: u32 = 0x200;
 
+const SETTINGS: u32 = 0x800E_86FC; // +7 the kind of game, 0 = exhibition; +9 the stadium; +0x50 and +0x51 the controllers that play
+const SIDES: u32 = 0x8035_3098; // the controllers of the two sides
+const PADS: u32 = 0x803C_77BA; // what was pressed now, 32 bytes each
+const PARKS: u32 = 0xC; // the screen Select Ball Park
 
 // ---- ours, in a hole that the game sets to 0 when it starts. The numbers are known to app/src/picks.rs ----
 const RULE: u32 = 0x803C_6654; // 0 MSSB, 1 Hybrid, 2 MSS
@@ -98,6 +108,18 @@ const ONE_YOSHI: u32 = RULE + 1; // 1 yes
 const ROW: u32 = RULE + 2; // 1 = our row is chosen
 const PAGE: u32 = RULE + 3; // 1 = our page is open
 const LINE: u32 = RULE + 4; // the setting on it
+const SWITCH: u32 = 0x803C_6650; // OFF = no hazards. The hazards of our stadiums ask for it when they are loaded, see loader/hazards
+const OFF: u32 = 0x4E4F_485A; // "NOHZ"
+/// Changes that on Select Ball Park. The game uses A, B, left, right and R there, and pages.s up, down and Y.
+const HAZARD_BUTTON: u32 = 0x400; // X
+/// The tables of pages.s, and in front of them what its pages show.
+const TABLES: u32 = 0x8003_EFD0;
+const PARK: u32 = TABLES - 24; // where Mario Stadium stands on the disc: so we see that pages.s is there
+const WHICH: u32 = TABLES - 48; // 0 = the page of the game
+const DARK: u32 = TABLES - 45; // 1 = the pages show the night
+const NIGHTS: u32 = TABLES + 6;
+const SPOTS: u32 = TABLES + 8 + 17 * 16 + 16 * 16 + 4; // the file of each place in the day, and 10 bytes on at night
+const PARK_CURSOR: u32 = 0x8075_0C34; // 0 to 5
 
 #[inline(always)]
 unsafe fn r8(a: u32) -> u32 { volatile_load(a as *const u8) as u32 }
@@ -441,6 +463,78 @@ unsafe fn arrow(x: f32, y: f32, wide: f32) {
     point(p + 24, x, y + 8.0);
     drawColoredSpriteFan(p as *const f32, &raw const colours as *const u32, 3);
 }
+/// Select Ball Park: is somebody pressing the button for the hazards?
+unsafe fn hazards_button() {
+    let mut i = 0;
+    while i < 2 {
+        let port = r8(SIDES + i);
+        if port < 4 && (port == r8(SETTINGS + 0x50) || port == r8(SETTINGS + 0x51)) && r16(PADS + 32 * port) & HAZARD_BUTTON != 0 {
+            w32(SWITCH, if r32(SWITCH) == OFF { 0 } else { OFF });
+            sound(0);
+            return;
+        }
+        i = i + 1;
+    }
+}
+/// A label in a corner of the picture: a button and what is chosen.
+unsafe fn corner(from: u32, wide: u32, letter: u32, word: u32, colour: u32) {
+    let x = from as f32;
+    slab(x, 60.0, x + wide as f32, 83.0, 3.0, 0x1010_10A0, 0x1010_10A0);
+    slab(x + 5.0, 63.0, x + 26.0, 80.0, 4.0, 0xF0F0_F0FF, 0xD0D0_D0FF);
+    write(letter, from + 16, 62, 0x2020_20FF, SMALL, MIDDLE | FLAT);
+    write(word, from + 34, 62, colour, SMALL, 0);
+}
+/// Has the place under the cursor a day and a night? On the page of the game only Mario Stadium.
+unsafe fn has_night() -> bool {
+    if r32(PARK) != 0x06CF_D000 || r8(NIGHTS) == 0 {
+        return false;
+    }
+    let (page, cursor) = (r8(WHICH), r32(PARK_CURSOR));
+    if page == 0 {
+        return cursor == 0;
+    }
+    let at = SPOTS + 6 * page - 6 + cursor;
+    r8(at) != r8(at + 10)
+}
+/// Day or night on the left, hazards or not on the right.
+unsafe fn draw_corners() {
+    if has_night() {
+        corner(22, 92, &raw const LETTER_Y as u32, if r8(DARK) != 0 { &raw const NIGHT as u32 } else { &raw const DAY as u32 }, WHITE);
+    }
+    let off = r32(SWITCH) == OFF;
+    corner(456, 162, &raw const LETTER_X as u32, if off { &raw const HAZARDS_OFF as u32 } else { &raw const HAZARDS_ON as u32 }, if off { ORANGE } else { WHITE });
+}
+/// The game's own stadiums without hazards. Each of them has another form for the minigames, where the hazards do not come by themselves, and
+/// asks for the kind of game (7 = a minigame) when it is loaded. Wario Palace has none, so its two hazards are changed: the whirlwind does
+/// not show up, and the Chain Chomp stays out of sight. The same changes as in Project Rio's code for hazardless stadiums. {where, original, new}
+static CHANGES: [[u32; 3]; 10] = [
+    [0x8070_7CB8, 0x8803_0007, 0x3800_0007], // Bowser's Castle
+    [0x8072_4428, 0x8803_0007, 0x3800_0007], // Yoshi Park
+    [0x8073_9A28, 0x881F_0007, 0x3800_0007], // Peach's Garden
+    [0x8073_6D08, 0x8803_0007, 0x3800_0007], // DK Jungle
+    [0x8073_43A4, 0x9806_00C4, 0x6000_0000], // its cannons
+    [0x8073_43B0, 0x9806_00C4, 0x6000_0000],
+    [0x8070_FC30, 0x981E_00D1, 0x6000_0000], // Wario Palace
+    [0x8071_339C, 0x881E_00CA, 0x3800_0000],
+    [0x807C_9964, 0x41E4_0000, 0x42C8_0000],
+    [0x807C_9998, 0xC1E4_0000, 0x42C8_0000],
+];
+const PALACE: u32 = 6; // from here on
+/// Once the part of the game for a match is there, and long before its stadium is loaded.
+unsafe fn no_hazards() {
+    let t = &raw const CHANGES as u32;
+    let count = if r8(SETTINGS + 9) == 2 { 10 } else { PALACE };
+    let mut i = 0;
+    while i < count {
+        let (at, was, new) = (r32(t + 12 * i), r32(t + 12 * i + 4), r32(t + 12 * i + 8));
+        if r32(at) == was {
+            w32(at, new);
+            DCStoreRange(at, 4);
+            ICInvalidateRange(at, 4);
+        }
+        i = i + 1;
+    }
+}
 /// The layer for us: lower ones lie on top. The main menu has 7 and more.
 const LAYER: u32 = 3;
 /// In place of the game's call that draws the texts of a layer, 1 to 8.
@@ -448,6 +542,9 @@ const LAYER: u32 = 3;
 unsafe extern "C" fn on_text(group: u32) {
     drawTextGroup(group);
     let linked = r32(MENUS + 0x10) == 0x8063_F00C;
+    if group == 1 && linked && r32(MENUS) == 3 && r32(SWITCH) == OFF && r8(SETTINGS + 7) == 0 {
+        no_hazards();
+    }
     let menus = r32(MENUS) == 2 && linked;
     if group == 1 && menus {
         if r32(CALL) == WAS {
@@ -468,6 +565,12 @@ unsafe extern "C" fn on_text(group: u32) {
         return;
     }
     let task = r32(TASK);
+    if task >= 0x8000_3100 && task < 0x8180_0000 && r16(task + 2) == PARKS && r16(task + 4) == 2 && r8(SETTINGS + 7) == 0 {
+        hazards_button();
+        setTextRenderingMode(1);
+        draw_corners();
+        return;
+    }
     if task < 0x8000_3100 || task >= 0x8180_0000 || r16(task + 2) != 5 || r16(task + 4) == 0 || r32(CALL) == WAS {
         return;
     }

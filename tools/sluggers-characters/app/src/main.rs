@@ -373,7 +373,7 @@ fn build(l: &Line) -> Res<(i32, Value)> {
     let v = make::build(&o, &|n, of, text| steps.say(l, n, of, text))?;
     l.say(format!("\nMATCH CODE  {}   ({}, {})", v["match_code"].as_str().unwrap(), count(o.characters.len()), kind(&v)));
     changed(l, &v);
-    l.say("In the game: \"Mods\" in the main menu has the settings. On the team screen, X shows the new characters. On Select Ball Park, Down shows the new stadiums, and L changes between day and night.");
+    l.say("In the game: \"Mods\" in the main menu has the settings. On the team screen, X shows the new characters. On Select Ball Park, Down shows the new stadiums, Y changes between day and night, and X switches the hazards off.");
     if o.edited.is_some() && v["edited_sounds"].as_array().is_some_and(Vec::is_empty) {
         l.say("No sound for these characters was changed in that folder: the mod has the original sounds.");
     }
