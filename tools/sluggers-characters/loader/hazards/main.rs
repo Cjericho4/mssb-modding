@@ -39,6 +39,10 @@ use mini::*;
 //@ checkCollision 0x8063F9A8
 //@ hold_ball 0x806456B4
 //@ shake 0x80653EE4
+//@ readPictures 0x800C0770
+//@ newEffect 0x80033A24
+//@ bombBlast 0x8078680C
+//@ bombBlastMoves 0x80786410
 extern "C" {
     fn osAlloc(align: u32, size: u32) -> *mut u8;
     fn memset(p: *mut u8, v: i32, n: u32);
@@ -62,6 +66,11 @@ extern "C" {
     fn angle_xy(x: f32, y: f32) -> f32; // from the x axis
     fn hold_ball(); // it stays where it is, as in one of the game's plants, until ballFree
     fn shake(); // the camera
+    fn readPictures(file: u32);
+    fn newEffect(update: u32, order: i32, kind: i32, particles: i32, all: i32, id: u32) -> *mut u32;
+    // the bomb of the minigame Piranha Panic
+    fn bombBlast(effect: *mut u32, at: *mut V);
+    fn bombBlastMoves(effect: *mut u32) -> i32;
     fn checkCollision(ray: *const Ray, hit: *mut Ray, how: i32, ball: i32) -> i32;
 }
 
@@ -301,7 +310,7 @@ unsafe extern "C" fn load(file: *mut u32, what: u32) {
         playroom_load(file);
         (*obj(0)).update = playroom as u32;
     } else if kind == CASTLE {
-        castle_load();
+        castle_load(file, models);
         (*obj(0)).update = castle as u32;
     } else if kind == PARK {
         park_load();
@@ -1385,21 +1394,23 @@ unsafe fn links(o: *mut Obj, a: f32) {
 }
 
 // ---- Bowser Castle ----
-// Objects: 1 King Bob-omb in his flying cup, 2 its propeller, 3 his Bob-omb, 4 its explosion, 5 to 8 Podoboos that jump onto the field, 9 to 12
-// the fire where they land, 13 to 16 those behind the wall, then the breath of the statue. Models: King Bob-omb, the same with his arm
-// back, the same after the throw, propeller, Bob-omb, the same without its spark, lava.
+// Objects: 1 King Bob-omb in his flying cup, 2 its propeller, 3 his Bob-omb, 4 to 7 Podoboos that jump onto the field, 8 to 11 the fire where
+// they land, 12 to 15 those behind the wall, then the breath of the statue. Models: King Bob-omb, the same with his arm back, the same after
+// the throw, propeller, Bob-omb, the same without its spark, lava. Behind them the pictures of the explosion.
 const KING: u32 = 1;
 const PROPELLER: u32 = 2;
 const BOMB: u32 = 3;
-const BLAST: u32 = 4;
-const PODOBOO: u32 = 5;
-const FIRE: u32 = 9;
-const BEHIND: u32 = 13;
-const FLAME: u32 = 17;
+const PODOBOO: u32 = 4;
+const FIRE: u32 = 8;
+const BEHIND: u32 = 12;
+const FLAME: u32 = 16;
 const FLAMES: u32 = 8;
 const LAVA: u32 = 6;
 
-unsafe fn castle_load() {
+unsafe fn castle_load(file: *mut u32, models: u32) {
+    let blast = file as u32 + *file.add(2 + 2 * models as usize);
+    readPictures(blast);
+    (*obj(BOMB))._more0 = blast as i32; // m3 is its turning when it is knocked away
     model(obj(KING), 0);
     model(obj(PROPELLER), 3);
     setScale(obj(KING), 2.0, 2.0, 2.0);
@@ -1407,7 +1418,7 @@ unsafe fn castle_load() {
     model(obj(BOMB), 4);
     (*obj(KING)).shadow = 1;
     (*obj(BOMB)).shadow = 1;
-    let mut i = BLAST;
+    let mut i = PODOBOO;
     while i < FLAME + FLAMES {
         model(obj(i), LAVA);
         i = i + 1;
@@ -1577,14 +1588,13 @@ unsafe fn king() {
     }
 }
 unsafe fn bomb() {
-    let (o, e) = (obj(BOMB), obj(BLAST));
+    let o = obj(BOMB);
     let state = (*o).state;
     if state == 0 {
         return;
     }
     if !live() {
         show(o, false);
-        show(e, false);
         (*o).state = 0;
         return;
     }
@@ -1598,19 +1608,11 @@ unsafe fn bomb() {
     let t = (*o).time;
     if state == 3 {
         // the explosion: 6 m, and half a second
-        let k = if t < 8 { t as f32 * 0.125 } else { 1.0 };
-        let size = 6.0 * k / 1.6 * if t & 2 == 0 { 1.0 } else { 0.93 };
-        setScale(e, size, size, size);
-        (*e).alpha = if t > 18 { ((30 - t) * 20) as u8 } else { 240 };
-        setTranslation(e, (*o).x, 0.0 - 2.5, (*o).z);
-        setRotation(e, 0.0 - 25.0, 0.0, 0.0);
-        show(e, true);
         let n = near((*o).x, (*o).z, 6.0);
         if n >= 0 {
             knock(n, (*o).x, (*o).z);
         }
         if t >= 30 {
-            show(e, false);
             (*o).state = 0;
         }
         return;
@@ -1653,6 +1655,7 @@ unsafe fn bomb() {
             (*o).state = 3;
             (*o).time = 0;
             sound(SOUND_BOOM);
+            blast(o);
             return;
         }
     }
@@ -1674,6 +1677,15 @@ unsafe fn bomb() {
             (*o).state = 5;
         }
         i = i + 1;
+    }
+}
+/// The explosion of the minigame: four bursts of fire and seven puffs of smoke. It takes its pictures from a file that only minigames load.
+unsafe fn blast(o: *mut Obj) {
+    let e = newEffect(bombBlastMoves as u32, 0x80, 0, 11, 1, 0x26);
+    if e as u32 != 0 {
+        let mut at = V { x: (*o).x, y: 0.0 - 1.5, z: (*o).z };
+        bombBlast(e, &mut at);
+        *e.add(4) = (*o)._more0 as u32;
     }
 }
 /// Where a Podoboo starts, where the fielder must be, the way it jumps.

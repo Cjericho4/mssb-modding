@@ -464,7 +464,7 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
             let things = store.add(&things, &lzss::pack(&things));
             let mut files = vec![];
             for ((p, night), file) in versions.iter().zip(&parked) {
-                let hazards = if o.hazards { hazards::file(p, *night, &s)? } else { None };
+                let hazards = if o.hazards { hazards::file(p, *night, &s, &b)? } else { None };
                 files.push((*file, hazards.map(|h| store.add(&h, &lzss::pack(&h)))));
             }
             let mut p = Pages::new(l, nights, files, things, music, &mut store, (&b, &s))?;

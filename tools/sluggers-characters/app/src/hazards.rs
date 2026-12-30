@@ -1,5 +1,6 @@
 //! The moving things of Super Sluggers' stadiums that get in the way: Freezies, manholes and so on. A stadium with hazards gets a file of its
 //! own for them: the code, the pictures, and the models. The code is in `loader/hazards`, and knows the models by their order here.
+use crate::baseball::{self, cut};
 use crate::bytes::*;
 use crate::clips;
 use crate::fail::*;
@@ -218,8 +219,30 @@ fn code(kind: usize, models: usize) -> Vec<u8> {
     o.bytes(&code);
     o.0
 }
+/// The pictures of the explosion in Piranha Panic: smoke and fire. The game's code for it asks for these numbers.
+const BLAST: [usize; 2] = [5, 6];
+/// Only these pictures, with their numbers. The game writes the number of each into the row behind it, so there is one row more.
+fn some(t: &[u8], wanted: &[usize]) -> Res<Vec<u8>> {
+    let n = wanted.iter().max().map_or(0, |i| i + 1);
+    let mut o = Out::default();
+    o.zeros(32 * (n + 1));
+    o.put(0, &(n as u16).to_be_bytes());
+    for i in wanted {
+        let p = park::Picture::read(t, *i);
+        o.put(32 * i + 4, t.get(32 * i + 4..32 * i + 32).ok_or_else(cut)?);
+        let from = o.bytes(t.get(p.from..p.from + p.bytes()?).ok_or_else(cut)?);
+        o.put32(32 * i + 4, from);
+        o.align(32);
+        if p.indexed() {
+            let palette = o.bytes(t.get(p.palette..p.palette + 2 * p.colours).ok_or_else(cut)?);
+            o.put32(32 * i + 8, palette);
+            o.align(32);
+        }
+    }
+    Ok(o.0)
+}
 /// The file with the hazards of a stadium. None: it has none.
-pub fn file(s: &Stadium, night: bool, disc: &sluggers::Disc) -> Res<Option<Vec<u8>>> {
+pub fn file(s: &Stadium, night: bool, disc: &sluggers::Disc, old: &baseball::Disc) -> Res<Option<Vec<u8>>> {
     let Some((kind, list)) = models(s, night) else { return Ok(None) };
     let mut all: Option<(Vec<Object>, Vec<u8>)> = None;
     let mut ends = vec![];
@@ -261,6 +284,9 @@ pub fn file(s: &Stadium, night: bool, disc: &sluggers::Disc) -> Res<Option<Vec<u
         let items: Vec<_> = made.iter().enumerate().map(|(k, m)| (format!("h{i}p{k}"), &m.data[..])).collect();
         parts.extend([park::actor(&bones, "hazard.gpc"), park::geometry(&items)]);
         from = end;
+    }
+    if s.id == "bowser-castle" {
+        parts.push(some(&old.effects()?, &BLAST)?);
     }
     let mut o = Out::default();
     o.zeros(align(4 * parts.len(), 32));

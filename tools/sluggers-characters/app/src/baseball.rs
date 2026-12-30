@@ -17,6 +17,8 @@ pub const PARK: u32 = 0x800EFBE8;
 pub const STADIUM_SOUNDS: u32 = 0x800EF508 + 16 * 39;
 /// The entry of its props is in a packed part of the program. They stay at their place.
 pub const PROPS: Entry = [0x40B, 0x40022EF0, 0x07684800, 0x16B18];
+/// What all minigames share, and which of its parts has the pictures of their effects.
+const MINIGAMES: (Entry, usize) = ([0x40B, 0x400B2D00, 0x08EB5800, 0x6A948], 89);
 
 /// Where a file is: how it is packed, its size, place and packed size.
 pub type Entry = [u32; 4];
@@ -33,7 +35,7 @@ pub struct Disc {
 fn changed() -> Fail {
     Fail::Input("This copy of Mario Superstar Baseball was changed, or it is another version. A clean copy of the USA disc is needed.".into())
 }
-fn cut() -> Fail {
+pub(crate) fn cut() -> Fail {
     Fail::Input("This disc image of Mario Superstar Baseball is cut off or damaged.".into())
 }
 
@@ -139,6 +141,11 @@ impl Disc {
     /// The things that move in Mario Stadium: sea, boat, palm trees, scoreboard.
     pub fn props(&self) -> Res<Vec<u8>> {
         self.file(PROPS)
+    }
+    /// The pictures of the effects in the minigames.
+    pub fn effects(&self) -> Res<Vec<u8>> {
+        let d = self.file(MINIGAMES.0)?;
+        Ok(d.get(at(&d, 4 * MINIGAMES.1)..).ok_or_else(cut)?.to_vec())
     }
     /// All flights of the camera in a match.
     pub fn cameras(&self) -> Res<Vec<u8>> {
