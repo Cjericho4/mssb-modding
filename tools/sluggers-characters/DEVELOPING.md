@@ -206,6 +206,8 @@ Luigi's Mansion (`...Luigi`, 0x802F8804 to 0x802FA518) and Daisy Cruiser (`...Da
 
 Some models have joints, or no shades of their own because Super Sluggers lights them while it draws. `hazards::posed` puts them into one pose of their animation and gives them their light. A second layer with an opaque picture is a highlight and is added to the first (`shine`).
 
+**The switch:** a Gecko code can write `0x4E4F485A` ("NOHZ") to 0x803C6650, free memory of the game. `load` then makes only object 0, which shows nothing, and in Luigi's Mansion lets the lines glow. The word is only read there, so it counts from the next stadium that is loaded. Rio's code for hazardless stadiums changes `loadMatchFiles` and the functions of the game's own hazards, which these stadiums never run, so both work together.
+
 Sounds: `sounds::stadium` adds them to the sound file of Mario Stadium, with numbers from 0x3000 on. Each stadium with hazards has a file of its own, so that only its sounds need sound memory. `loader/things.s` hands it over; it stands at 0x8003AFB8 because `pages.s` has no room left.
 
 ## Holes

@@ -155,6 +155,9 @@ const INNINGS: u32 = 0x800E_8754; // of this game
 const ACTION: u32 = 0x259; // 2 = dive
 const THINGS: u32 = 0x8089_61C4; // the frame of the stadium objects
 const MODELS: u32 = 0x8036_E548 + 0x60 + 12;
+/// A Gecko code writes OFF here for stadiums without hazards, see GUIDE.md. Free memory of the game, behind the variable of the loader.
+const SWITCH: u32 = 0x803C_6650;
+const OFF: u32 = 0x4E4F_485A; // "NOHZ"
 
 #[inline(always)]
 unsafe fn u8at(a: u32) -> u8 { volatile_load(a as *const u8) }
@@ -245,7 +248,10 @@ unsafe fn begin(o: *mut Obj) -> i32 {
 #[no_mangle]
 unsafe extern "C" fn load(file: *mut u32, what: u32) {
     let (kind, night, models) = (what >> 16 & 0xFF, what >> 16 & NIGHT, what & 0xFFFF);
-    let count = if kind == PEACH {
+    let off = u32at(SWITCH) == OFF;
+    let count = if off {
+        1
+    } else if kind == PEACH {
         if night != 0 { 1 + FREEZIES + PIECES + RINGS + LIGHTS } else { 1 + FREEZIES + PIECES }
     } else if kind == WARIO {
         24
@@ -304,7 +310,13 @@ unsafe extern "C" fn load(file: *mut u32, what: u32) {
         i = i + 1;
     }
     (*obj(0)).spare = night as i32;
-    if kind == PEACH {
+    if off {
+        // object 0 alone, which shows nothing. Only the lines of the mansion still glow
+        if kind == MANSION {
+            lines_load(file, models);
+            (*obj(0)).update = glow as u32;
+        }
+    } else if kind == PEACH {
         peach_load(night != 0, file);
         (*obj(0)).update = peach as u32;
     } else if kind == WARIO {
@@ -2733,7 +2745,7 @@ fn grave_place(i: u32) -> (f32, f32) {
 }
 /// The flames of the foul lines and batter's boxes run once along their picture in 250 frames. `list`: see `flames` in hazards.rs. The lines
 /// belong to the park, so they are there without this code too.
-unsafe fn glow(me: *mut Obj) {
+unsafe extern "C" fn glow(me: *mut Obj) {
     let clock = if (*me).m3 >= 249 { 0 } else { (*me).m3 + 1 };
     (*me).m3 = clock;
     let mut at = (*me)._more0 as u32;
@@ -2754,8 +2766,11 @@ unsafe fn glow(me: *mut Obj) {
         pieces = pieces - 1;
     }
 }
-unsafe fn mansion_load(file: *mut u32, models: u32) {
+unsafe fn lines_load(file: *mut u32, models: u32) {
     (*obj(0))._more0 = (file as u32 + *file.add(2 + 2 * models as usize)) as i32;
+}
+unsafe fn mansion_load(file: *mut u32, models: u32) {
+    lines_load(file, models);
     let mut i = 0;
     while i < 8 {
         let (o, (x, z)) = (obj(GRAVE + i), grave_place(i));
