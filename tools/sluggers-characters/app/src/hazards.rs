@@ -64,6 +64,30 @@ fn models(s: &Stadium, night: bool) -> Option<(usize, Vec<Model>)> {
             }
             Some((6, all))
         }
+        "luigis-mansion" => {
+            let ghost = |n| [(0, 5.0), (0, 20.0), (1, 25.0), (1, 40.0)].map(|at| Posed(n, at, &[0, 1, 2, 3]));
+            Some((7, std::iter::once(File(136)).chain([139, 141, 143].into_iter().flat_map(ghost)).collect()))
+        }
+        "daisy-cruiser" if night => {
+            let pose = |n, at| Posed(n, at, &[0]);
+            Some((
+                8,
+                vec![
+                    Posed(152, (0, 0.0), &[0, 1, 2]),
+                    Posed(152, (0, 12.0), &[0, 1, 2]),
+                    pose(150, (0, 0.0)),
+                    pose(150, (0, 40.0)),
+                    pose(151, (0, 25.0)),
+                    pose(151, (0, 75.0)),
+                    pose(153, (0, 0.0)),
+                    pose(153, (0, 15.0)),
+                    pose(153, (0, 30.0)),
+                    pose(153, (0, 45.0)),
+                    File(156),
+                ],
+            ))
+        }
+        "daisy-cruiser" => Some((8, std::iter::once(File(147)).chain([4.0, 10.0, 45.0].map(|t| Posed(148, (0, t), &[0, 1, 2, 3, 4, 5, 6, 7]))).collect())),
         _ => None,
     }
 }
@@ -84,6 +108,8 @@ fn sounds_of(s: &Stadium) -> &'static [&'static str] {
         "dk-jungle" => {
             &["stdk_smell_bust", "stdk_smell_dam", "stdk_smell_pup", "stdk_taru_shot", "stdk_taru_round", "stdk_taru_bhit", "stdk_taru_br", "stdk_conga_l", "stdk_e_quake"]
         }
+        "luigis-mansion" => &["stlu_br_tomb", "stlu_bad", "stlu_obake_ma", "stlu_obake_mo", "stlu_obake_ya"],
+        "daisy-cruiser" => &["stdy__br_table", "bnd_wood", "stdy_puku_out", "stdy_wave_m", "stdy__ship1", "stdy__hit_hand"],
         _ => &[],
     }
 }
@@ -97,17 +123,22 @@ fn lit(objects: &mut [Object]) {
     for o in objects.iter_mut().filter(|o| o.colours.len() <= 2) {
         let mut normals = vec![[0.0; 3]; o.points.len()];
         let corners = |t: &Tri| t.map(|c| c[0] as usize);
+        let middle = scale(o.points.iter().fold([0.0; 3], |sum, p| add(sum, *p)), 1.0 / o.points.len().max(1) as f64);
+        let mut outside = 0.0;
         for p in o.parts.iter().flat_map(|p| &p.tris).map(corners) {
             let [a, b, c] = p.map(|i| o.points[i]);
             let n = cross(sub(b, a), sub(c, a));
+            outside += dot(n, sub(a, middle));
             p.iter().for_each(|i| normals[*i] = add(normals[*i], n));
         }
+        // some models have their corners the other way round
+        let sign = f64::signum(outside);
         o.colour_format = 0;
         o.colours = normals
             .iter()
             .map(|n| {
                 // up is -y
-                let light = 0.62 + 0.38 * dot(*n, unit([0.3, -0.8, -0.5])) / norm(*n).max(1e-9);
+                let light = 0.62 + 0.38 * sign * dot(*n, unit([0.3, -0.8, -0.5])) / norm(*n).max(1e-9);
                 let k = |most: f64| round(light.clamp(0.0, 1.0) * most) as u16;
                 (k(31.0) << 11 | k(63.0) << 5 | k(31.0)).to_be_bytes()
             })
@@ -263,6 +294,6 @@ mod tests {
     #[test]
     fn only_some_stadiums_have_hazards() {
         let with: Vec<&str> = crate::stadium::ALL.iter().filter(|s| has(s)).map(|s| s.id).collect();
-        assert_eq!(with, ["bowser-castle", "wario-city", "yoshi-park", "peach-ice-garden", "dk-jungle", "bowser-jr-playroom"]);
+        assert_eq!(with, ["bowser-castle", "wario-city", "yoshi-park", "peach-ice-garden", "dk-jungle", "luigis-mansion", "daisy-cruiser", "bowser-jr-playroom"]);
     }
 }

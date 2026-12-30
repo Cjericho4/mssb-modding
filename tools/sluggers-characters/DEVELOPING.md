@@ -192,6 +192,17 @@ Yoshi Park (`...Yoshi`, 0x80301D94 to 0x80307680, places 0x803076C0) and DK Jung
 | Burning barrel (night) | sets on fire, and leaves a fire every 6 frames for 42 frames | the same |
 | Donkey Kong (night) | awake for 12 of 100 batters: a ball within 15 m of (0, 70) lets the ground shake for 48 frames, and who is there falls | the same, once for each batter. His arms swing, his place on the temple is ours |
 
+Luigi's Mansion (`...Luigi`, 0x802F8804 to 0x802FA518) and Daisy Cruiser (`...Daisy`, 0x802DD9D4 to 0x802E6678, places 0x802E67A0):
+
+| What | Super Sluggers | Here |
+|---|---|---|
+| Graves | eight. Ball or fielder: 30 frames flickering, then gone; 60 frames later the ghost waits until the ball is within 10 m. All are back in the next half inning | the same |
+| Ghosts | in 66 of 100 cases, after 12 to 30 frames, 2 m in front of the fielder with the ball, else of the nearest one. He is frightened for 90 frames and loses the ball; the ghost goes up. Three kinds, each once at a time. Not for Boo and King Boo | the same, but this game has no frightened players: he falls over. Four poses for each ghost |
+| Tables (day) | ten, in one of five orders for each half inning. From above the ball goes up again, with at most 0.5; from the side it bounces off. Fielders break them | the same, with four poses |
+| Cheep Cheeps (night) | four, 70 m from home base within 30 degrees, free of the fielders. Each hops in a circle of 3 to 6 m, gravity 0.015, up 0.2 to 0.6 | the same, one in each quarter of that arc, circles of 3 m, up 0.2 to 0.4 |
+| Blooper (night) | after 50 of 100 batters, left or right, for one batter. 120 frames to come up, 180 until the ship leans by 5 degrees | the same, but only the ball notices that the ship leans: on the ground it rolls to his side. The ship is not drawn askew |
+| His long arm | hits a batted ball in the air, 45 m or more from home base, within 38 m of his place, once in a play: towards (0, 40) with 0.8 of its speed, 0.2 to 0.5 | the same after 30 frames. Where the arm stands while it hits is ours |
+
 Some models have joints, or no shades of their own because Super Sluggers lights them while it draws. `hazards::posed` puts them into one pose of their animation and gives them their light. A second layer with an opaque picture is a highlight and is added to the first (`shine`).
 
 Sounds: `sounds::stadium` adds them to the sound file of Mario Stadium, with numbers from 0x3000 on. Each stadium with hazards has a file of its own, so that only its sounds need sound memory. `loader/things.s` hands it over; it stands at 0x8003AFB8 because `pages.s` has no room left.
