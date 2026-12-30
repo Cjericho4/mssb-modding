@@ -20,8 +20,10 @@ enum Model {
     File(usize),
     /// The same, but every object in it is a model of its own.
     Pieces(usize, usize),
-    /// A thing with joints or without shades of its own, at this time of its animation. Only these of its objects.
-    Posed(usize, f64, &'static [usize]),
+    /// A thing with joints or without shades of its own, in one of its animations, at this time. Only these of its objects.
+    Posed(usize, (usize, f64), &'static [usize]),
+    /// The same with the pictures of another one.
+    Borrows(usize, usize),
     /// A column of water, 1 m high. Super Sluggers draws it with particles.
     Water,
 }
@@ -32,11 +34,35 @@ fn models(s: &Stadium, night: bool) -> Option<(usize, Vec<Model>)> {
         "peach-ice-garden" if night => Some((1, vec![File(97), Pieces(99, 14), File(98), File(100)])),
         "peach-ice-garden" => Some((1, vec![File(97), Pieces(99, 14)])),
         "wario-city" => Some((2, vec![File(66), File(70), File(71), Water, File(67), File(72)])),
-        "bowser-jr-playroom" => Some((3, vec![File(160), File(161), File(164), Pieces(165, 10), Posed(162, 0.0, &[0]), File(163), File(167)])),
+        "bowser-jr-playroom" => Some((3, vec![File(160), File(161), File(164), Pieces(165, 10), Posed(162, (0, 0.0), &[0]), File(163), File(167)])),
         // King Bob-omb: as he flies, before and after a throw. His cup has its propeller for itself
         "bowser-castle" => {
             const KING: &[usize] = &[0, 2];
-            Some((4, vec![Posed(59, 0.0, KING), Posed(60, 45.0, KING), Posed(60, 62.0, KING), Posed(59, 0.0, &[1]), Posed(58, 0.0, &[0, 1]), Posed(61, 0.0, &[0]), File(62)]))
+            Some((
+                4,
+                vec![
+                    Posed(59, (0, 0.0), KING),
+                    Posed(60, (0, 45.0), KING),
+                    Posed(60, (0, 62.0), KING),
+                    Posed(59, (0, 0.0), &[1]),
+                    Posed(58, (0, 0.0), &[0, 1]),
+                    Posed(61, (0, 0.0), &[0]),
+                    File(62),
+                ],
+            ))
+        }
+        "yoshi-park" if night => {
+            let plant = |clip, time| Posed(74, (clip, time), &[0]);
+            Some((5, vec![Posed(73, (0, 0.0), &[0]), plant(4, 0.0), plant(0, 8.0), plant(0, 15.0), plant(2, 30.0), plant(5, 28.0), File(83), File(84)]))
+        }
+        "yoshi-park" => Some((5, vec![Posed(73, (0, 0.0), &[0]), File(80), File(81), File(82)])),
+        "dk-jungle" => {
+            let barrel = if night { 135 } else { 112 };
+            let mut all = vec![File(if night { 128 } else { 122 }), File(116), File(barrel), Pieces(113, 7)];
+            if night {
+                all.extend([File(134), File(117), Borrows(118, 117), Borrows(119, 117), File(121), File(120)]);
+            }
+            Some((6, all))
         }
         _ => None,
     }
@@ -54,6 +80,10 @@ fn sounds_of(s: &Stadium) -> &'static [&'static str] {
             &["stjr_cokkie1", "stjr_cokkie2", "stjr_wan_bark01", "stjr_wan_chainb", "stjr_move", "stjr_killer_fly", "stjr_killer_out", "stjr_solid", "stjr_dis", "bnd_iron_obj"]
         }
         "bowser-castle" => &["stkp_bom_out", "stkp_kpfire", "stkp_bomk_fall", "stkp_kpcrown_hit", "stkp_bubble_exp", "bb_bom_exp"],
+        "yoshi-park" => &["stys_dokan_in", "bnd_iron_obj", "stys_train1", "stys_packn_app", "stys_bpack_eat", "stys_bpack_out"],
+        "dk-jungle" => {
+            &["stdk_smell_bust", "stdk_smell_dam", "stdk_smell_pup", "stdk_taru_shot", "stdk_taru_round", "stdk_taru_bhit", "stdk_taru_br", "stdk_conga_l", "stdk_e_quake"]
+        }
         _ => &[],
     }
 }
@@ -85,13 +115,15 @@ fn lit(objects: &mut [Object]) {
         o.parts.iter_mut().flat_map(|p| &mut p.tris).flatten().for_each(|c| c[1] = c[0]);
     }
 }
-/// A thing with joints, as it stands at a time of its own animation.
-pub fn posed(d: &[u8], time: f64) -> Res<(Vec<Object>, Vec<u8>)> {
+/// A thing with joints, as it stands at a time of one of its own animations.
+pub fn posed(d: &[u8], clip: usize, time: f64) -> Res<(Vec<Object>, Vec<u8>)> {
     let m = sluggers::Model::read(d.to_vec())?;
     let mut rig = Rig::sluggers(&m);
-    // its animation counts the joints as they come in the file
-    rig.joints.iter_mut().enumerate().for_each(|(i, j)| j.id = i as u16);
-    let clip = if at(d, 20) != 0 { clips::read(&d[at(d, 20)..], clips::Game::Sluggers)?.into_iter().next() } else { None };
+    // without a list of tracks, its animation counts the joints as they come in the file
+    if rig.joints.iter().all(|j| j.id == u16::MAX) {
+        rig.joints.iter_mut().enumerate().for_each(|(i, j)| j.id = i as u16);
+    }
+    let clip = if at(d, 20) != 0 { clips::read(&d[at(d, 20)..], clips::Game::Sluggers)?.into_iter().nth(clip) } else { None };
     let now = rig.pose(&clip.map(|c| rig::poses(c.at(time))).unwrap_or_default());
     let moved: Vec<_> = now.iter().zip(&rig.rest).map(|(n, r)| n.then(&r.inverse())).collect();
     let skins: Vec<usize> = (0..m.meshes.len()).filter(|i| m.meshes[*i].skinned && m.bones.iter().all(|b| b.mesh as usize != *i)).collect();
@@ -102,10 +134,15 @@ pub fn posed(d: &[u8], time: f64) -> Res<(Vec<Object>, Vec<u8>)> {
             true => mesh.points.iter().zip(&m.skin).map(|(p, s)| s.iter().fold([0.0; 3], |sum, (b, w)| add(sum, scale(moved[*b].point(*p), *w as f64 / 256.0)))).collect(),
         })
     })?;
-    // a highlight comes on top of the picture. As the pictures have no clear parts, the layer would hide what is below
-    objects.iter_mut().flat_map(|o| &mut o.parts).flat_map(|p| p.ops.iter_mut().skip(1)).filter(|op| **op == 1).for_each(|op| *op = 5);
     lit(&mut objects);
     Ok((objects, textures))
+}
+/// A highlight comes on top of the picture. If its own picture has no clear parts, the layer would hide what is below.
+fn shine(objects: &mut [Object], textures: &[u8]) {
+    let opaque = |tex: u32| park::Picture::read(textures, tex as usize & 0x1FFF).pixels(textures).is_ok_and(|p| p.px.iter().all(|c| c[3] == 255));
+    for p in objects.iter_mut().flat_map(|o| &mut o.parts) {
+        p.ops.iter_mut().zip(&p.tex).skip(1).filter(|(op, tex)| **op == 1 && opaque(**tex)).for_each(|(op, _)| *op = 5);
+    }
 }
 /// The picture of the water: that of the ponds in Super Sluggers' adventure.
 const POND: (usize, usize) = (127, 24);
@@ -156,16 +193,18 @@ pub fn file(s: &Stadium, night: bool, disc: &sluggers::Disc) -> Res<Option<Vec<u
     let mut all: Option<(Vec<Object>, Vec<u8>)> = None;
     let mut ends = vec![];
     for m in &list {
-        let one = match m {
+        let mut one = match m {
             File(n) | Pieces(n, _) => park::read(&disc.file(THINGS, *n)?, false)?,
-            Posed(n, time, some) => {
-                let (objects, textures) = posed(&disc.file(THINGS, *n)?, *time)?;
+            Borrows(n, from) => (park::read(&disc.file(THINGS, *n)?, false)?.0, park::read(&disc.file(THINGS, *from)?, false)?.1),
+            Posed(n, (clip, time), some) => {
+                let (objects, textures) = posed(&disc.file(THINGS, *n)?, *clip, *time)?;
                 // a mark on the ground without a picture is left out
                 let seen = objects.into_iter().filter(|o| o.parts.iter().any(|p| !p.ops.is_empty()));
                 (seen.enumerate().filter(|(i, _)| some.contains(i)).map(|x| x.1).collect(), textures)
             }
             Water => water(disc)?,
         };
+        shine(&mut one.0, &one.1);
         let sum = match all {
             None => one,
             Some(all) => park::join(all, one)?,
@@ -224,6 +263,6 @@ mod tests {
     #[test]
     fn only_some_stadiums_have_hazards() {
         let with: Vec<&str> = crate::stadium::ALL.iter().filter(|s| has(s)).map(|s| s.id).collect();
-        assert_eq!(with, ["bowser-castle", "wario-city", "peach-ice-garden", "bowser-jr-playroom"]);
+        assert_eq!(with, ["bowser-castle", "wario-city", "yoshi-park", "peach-ice-garden", "dk-jungle", "bowser-jr-playroom"]);
     }
 }

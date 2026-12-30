@@ -180,7 +180,19 @@ Bowser Jr. Playroom (`...KoopaJr`, 0x802F46E4 to 0x802F8558, places 0x802F8598) 
 | Podoboos | four, if the ball is within 30 m and a fielder within 5 m of where they land. Speed 0.2 to 0.3, upwards 0.95, gravity 0.02. A fire of 5 m for 60 frames, 60 frames until the next | the same, the fire as a flat piece of lava |
 | The statue | awake for 40 of 100 batters in the last inning, 5 less for each inning that is left, at least 15. Who comes within 16 m to both sides and 16 m in front starts it: 30 frames growing, 30 full, 30 less. 24 degrees off the vertical, 20 to both sides, 40 across | the same. The flames are pieces of lava; a glow in the mouth instead of the eyes |
 
-Some models have joints, or no shades of their own because Super Sluggers lights them while it draws. `hazards::posed` puts them into one pose of their animation and gives them their light.
+Yoshi Park (`...Yoshi`, 0x80301D94 to 0x80307680, places 0x803076C0) and DK Jungle (`...Donkey`, 0x802E6C60 to 0x802ED764, places 0x802ED7A4):
+
+| What | Super Sluggers | Here |
+|---|---|---|
+| Pipes | six, 1.8 m wide around their middle, 3 m high. Against the side: half of the speed. From above: 45 frames later out of another one, 0.12 to the side and 0.08 up, within 22 degrees of a way that each pipe has | the same |
+| Piranha Plants (night) | come up if a batted ball that nobody has is within 20 m, turn by 0.3 rad per frame, snap for 30 frames at a ball within 7 m and 1.5 to 10 m high. Another plant spits it out from 4 m, 5 m in front: 0.2 forwards, 0.1 down | the same, in five poses |
+| Train | 600 frames across (at night Wiggler, 450), 120 in the tunnels, always from left to right. Fielders fall over; the ball bounces off with 0.15 to 0.5 | the same, with boxes instead of circles |
+| Flowers | four to six of six places, new in each half inning. A batted ball within 8 m: 48 frames, then the scent for who is within 4.5 m. Day: dizzy for 120 frames. Night: 1.8 times as fast for 180 frames | the same, but this game has no dizzy players: they fall over |
+| Cannons | in 40 of 100 plays, if the ball will land 40 to 75 m from home base: a barrel along a curve of seven points, first to that place, then across. It breaks at fielders and walls; the ball goes back | the same |
+| Burning barrel (night) | sets on fire, and leaves a fire every 6 frames for 42 frames | the same |
+| Donkey Kong (night) | awake for 12 of 100 batters: a ball within 15 m of (0, 70) lets the ground shake for 48 frames, and who is there falls | the same, once for each batter. His arms swing, his place on the temple is ours |
+
+Some models have joints, or no shades of their own because Super Sluggers lights them while it draws. `hazards::posed` puts them into one pose of their animation and gives them their light. A second layer with an opaque picture is a highlight and is added to the first (`shine`).
 
 Sounds: `sounds::stadium` adds them to the sound file of Mario Stadium, with numbers from 0x3000 on. Each stadium with hazards has a file of its own, so that only its sounds need sound memory. `loader/things.s` hands it over; it stands at 0x8003AFB8 because `pages.s` has no room left.
 
