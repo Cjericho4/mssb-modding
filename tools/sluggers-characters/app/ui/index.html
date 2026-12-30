@@ -12,8 +12,15 @@
 <header>
   <h1>MSSB + Sluggers DLC</h1>
   <span id="version"></span>
+  <button id="versions">Versions</button>
   <button id="quit">Quit</button>
 </header>
+<div id="update" role="status" hidden>
+  <p id="update-text"></p>
+  <button id="update-go" class="main small">Update</button>
+  <a id="update-page" target="_blank" rel="noopener noreferrer">What is new</a>
+  <button id="update-later" class="small">Later</button>
+</div>
 <main>
   <section aria-labelledby="h1">
     <h2 id="h1">Your discs</h2>
@@ -94,9 +101,16 @@
       <label class="tick"><input type="checkbox" id="edited"> Use my edited sounds</label>
       <div id="edited-more" hidden>
         <p class="where"><span>From</span> <span class="path" id="edited-path"></span> <button data-choose="edited" class="small">Change</button></p>
+        <small id="old-exports" hidden>What you exported before is still in <span class="path" id="old-exports-path"></span></small>
         <small>Use only sounds from your own discs, or others that you may use. Everybody who plays with you online needs the same edited files.</small>
       </div>
       <p class="where"><span>Goes to</span> <span class="path" id="mod-path"></span> <button data-choose="mod" class="small">Change</button></p>
+      <div id="old-mod" class="old" hidden>
+        <strong>The folder has a new name</strong>
+        <p>There is still a mod in the old one: <span class="path" id="old-mod-path"></span></p>
+        <p>After you build the new mod, change the folder in Rio under <b>Options, Configuration, Paths</b>: remove the old one and add the new one. Otherwise you may start the old mod, which can have another match code.</p>
+        <small>To delete the old mod, choose its folder with Change and then use "Back to normal" below.</small>
+      </div>
       <button class="main" id="build">Build the mod</button>
       <p class="why" id="build-why"></p>
       <details>
@@ -121,6 +135,7 @@
 </div>
 <p id="message" role="alert" hidden></p>
 <dialog id="result" aria-labelledby="result-title"></dialog>
+<dialog id="others" aria-labelledby="others-title"></dialog>
 <dialog id="chooser" aria-labelledby="chooser-title">
   <h2 id="chooser-title"></h2>
   <form id="go"><input id="where" type="text" aria-label="Folder" autocomplete="off" spellcheck="false"><button>Open</button></form>

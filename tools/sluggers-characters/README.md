@@ -5,9 +5,9 @@ One program for the characters of Mario Super Sluggers (Wii, USA), from your own
 1. **Export for Blender:** all 77 characters as `.glb` files with model, bones, weights, textures and 145 animation clips, and their sounds as `.wav` files. Or only the sounds.
 2. **Build the mod:** 17 of them, with their own voices, on a second page of the team screen in Mario Superstar Baseball (GameCube, USA), for Project Rio. Nobody is replaced and no disc is changed. If you like, the ten stadiums of Super Sluggers come along with their music, on extra pages of the stadium menu. You also choose which colours of a character can be picked.
 
-Until version 3.1.0 it was called Sluggers Characters. Version 1.0 is newer than those, and the file is still called `sluggers-characters`.
+Until version 3.1.0 it was called Sluggers Characters. Version 1.0 is newer than those. The file was called `sluggers-characters` up to 1.0, and is `MSSB + Sluggers DLC` now.
 
-It is one file for Windows, macOS or Linux. Start it, and its window opens in your browser. Choose your two disc images and the characters. It works without internet, and nothing leaves your computer.
+It is one file for Windows, macOS or Linux. Start it, and its window opens in your browser. Choose your two disc images and the characters. It works without internet, and nothing about you or your discs leaves your computer. At the start it asks GitHub if there is a newer version; `--no-updates` switches that off.
 
 A Wii disc is encrypted. The program does not contain what unlocks it: your own Dolphin does that part, or you convert the image to `.rvz` in Dolphin first. See part 3 of the guide.
 

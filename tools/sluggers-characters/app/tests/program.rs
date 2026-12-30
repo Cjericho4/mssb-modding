@@ -500,6 +500,9 @@ fn the_window_answers_only_its_own_page() {
     assert!(ask(host, "POST /api/export", &with, "{\"only_sounds\":true}").contains("Choose at least one character"));
     assert!(ask(host, "POST /api/build", &with, "{}").contains("Choose at least one"));
     assert!(ask(host, "POST /api/show", &with, "{\"folder\":\"/no/such/place\"}").contains("gone"));
+    // a version that no list has, and no version in place
+    assert!(ask(host, "POST /api/update", &with, "{\"version\":\"9.9.9\"}").contains("Look for the versions again"));
+    assert!(ask(host, "POST /api/restart", &with, "{}").contains("no new version in place"));
     assert!(ask(host, "POST /api/quit", &with, "{}").starts_with("HTTP/1.1 200"));
     assert!(p.wait().unwrap().success());
 }

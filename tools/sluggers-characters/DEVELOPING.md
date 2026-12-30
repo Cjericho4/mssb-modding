@@ -2,7 +2,7 @@
 
 For people who want to change or check the program. How to use it is in `GUIDE.md` and `AGENTS.md`.
 
-**Contents:** [Overview](#overview) · [The code](#the-code) · [File formats](#file-formats) · [Voices](#voices) · [Holes](#holes) · [Recipes](#recipes) · [The same result everywhere](#the-same-result-everywhere) · [Opening discs](#opening-discs) · [The window](#the-window) · [Build and release](#build-and-release) · [What is not our own work](#what-is-not-our-own-work) · [Tests so far](#tests-so-far) · [Open points](#open-points)
+**Contents:** [Overview](#overview) · [The code](#the-code) · [File formats](#file-formats) · [Voices](#voices) · [Holes](#holes) · [Recipes](#recipes) · [The same result everywhere](#the-same-result-everywhere) · [Opening discs](#opening-discs) · [The window](#the-window) · [Other versions](#other-versions) · [Build and release](#build-and-release) · [What is not our own work](#what-is-not-our-own-work) · [Tests so far](#tests-so-far) · [Open points](#open-points)
 
 ## Overview
 
@@ -35,6 +35,7 @@ All in `app/src`.
 |---|---|
 | `main` | command line, help, exit codes |
 | `server`, `app/ui` | the window |
+| `update` | other versions of the program: the list on GitHub, the download, the change. The only part that goes online |
 | `fail` | the four kinds of errors and their exit codes |
 | `image` | reads disc images and Dolphin's RVZ |
 | `dolphin` | finds and runs the person's DolphinTool, owns the temporary folder |
@@ -254,6 +255,18 @@ Long work runs in a thread; the page asks `/api/job` five times a second. The pr
 
 The idea comes from Park Editor in the same repository.
 
+## Other versions
+
+`update.rs` reads the list of releases of this repository with the `curl` of the system, so there is no network library in the program. It takes only what fits all of this:
+
+- the tag is `sluggers-characters-VERSION`, with three numbers;
+- the file is `MSSB-Sluggers-DLC-VERSION-Windows.zip`, `-Mac.tar.gz` or `-Linux.tar.gz`. The versions 2 and 3 have other names, on purpose: they are older than 1.0.0;
+- GitHub gives a SHA-256 for it.
+
+**So a release must keep these names, and its number must be higher than all before.** The tick *pre-release* on GitHub makes it a "test build" in the window; without it, it is a "finished release".
+
+The archive is checked, only known names are taken out of it, and the new program has to say its version before it takes the place of the old one. The old one becomes `NAME~old` and is deleted by the next start. The texts beside the program are replaced only if `AGENTS.md` there is that of the running version.
+
 ## Build and release
 
 You need Rust (edition 2024). The Linux program for others is built with `--target x86_64-unknown-linux-musl`, and for that also `musl-gcc` (package `musl-tools`). For the test of the window also Node 22 or newer and Chrome, Chromium or Edge. No game.
@@ -282,7 +295,7 @@ The workflow `.github/workflows/build-sluggers-characters.yml` does this on GitH
 
 | Download | What is in it |
 |---|---|
-| Windows | `sluggers-characters.exe` for x64, with the C runtime inside |
+| Windows | `MSSB + Sluggers DLC.exe` for x64, with the C runtime inside. Cargo allows no spaces in a name, so the workflow renames the program |
 | macOS | one program for Apple's chip and Intel, macOS 11 or newer, signed only for itself ("ad hoc"), not by Apple |
 | Linux | x64, linked with musl, so that it starts on any distribution. With the allocator mimalloc: in musl's own, all threads wait for one lock, and most of the time was lost there. The other systems keep theirs |
 

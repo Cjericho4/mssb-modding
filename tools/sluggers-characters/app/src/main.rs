@@ -16,7 +16,9 @@ const HELP: &str = "MSSB + Sluggers DLC
 
 Takes characters out of your own Mario Super Sluggers disc (Wii, USA), as files for Blender with their sounds,
 and adds 17 of them to your own Mario Superstar Baseball (GameCube, USA) for Project Rio, with a stadium if you like.
-Both discs are only read. The program never uses the internet.
+Both discs are only read. Only the window goes online, to ask GitHub for other versions of this program. With --no-updates it does not.
+
+In the commands, \"sluggers-characters\" stands for this program file, which you may name as you like. A name with spaces needs quotes.
 
   sluggers-characters                       open the window
 
@@ -491,7 +493,7 @@ const COMMANDS: [Command; 10] = [
     ("verify", 1, 999, &[], &[], verify),
     ("remove", 1, 1, &[], &[], remove),
     ("numbers", 1, 1, &[], &[], numbers),
-    ("window", 0, 0, &["--port"], &["--no-open"], |_| fault("handled elsewhere")),
+    ("window", 0, 0, &["--port"], &["--no-open", "--no-updates"], |_| fault("handled elsewhere")),
 ];
 
 fn main() -> ExitCode {
@@ -529,7 +531,7 @@ fn main() -> ExitCode {
     };
     dolphin::guard();
     if name == "window" {
-        return match sluggers::server::open(l.get("--port").and_then(|p| p.parse().ok()).unwrap_or(0), l.get("--no-open").is_none()) {
+        return match sluggers::server::open(l.get("--port").and_then(|p| p.parse().ok()).unwrap_or(0), l.get("--no-open").is_none(), l.get("--no-updates").is_none()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("STOP: {e}");
