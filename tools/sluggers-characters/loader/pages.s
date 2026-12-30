@@ -11,7 +11,7 @@
 # Seven places of main.dol are hooked. None of them is used by the loader or by Rio's own codes:
 #   on_code   every step of the menu goes through here: chosen, cursor moved
 #   on_frame  once per frame, between reading the controllers and the game's tasks: up, down and L, and the pictures of a page
-#   on_file   every file that the game loads: other entries for the stadium and its moving things
+#   on_file   every file that the game loads: other entries for the stadium and its moving things. on_things sets up its hazards
 #   on_music  every stream that the game opens: the right part of the music file of Mario Stadium
 #   on_play   the game starts a stream that it has opened: the same once more
 #   on_lights a match gets its lights: at night those of Mario Stadium in the minigames
@@ -37,6 +37,7 @@
 
 	# in the menu's file, the pictures of the six stadiums are the first 43
 	.set PLACES,10                  # at most
+	.set LOADS,0x807C20B0           # in game.rel: what sets up the things of stadium 0
 	.set BLOCK,0xF60                # they stand together, from here
 	.set BLOCK_SIZE,0x7D900-0xF60   # to the first of the second and third previews
 	.set STEP,500                   # KB from the pictures of one page to those of the next on the disc
@@ -138,7 +139,81 @@ on_file:
 	cmpw 10,11
 	bne 9f
 	mr 24,12                        # entry 0
+	lis 11,LOADS@ha
+	lis 10,on_mario@ha              # what the game does with the things of Mario Stadium
+	addi 10,10,on_mario@l
+	slwi 9,9,4
+	add 9,9,12
+	addi 9,9,hazards-tables-16
+	lwz 12,8(9)
+	cmpwi 12,0
+	beq 2f
+	mr 24,9                         # a stadium with hazards of its own: they bring the code along
+	lis 10,on_things@ha
+	addi 10,10,on_things@l
+2:	stw 10,LOADS@l(11)
 9:	b back_file
+
+# ---- the things of a stadium are here, with hazards. r3 = the file. Its first part is code for an address that nobody knew before:
+# start, number of places to change, what kind of stadium, size of the code; the places: number and kind, value; the code
+	.global on_things
+on_things:
+	stwu 1,-32(1)
+	mflr 0
+	stw 0,36(1)
+	stmw 28,16(1)
+	mr 31,3
+	lwz 30,0(31)
+	add 30,31,30
+	lwz 4,4(30)
+	addi 5,30,12
+	slwi 29,4,3
+	add 29,29,30
+	addi 29,29,16                   # the code
+	mtctr 4
+1:	lwzu 6,4(5)
+	lwzu 7,4(5)
+	rlwinm 8,6,0,4,31
+	add 8,29,8
+	srwi 6,6,28
+	cmpwi 6,3
+	beq 4f
+	add 7,29,7
+	cmpwi 6,0
+	bne 2f
+	stw 7,0(8)                      # 0: the whole address
+	b 5f
+2:	cmpwi 6,1
+	beq 3f
+	addis 7,7,1                     # 2: its upper half, for a lower half with a sign
+	subi 7,7,0x8000
+	srwi 7,7,16
+3:	sth 7,0(8)                      # 1: the lower half
+	b 5f
+4:	lwz 9,0(8)                      # 3: a branch to the game
+	subf 7,8,7
+	rlwinm 7,7,0,6,29
+	rlwinm 9,9,0,30,5
+	or 7,7,9
+	stw 7,0(8)
+5:	bdnz 1b
+	mr 3,29
+	lwz 4,12(30)
+	bl DCFlushRange
+	mr 3,29
+	lwz 4,12(30)
+	bl ICInvalidateRange
+	lwz 0,0(30)
+	add 0,29,0
+	mtctr 0
+	mr 3,31
+	lwz 4,8(30)
+	bctrl
+	lmw 28,16(1)
+	lwz 0,36(1)
+	mtlr 0
+	addi 1,1,32
+	blr
 
 # ---- a stream is opened. r25 = its description, r31 = the stream. Free: r0, r3 to r12. The game has saved lr
 	.global on_music
@@ -472,6 +547,7 @@ pages_last: .byte 0                     # new pages
 nights:	.byte 0                         # 1 = L changes to the night
 	.balign 4
 tables:	.space 17*16                    # the things of Mario Stadium, invisible; then the files of the stadiums
+hazards: .space 16*16                   # the moving things of each file, if it has hazards
 first:	.long 0                         # the pictures of the game's own page on the disc. Those of the new pages follow, then all at night
 places:	.space 2*PLACES                 # which file is in each place, in the day and at night
 tunes:	.space 17                       # the piece of music of each file. 0 = the game's own

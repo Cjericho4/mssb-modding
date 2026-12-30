@@ -258,6 +258,7 @@ impl Server {
             characters: if keys.is_empty() && (!parks.is_empty() || rule == picks::Rule::Sluggers) { vec![] } else { make::pick(&keys.join(","))? },
             stadiums: if parks.is_empty() { make::Stadiums::None } else { make::Stadiums::Pages(parks) },
             nights: v["nights"] != false,
+            hazards: v["hazards"] != false,
             music: v["music"] != false,
             picks: rule,
             one_yoshi: v["one_yoshi"] == true,

@@ -2,9 +2,9 @@
 # sluggers-characters build MSSB SLUGGERS --characters none --stadiums NAME
 735E1D60  mario-stadium
 A54EDAF4  bowser-castle
-CBE74372  wario-city
+F5E4114F  wario-city
 BBA0429E  yoshi-park
-DE140986  peach-ice-garden
+7DDBBB5E  peach-ice-garden
 276E9D09  dk-jungle
 FAADCE6D  luigis-mansion
 646F6F4D  daisy-cruiser

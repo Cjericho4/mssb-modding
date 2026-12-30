@@ -84,7 +84,9 @@ const MATCH: usize = 3_664_704;
 /// Room for new voices in the menus. Free are 3 MB of sound memory and 6 MB of main memory.
 const MENU: usize = 1 << 20;
 /// Do these voices fit, whoever plays? `new`: with the names of the characters. `stock`: sizes of the game's own voice files. The worst match has 18 characters with the biggest files.
-pub fn fit(new: &[(String, &Voices)], stock: &[usize]) -> Res<()> {
+/// `more`: bytes that the sounds of the stadiums need on top.
+pub fn fit(new: &[(String, &Voices)], stock: &[usize], more: usize) -> Res<()> {
+    let room = MATCH - more;
     let largest = stock.iter().copied().max().unwrap_or(0);
     let mut sizes = vec![];
     for (who, v) in new {
@@ -103,11 +105,8 @@ pub fn fit(new: &[(String, &Voices)], stock: &[usize]) -> Res<()> {
     sizes.extend(stock);
     sizes.sort_unstable_by(|a, b| b.cmp(a));
     let (all, picked) = (sizes.iter().take(18).sum::<usize>(), new.iter().map(|v| v.1.waves[PICKED].data.len()).sum::<usize>());
-    if all > MATCH {
-        return input(format!(
-            "Your edited sounds are too long: together, the voices of a match would be {} KB too big for the game's sound memory.",
-            (all - MATCH).div_ceil(1024)
-        ));
+    if all > room {
+        return input(format!("Your edited sounds are too long: together, the voices of a match would be {} KB too big for the game's sound memory.", (all - room).div_ceil(1024)));
     }
     if picked > MENU {
         return input("Your edited sounds for the team screen (\"picked\") are too long: together they may have about 55 seconds.");
@@ -178,7 +177,8 @@ impl Archive {
         let w = waves + self.at(waves + 24) + self.at(t + 8 + 12 * self.at(note));
         let (i, data) = (w + self.at(w + 16) + 8, w + self.at(w + 24) + 8);
         let head = self.b.get(i..i + 16).ok_or_else(|| Fail::Fault(format!("the sound {name} is cut off")))?;
-        if head[..3] != [2, 0, 1] {
+        // the second one says if it repeats. That is lost here
+        if (head[0], head[2]) != (2, 1) || head[1] > 1 {
             return fault(format!("the sound {name} has another form than expected"));
         }
         let (rate, nibbles) = ((head[3] as usize) << 16 | u16be(head, 4) as usize, at(head, 12));
@@ -351,14 +351,23 @@ const NONE: usize = 0xFFFF_FFFF;
 
 /// The game's sound file of the menus (one group, read from the player's disc) with the voices of the team screen added.
 pub fn menu(b: &[u8], families: &[&Voices]) -> Res<Vec<u8>> {
-    let mut m = parse(b).ok_or_else(|| Fail::Fault("the sound file of the menus has another form than expected".into()))?;
-    if m.write() != b {
-        return fault("the sound file of the menus is not understood completely");
-    }
     let mut picks: Vec<(usize, &Wave)> = families.iter().map(|v| (number(v.family, PICK), &v.waves[PICKED])).collect();
     picks.sort_by_key(|x| x.0);
-    m = m.with(&picks, 40);
-    Ok(m.write())
+    more(b, &picks)
+}
+/// The number of the first sound that a stadium brings along. `loader/hazards` knows it.
+const STADIUM: usize = 0x3000;
+/// The game's sound file of a stadium with other sounds added, numbered from `STADIUM`.
+pub fn stadium(b: &[u8], sounds: &[Wave]) -> Res<Vec<u8>> {
+    more(b, &sounds.iter().enumerate().map(|(i, w)| (STADIUM + i, w)).collect::<Vec<_>>())
+}
+/// A sound file of the game with more sounds.
+fn more(b: &[u8], sounds: &[(usize, &Wave)]) -> Res<Vec<u8>> {
+    let bank = parse(b).ok_or_else(|| Fail::Fault("a sound file of the game has another form than expected".into()))?;
+    if bank.write() != b {
+        return fault("a sound file of the game is not understood completely");
+    }
+    Ok(bank.with(sounds, 40).write())
 }
 fn parse(b: &[u8]) -> Option<Bank> {
     let word = |o: usize| b.get(o..o + 4).map(|x| u32be(x, 0) as usize);

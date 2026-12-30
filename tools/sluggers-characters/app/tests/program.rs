@@ -516,8 +516,8 @@ fn nothing_from_a_game_inside() {
         walk(&root.join(d), &mut |p| {
             let kind = p.extension().unwrap_or_default().to_str().unwrap();
             assert!(["rs", "json", "html", "css", "js", "ttf", "txt", "c", "h", "s", "py", "md", ""].contains(&kind), "{}", p.display());
-            // the two .json files are our own machine code. Their source is in loader/
-            if kind == "ttf" || p.ends_with("loader.json") || p.ends_with("pages.json") {
+            // the three .json files are our own machine code. Their source is in loader/
+            if kind == "ttf" || p.ends_with("loader.json") || p.ends_with("pages.json") || p.ends_with("hazards.json") {
                 return;
             }
             // no long runs of digits or letters, in which data could be hidden

@@ -169,14 +169,18 @@ Tick any of the ten stadiums of Super Sluggers under *Stadiums*, above *Build th
 - Do not want the nights? Switch off *Include night versions*, or add `--no-nights`. Then L does nothing, and the playroom and the castle have a place each. The nights make the mod about 7 MB bigger, and each of the six takes as long to build as another stadium.
 - **Otherwise the first page stays as it is.** All six stadiums of the game, the minigames, challenge mode and the demo are the original ones.
 - The pictures in the menu come from your Super Sluggers disc. That game has none of Toy Field, so the program draws it.
-- Nothing in them moves, and nothing gets in the way of the ball. There is no crowd that moves and no scoreboard with numbers.
+- **Two of them have their hazards from Super Sluggers,** with their sounds, places, times and speeds:
+  - **Peach Ice Garden:** five Freezies slide over the ice. A slow ball bounces off them, a fast one or a throw breaks them. Fielders have to run around them, and break one with a dive. A broken Freezie comes back in the next half inning. At night there are six star rings in the air: a ball that flies through one switches on spotlights that follow the ball and the fielders.
+  - **Wario City:** eight arrows on the street. A ball that rolls over one shoots off in its direction, faster at night. With every batter they turn round. Under the five manholes there is water: for one batter in ten, at night one in five, the lids rattle. Then a ball that comes near makes them shoot up. A lid throws the ball back into the air, and the water knocks a fielder over.
+  - The computer does not know the hazards. Do not want them? Switch off *Hazards of Super Sluggers*, or add `--no-hazards`.
+- Nothing moves in the other stadiums. There is no crowd that moves and no scoreboard with numbers.
 - **Each has its own music,** as loud as that of Mario Stadium. It repeats for 5 minutes, fades and starts again, as in the older game. For the music of Mario Stadium instead, switch off *With their own music*, or add `--no-music`. The music makes the mod 17 MB bigger for each stadium: 172 of the 205 MB with all ten.
 - Rio's option for a night in Mario Stadium does nothing on the new pages.
 - For the game, and so for Rio's statistics, a new stadium is Mario Stadium. If Rio starts a match by itself, without the menu, it can only take the original stadiums.
 - The game has little room. The program makes the pictures of most stadiums a little coarser until they fit. Wario City, DK Jungle, Luigi's Mansion and Bowser Jr. Playroom lose the most.
 - In Luigi's Mansion, the drop spot of a fly ball is shown on top of the tall grass.
 - The field of Toy Field was 15 cm too high in version 2.2.0, and in our tests a ball once stayed there that nobody fetched, so the play did not end. On a page this is repaired. Other things may still be wrong in Toy Field.
-- The stadiums, their nights and their music change the match code. Everybody in an online game needs **the same set of stadiums**, not only the one that is played. The order in which they are chosen does not matter. A mod with pages does not play with a mod of version 2.2.0 that has a stadium.
+- The stadiums, their nights, their hazards and their music change the match code. Everybody in an online game needs **the same set of stadiums**, not only the one that is played. The order in which they are chosen does not matter. A mod with pages does not play with a mod of version 2.2.0 that has a stadium.
 
 In a terminal there is also the way of version 2.2.0: `--stadium daisy-cruiser` puts one stadium in the place of Mario Stadium in the day. It still makes the same mod as 2.2.0, so Toy Field keeps its old ground there. The menu then still shows Mario Stadium, the night version gets the new music too, and the minigames there lose their water.
 
@@ -207,11 +211,11 @@ In a terminal there is also the way of version 2.2.0: `--stadium daisy-cruiser` 
 
 The normal entry still starts the normal game.
 
-**With friends:** everybody builds from their own discs, with the same version, the same characters and the same settings (hitboxes, voices, character selection behavior). If somebody uses edited sounds, everybody needs the same ones, see part 4. The program shows a **match code**. It must be the same for everybody. All 17 characters give `854CA51A`. With "New hitboxes" switched off it is `C1DEE283`, with "Their own voices" switched off `4439EE9B`. All 17 characters with all ten stadiums give `9EBE4F0C`. For *Character Selection Behavior*, all 17 give `371378E4` with *MSSB*, `484BA3F4` with the box for the Yoshis, and `AC572C9D` with *MSS*.
+**With friends:** everybody builds from their own discs, with the same version, the same characters and the same settings (hitboxes, voices, character selection behavior). If somebody uses edited sounds, everybody needs the same ones, see part 4. The program shows a **match code**. It must be the same for everybody. All 17 characters give `854CA51A`. With "New hitboxes" switched off it is `C1DEE283`, with "Their own voices" switched off `4439EE9B`. All 17 characters with all ten stadiums give `930CDEA3`. For *Character Selection Behavior*, all 17 give `371378E4` with *MSSB*, `484BA3F4` with the box for the Yoshis, and `AC572C9D` with *MSS*.
 
 **Version 2.1.0 does not play together with 2.0.2 or older ones,** because the mod has new voices now, and the bats of Tiny Kong and Wiggler are repaired: hers had holes, his had no handle. Everybody has to build again with 2.1.0 or newer.
 
-**Version 1.1 does not play together with 1.0 or older ones:** the loader of the new characters ends 1 KB lower, and the pages of stadiums have L for day and night. Everybody has to build again.
+**Version 1.2 does not play together with 1.0 or older ones:** the loader of the new characters ends 1 KB lower, and the pages of stadiums have L for day and night. Everybody has to build again.
 
 **Version 1.0 is newer than 3.1.0, when the program was still called Sluggers Characters. It does not play together with older ones, if the mod has new characters:** they have new chemistry, hitboxes, icons and animations. Everybody has to build again. Mods with stadiums only are the same as in 3.1.0.
 

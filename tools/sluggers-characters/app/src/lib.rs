@@ -19,6 +19,7 @@ pub mod font;
 pub mod gpc;
 pub mod ground;
 pub mod hands;
+pub mod hazards;
 pub mod image;
 pub mod job;
 pub mod lists;

@@ -13,6 +13,8 @@ const AAAA_SHA: &str = "bb6d63ca59149df4bbc2ac6d7a5c80318a518e93b246b984bebf4457
 
 /// Where the program has the entry of Mario Stadium in the day.
 pub const PARK: u32 = 0x800EFBE8;
+/// ... and that of its sounds.
+pub const STADIUM_SOUNDS: u32 = 0x800EF508 + 16 * 39;
 /// The entry of its props is in a packed part of the program. They stay at their place.
 pub const PROPS: Entry = [0x40B, 0x40022EF0, 0x07684800, 0x16B18];
 
@@ -114,6 +116,10 @@ impl Disc {
     /// The sound file of the menus: voices of the team screen, and more.
     pub fn menu_sounds(&self) -> Res<Vec<u8>> {
         self.file(self.words(0x800EF508 + 16 * 37))
+    }
+    /// The sound file of Mario Stadium.
+    pub fn stadium_sounds(&self) -> Res<Vec<u8>> {
+        self.file(self.words(STADIUM_SOUNDS))
     }
     fn unpack(&self, base: u64, e: Entry) -> Res<Vec<u8>> {
         let b = self.image.read(base + e[2] as u64, align(e[3] as usize, 4)).map_err(|_| cut())?;

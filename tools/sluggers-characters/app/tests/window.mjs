@@ -100,14 +100,14 @@ try {
     assert.equal(await run(`() => { document.getElementById('${id}').click(); return document.getElementById('count').textContent; }`), text);
   }
   // the stadiums: any number of them, and one is enough for a mod. Their music and their nights can only be chosen together with one
-  const park = () => ({ all: document.querySelectorAll('#stadiums label').length, on: document.querySelectorAll('#stadiums :checked').length, music: document.getElementById('music').checked && !document.getElementById('music').disabled, nights: document.getElementById('nights').checked && !document.getElementById('nights').disabled, build: document.getElementById('build').textContent });
-  assert.deepEqual(await run(park), { all: 10, on: 0, music: false, nights: false, build: 'Build the mod with 17' });
+  const park = () => ({ all: document.querySelectorAll('#stadiums label').length, on: document.querySelectorAll('#stadiums :checked').length, music: document.getElementById('music').checked && !document.getElementById('music').disabled, nights: document.getElementById('nights').checked && !document.getElementById('nights').disabled, hazards: document.getElementById('hazards').checked && !document.getElementById('hazards').disabled, build: document.getElementById('build').textContent });
+  assert.deepEqual(await run(park), { all: 10, on: 0, music: false, nights: false, hazards: false, build: 'Build the mod with 17' });
   await run(() => [...document.querySelectorAll('#stadiums label')].find(l => l.textContent === 'Daisy Cruiser').click());
-  assert.deepEqual(await run(park), { all: 10, on: 1, music: true, nights: true, build: 'Build the mod with 17 and Daisy Cruiser' });
+  assert.deepEqual(await run(park), { all: 10, on: 1, music: true, nights: true, hazards: true, build: 'Build the mod with 17 and Daisy Cruiser' });
   await run(() => document.getElementById('pick-none').click());
   assert.equal((await run(park)).build, 'Build the mod with Daisy Cruiser');
   await run(() => { document.getElementById('pick-mod').click(); document.querySelector('#stadiums label').click(); });
-  assert.deepEqual(await run(park), { all: 10, on: 2, music: true, nights: true, build: 'Build the mod with 17 and 2 stadiums' });
+  assert.deepEqual(await run(park), { all: 10, on: 2, music: true, nights: true, hazards: true, build: 'Build the mod with 17 and 2 stadiums' });
   await run(() => document.getElementById('parks-all').click());
   assert.deepEqual([(await run(park)).on, await run(() => document.getElementById('parks').textContent)], [10, '10 chosen']);
   await run(() => document.getElementById('parks-none').click());

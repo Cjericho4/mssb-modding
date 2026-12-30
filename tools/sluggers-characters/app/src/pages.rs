@@ -1,6 +1,6 @@
 //! The extra pages of "Select Ball Park": Super Sluggers' stadiums behind the six of the game, six to a page. This makes the pictures,
 //! names and texts of the pages, and the code that shows them and loads the chosen stadium. The code is in `loader/pages.s`.
-use crate::baseball::{Disc, Entry};
+use crate::baseball::{Disc, Entry, STADIUM_SOUNDS};
 use crate::bytes::*;
 use crate::fail::*;
 use crate::font::{Font, Ink, RAJDHANI};
@@ -271,17 +271,21 @@ const LIGHTS: [u8; 2] = [0, 7];
 const FILES: usize = 16;
 const SPOTS: usize = 10;
 
+/// The entries of a stadium's file, and of its hazards.
+pub type Files = (Entry, Option<Entry>);
 pub struct Pages {
     /// The stadiums, each once.
     pub stadiums: Vec<&'static Stadium>,
     /// Their versions and files. The number of a file in the game is its place here, from 1.
-    files: Vec<(Version, Entry)>,
+    files: Vec<(Version, Files)>,
     /// L changes between day and night.
     pub nights: bool,
     /// Mario Stadium's own moving things, made invisible.
     pub things: Entry,
     /// Where the pictures of the game's own page are on the disc. Those of the new pages follow.
     pictures: u32,
+    /// The sounds of Mario Stadium and of the hazards.
+    pub sounds: Option<Entry>,
     /// All music in one piece, in the order of the stadiums, each as long as the game's own.
     pub music: Option<Vec<u8>>,
     /// Checksums of the pictures of all versions.
@@ -292,7 +296,7 @@ impl Pages {
     pub fn new(
         stadiums: &[&'static Stadium],
         nights: bool,
-        files: Vec<Entry>,
+        files: Vec<Files>,
         things: Entry,
         music: Option<Vec<u8>>,
         store: &mut Store,
@@ -303,7 +307,7 @@ impl Pages {
         if ends(0, 4) != BLOCK.start || ends(31, 0) != BLOCK.end {
             return fault("the menu's pictures of the stadiums are at another place than expected");
         }
-        let files: Vec<(Version, Entry)> = versions(stadiums, nights).into_iter().zip(files).collect();
+        let files: Vec<(Version, Files)> = versions(stadiums, nights).into_iter().zip(files).collect();
         let shots = files.iter().map(|((s, night), _)| shot(s, *night, new)).collect::<Res<Vec<_>>>()?;
         let spots = spots(stadiums, nights);
         let picture = |v: &Version| &shots[files.iter().position(|f| f.0.0.id == v.0.id && f.0.1 == v.1).unwrap()];
@@ -336,7 +340,7 @@ impl Pages {
             first.get_or_insert(e[2]);
         }
         let shots = shots.iter().map(digest).collect();
-        Ok(Pages { stadiums: stadiums.to_vec(), files, nights, things, pictures: first.unwrap(), music, shots })
+        Ok(Pages { stadiums: stadiums.to_vec(), files, nights, sounds: None, things, pictures: first.unwrap(), music, shots })
     }
     /// The lines of the mod file that put the code into the game.
     pub fn lines(&self, disc: &Disc) -> Vec<String> {
@@ -346,12 +350,17 @@ impl Pages {
         let spots = spots(&self.stadiums, self.nights);
         let mut o = Out::default();
         o.w(if self.music.is_some() { music::SIZE } else { 0 }).b(spots.len()).b(spots.len().div_ceil(PLACES)).b(self.nights as usize).b(0);
-        for e in std::iter::once(&self.things).chain(self.files.iter().map(|s| &s.1)) {
+        for e in std::iter::once(&self.things).chain(self.files.iter().map(|s| &s.1.0)) {
             e.iter().for_each(|w| {
                 o.w(*w as usize);
             });
         }
         o.zeros(16 * (FILES - self.files.len()));
+        for i in 0..FILES {
+            self.files.get(i).and_then(|f| f.1.1).unwrap_or_default().iter().for_each(|w| {
+                o.w(*w as usize);
+            });
+        }
         o.w(self.pictures as usize);
         // which file is in each place, in the day and at night
         let number = |v: &Version| 1 + self.files.iter().position(|f| f.0.0.id == v.0.id && f.0.1 == v.1).unwrap();
@@ -376,6 +385,9 @@ impl Pages {
         code[fill..].copy_from_slice(&o.0);
         let from = int(&made["at"]);
         let mut lines = vec![crate::pack::memory(disc, from, &code)];
+        if let Some(e) = &self.sounds {
+            lines.push(crate::pack::memory(disc, STADIUM_SOUNDS, &e.iter().flat_map(|w| w.to_be_bytes()).collect::<Vec<_>>()));
+        }
         for h in made["hooks"].as_array().unwrap() {
             let (at, original, new) = (int(&h[0]), int(&h[1]), int(&h[2]));
             assert_eq!(u32be(&disc.dol, disc.place(at)), original, "the game's program");

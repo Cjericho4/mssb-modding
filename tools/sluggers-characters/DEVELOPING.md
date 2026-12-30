@@ -2,7 +2,7 @@
 
 For people who want to change or check the program. How to use it is in `GUIDE.md` and `AGENTS.md`.
 
-**Contents:** [Overview](#overview) · [The code](#the-code) · [File formats](#file-formats) · [Voices](#voices) · [Holes](#holes) · [Recipes](#recipes) · [The same result everywhere](#the-same-result-everywhere) · [Opening discs](#opening-discs) · [The window](#the-window) · [Build and release](#build-and-release) · [What is not our own work](#what-is-not-our-own-work) · [Tests so far](#tests-so-far) · [Open points](#open-points)
+**Contents:** [Overview](#overview) · [The code](#the-code) · [File formats](#file-formats) · [Voices](#voices) · [Hazards](#hazards) · [Holes](#holes) · [Recipes](#recipes) · [The same result everywhere](#the-same-result-everywhere) · [Opening discs](#opening-discs) · [The window](#the-window) · [Build and release](#build-and-release) · [What is not our own work](#what-is-not-our-own-work) · [Tests so far](#tests-so-far) · [Open points](#open-points)
 
 ## Overview
 
@@ -58,6 +58,7 @@ All in `app/src`.
 | `ground` | what the ball touches |
 | `squeeze` | makes its pictures pack smaller |
 | `music` | its music: reading BRSTM, 32,000 to 48,000 samples per second, repeating, packing as the GameCube's stream format |
+| `hazards` | what gets in the way in some stadiums: the file with the models, the sounds and the code of `loader/hazards` |
 | `pages` | the extra pages of the stadium menu: their pictures, names and texts, and the tables for the code in `loader/pages.s` |
 | `font`, `view` | writing with a TrueType font; drawing a stadium from its model |
 | `gpc`, `lzss` | the older game's model files and its compression |
@@ -125,7 +126,7 @@ How we know: 12 families kept some of their old recordings, and comparing the so
 
 ## Pages of stadiums
 
-`build --stadiums` leaves every stadium of the game alone. The code in `loader/pages.s` does the rest while the game runs. It hooks seven places of `main.dol`, and stands in a task for the memory card that only the demo discs start (`loadSaveSlotTask`, 0x8003E8D8, 1,848 of 2,404 bytes). Until 1.0.0 it was behind `pack::marker`, where there is no room for the nights. The character loader and Rio's built-in codes use other places.
+`build --stadiums` leaves every stadium of the game alone. The code in `loader/pages.s` does the rest while the game runs. It hooks seven places of `main.dol`, and stands in a task for the memory card that only the demo discs start (`loadSaveSlotTask`, 0x8003E8D8, 2,380 of 2,404 bytes). Until 1.0.0 it was behind `pack::marker`, where there is no room for the nights. The character loader and Rio's built-in codes use other places.
 
 **The choice.** The game has seven stadium numbers, and many tables with a row for each. So a new stadium is played as stadium 0 in the day. Which one it really is stands in a byte of the settings that the game never uses, 0x800E8753: 0 for none, else the number of its file in the mod, from 1: first all days, then all nights. It counts only in an exhibition game (mode 0) with stadium 0 in the day. Every confirmation in the menu sets it or clears it, and so does the main menu.
 
@@ -142,6 +143,30 @@ How we know: 12 families kept some of their old recordings, and comparing the so
 **Pictures.** The menu's file has everything about the six stadiums in one piece of 510,368 bytes: colour tables, names, small pictures, texts and the first of three previews. A page is that piece with other pictures in it. The page of the game is in `custom.bin` too, to come back to it. A page is read into free memory (8 MB are free there, with 17 characters) and copied when it is complete. Until then the buttons do nothing. A new stadium has one preview, and the second and third entry point to it.
 
 **Empty places.** The cursor skips them, and R never picks one.
+
+## Hazards
+
+`loader/hazards` is a small program for the moving things of some stadiums. It stands in the file with their models, so it takes no memory in other stadiums. `on_file` in `loader/pages.s` hands over that file instead of the one of Mario Stadium, and puts `on_things` into the game's list of functions that set up a stadium (0x807C20B0 in `game.rel`). `on_things` corrects the addresses in the code, which are only known now, and starts it. `loader/hazards/build.py` compiles it with nothing but Rust and writes `data/hazards.json`.
+
+The game has a frame for such things (`stadium_framework.c` in mssb-dtk): a list of objects with a place, a model and a function per frame. It draws them, gives them shadows, and copies them for replays. So everything that a hazard remembers stands in its object. Random numbers come from the game's `rng`: its seed is the same on both sides of an online game. The ball is not found by the triangles of the models, but by our own code, once per frame.
+
+**The rules** were read from the program of Super Sluggers, one class per stadium: `GmModel::CBbGimmickCtrlPeach` (0x802FC3B8 to 0x802FED7C) and `...Wario` (0x802FF148 to 0x80301B48). The places are written into memory by code that runs at the start (0x802FEEE0 and 0x80301B88). Distances in metres, times in frames of 1/60 second:
+
+| What | Super Sluggers | Here |
+|---|---|---|
+| Freezies slide | 10 m to both sides, 600 frames there and back | the same |
+| Ball against a Freezie | below 0.16 per frame it bounces off with 0.6 of its speed, at least 0.04 and at most 0.15; faster, or a throw: it breaks | the same. What a ball does after breaking one was not found: here it bounces off as well |
+| A fielder at a Freezie | goes around it, and breaks it with his special move | goes around it, and breaks it with a dive: the older game has no such move |
+| Pieces | 20 frames, 30 more flickering; how they fly is done by particles | the same times. The 14 pieces of the broken model fly apart |
+| Star rings | only at night; a ball inside switches on nine spotlights | the same |
+| Arrows | a ball on the ground gets 0.2 per frame, at night 0.45, in their direction. One arrow per play. They turn with every batter | the same |
+| Manholes | armed in 10 of 100 cases, at night in 20. A ball within 8 m sets them off | the same |
+| The lid | rises for 120 frames, by a table, and falls in 56 | nearly the same curve, without the table |
+| Ball on a lid | bounces with 0.8 of its speed, 0.7 while it falls, at most 0.5 | the same. A lid that comes up under the ball also takes it along |
+| A fielder in the water | is thrown over | the same |
+| The water | drawn with particles | a column with the picture of the ponds in the adventure |
+
+Sounds: `sounds::stadium` adds them to the sound file of Mario Stadium, with numbers from 0x3000 on.
 
 ## Holes
 

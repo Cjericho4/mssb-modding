@@ -13,7 +13,7 @@ use crate::picks::Rule;
 use crate::skeleton::Skeleton;
 use crate::sounds::Voices;
 use crate::stadium::{self, Stadium};
-use crate::{edited, faces, hands, lzss, music, pictures, sluggers, sounds};
+use crate::{edited, faces, hands, hazards, lzss, music, pictures, sluggers, sounds};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -128,6 +128,8 @@ pub struct Order {
     pub stadiums: Stadiums,
     /// The stadiums on pages also come at night.
     pub nights: bool,
+    /// They have what gets in the way of the ball in Super Sluggers.
+    pub hazards: bool,
     /// The stadiums bring their music along.
     pub music: bool,
     /// Who may be picked twice.
@@ -286,7 +288,7 @@ struct Speech {
     changed: Vec<String>,
 }
 /// Comes before the long work: whoever has changed sounds should know at once if one of them cannot be used.
-fn speech(o: &Order, b: &baseball::Disc, s: &sluggers::Disc) -> Res<Speech> {
+fn speech(o: &Order, b: &baseball::Disc, s: &sluggers::Disc, more: usize) -> Res<Speech> {
     let mut v = Speech::default();
     if !o.sounds || o.characters.is_empty() {
         return Ok(v);
@@ -306,7 +308,7 @@ fn speech(o: &Order, b: &baseball::Disc, s: &sluggers::Disc) -> Res<Speech> {
     for f in v.voices.keys().filter(|f| !v.edited.names(**f).is_empty()) {
         v.changed.push(format!("{}: {}", who(*f), v.edited.names(*f).join(", ")));
     }
-    sounds::fit(&v.voices.values().map(|x| (who(x.family), x)).collect::<Vec<_>>(), &b.voice_sizes())?;
+    sounds::fit(&v.voices.values().map(|x| (who(x.family), x)).collect::<Vec<_>>(), &b.voice_sizes(), more)?;
     Ok(v)
 }
 
@@ -328,8 +330,13 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     let count = o.stadiums.list().len();
     let nights = o.nights && matches!(o.stadiums, Stadiums::Pages(_));
     let versions = pages::versions(o.stadiums.list(), nights);
+    let dangers: Vec<&str> =
+        if o.hazards && matches!(o.stadiums, Stadiums::Pages(_)) { o.stadiums.list().iter().filter(|s| hazards::has(s)).map(|s| s.name).collect() } else { vec![] };
     space(&o.out, size(versions.len(), if o.music { count } else { 0 }))?;
-    let Speech { voices, family, edited, changed } = speech(o, &b, &s)?;
+    // the sounds of the hazards, together with those of Mario Stadium
+    let noise = if dangers.is_empty() { None } else { Some(sounds::stadium(&b.stadium_sounds()?, &hazards::sounds(&s.archive()?)?)?) };
+    let more = if let Some(n) = &noise { n.len() - b.stadium_sounds()?.len() } else { 0 };
+    let Speech { voices, family, edited, changed } = speech(o, &b, &s, more)?;
     let (mut parks, mut music) = (vec![], Vec::with_capacity(if o.music { count * music::SIZE } else { 0 }));
     for (p, night) in &versions {
         let name = format!("{}{}", p.name, if *night { " at night" } else { "" });
@@ -439,14 +446,21 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
         });
     }
     // behind the characters: they stay where they are without it
-    let mut files: Vec<_> = parks.iter().map(|m| store.add(&m.file, &m.packed)).collect();
+    let parked: Vec<_> = parks.iter().map(|m| store.add(&m.file, &m.packed)).collect();
     let extra = match &o.stadiums {
         Stadiums::None => None,
-        Stadiums::Instead(p) => Some(Parks::Instead(pack::Park { name: p.name, file: files.remove(0), props: props(&b)?, tall_grass: p.tall_grass, music })),
+        Stadiums::Instead(p) => Some(Parks::Instead(pack::Park { name: p.name, file: parked[0], props: props(&b)?, tall_grass: p.tall_grass, music })),
         Stadiums::Pages(l) => {
             let things = stadium::clear_props(&b.props()?)?;
             let things = store.add(&things, &lzss::pack(&things));
-            Some(Parks::Pages(Pages::new(l, nights, files, things, music, &mut store, (&b, &s))?))
+            let mut files = vec![];
+            for ((p, night), file) in versions.iter().zip(&parked) {
+                let hazards = if o.hazards { hazards::file(p, *night, &s)? } else { None };
+                files.push((*file, hazards.map(|h| store.add(&h, &lzss::pack(&h)))));
+            }
+            let mut p = Pages::new(l, nights, files, things, music, &mut store, (&b, &s))?;
+            p.sounds = noise.as_ref().map(|n| store.raw(n));
+            Some(Parks::Pages(p))
         }
     };
     let m = pack::assemble(&rows, o.picks, o.one_yoshi, &store.bin, menu.as_ref(), &b, extra.as_ref())?;
@@ -511,6 +525,7 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     note["stadium"] = instead.into();
     note["stadiums"] = stadiums.clone().into();
     note["nights"] = nights.into();
+    note["hazards"] = dangers.clone().into();
     note["stadium_music"] = extra[1].1.is_some().into();
     note["picks"] = o.picks.id().into();
     note["one_yoshi"] = o.one_yoshi.into();
@@ -522,7 +537,7 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     say(steps, steps, "Finished");
     let place = o.out.canonicalize().map(plain).unwrap_or(o.out.clone());
     Ok(
-        json!({"ok": differ.is_empty(), "folder": place, "entry": pack::ENTRY, "match_code": m.code, "characters": names, "stadium": instead, "stadium_quality": instead.map(|_| decimals(parks[0].quality)), "stadiums": stadiums, "stadium_qualities": if instead.is_none() { parks.iter().map(|p| decimals(p.quality)).collect() } else { vec![] }, "nights": nights, "stadium_music": extra[1].1.is_some(), "picks": o.picks.id(), "one_yoshi": o.one_yoshi, "new_hitboxes": o.hitboxes, "own_voices": speak, "edited_sounds": changed, "notes": edited.notes, "files": files,
+        json!({"ok": differ.is_empty(), "folder": place, "entry": pack::ENTRY, "match_code": m.code, "characters": names, "stadium": instead, "stadium_quality": instead.map(|_| decimals(parks[0].quality)), "stadiums": stadiums, "stadium_qualities": if instead.is_none() { parks.iter().map(|p| decimals(p.quality)).collect() } else { vec![] }, "nights": nights, "hazards": dangers, "stadium_music": extra[1].1.is_some(), "picks": o.picks.id(), "one_yoshi": o.one_yoshi, "new_hitboxes": o.hitboxes, "own_voices": speak, "edited_sounds": changed, "notes": edited.notes, "files": files,
         "differs_from_reference": differ, "warnings": warnings(), "seconds": decimals(start.elapsed().as_secs_f64())}),
     )
 }
@@ -567,7 +582,7 @@ pub fn verify(folder: &Path) -> Res<Value> {
         _ => {}
     }
     Ok(
-        json!({"ok": wrong.is_empty(), "wrong": wrong, "match_code": code, "characters": v["characters"], "stadium": v["stadium"], "stadiums": v["stadiums"].as_array().cloned().unwrap_or_default(), "nights": v["nights"] == true, "stadium_music": v["stadium_music"] == true, "picks": v["picks"].as_str().unwrap_or("mixed"), "one_yoshi": v["one_yoshi"] == true, "new_hitboxes": v["new_hitboxes"], "own_voices": v["own_voices"] == true, "edited_sounds": v["edited_sounds"], "warnings": warnings()}),
+        json!({"ok": wrong.is_empty(), "wrong": wrong, "match_code": code, "characters": v["characters"], "stadium": v["stadium"], "stadiums": v["stadiums"].as_array().cloned().unwrap_or_default(), "nights": v["nights"] == true, "hazards": v["hazards"].as_array().cloned().unwrap_or_default(), "stadium_music": v["stadium_music"] == true, "picks": v["picks"].as_str().unwrap_or("mixed"), "one_yoshi": v["one_yoshi"] == true, "new_hitboxes": v["new_hitboxes"], "own_voices": v["own_voices"] == true, "edited_sounds": v["edited_sounds"], "warnings": warnings()}),
     )
 }
 /// Deletes what `build` made, nothing else.

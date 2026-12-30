@@ -50,7 +50,7 @@ function show() {
   $('export').textContent = c.length > 1 ? `Export ${c.length} characters` : 'Export for Blender';
   $('sounds').textContent = c.length > 1 ? `Only the sounds of ${c.length}` : 'Only the sounds';
   $('build').textContent = mods ? `Build the mod with ${mods}${park ? ' and ' + park : ''}` : park ? 'Build the mod with ' + park : 'Build the mod';
-  $('music').disabled = $('nights').disabled = !park;
+  $('music').disabled = $('nights').disabled = $('hazards').disabled = !park;
   $('parks').textContent = parks.length ? `${parks.length} chosen` : 'No stadium chosen';
   if ($('one-yoshi')) $('one-yoshi').disabled = picks() !== 'superstar';
   $('remove').disabled = busy;
@@ -198,7 +198,7 @@ const exporting = only => run(async () => {
 $('export').onclick = exporting(false);
 $('sounds').onclick = exporting(true);
 $('build').onclick = run(async () => {
-  await call('build', { sluggers: paths.sluggers, tool: paths.tool, baseball: paths.baseball, characters: chosen().filter(c => c.mod).map(c => c.mod), out: paths.mod, stadiums: stadiums().map(s => s.value), music: $('music').checked, nights: $('nights').checked, picks: picks(), one_yoshi: picks() === 'superstar' && $('one-yoshi').checked, hitboxes: $('hitboxes').checked, sounds: $('voices').checked, edited_sounds: $('edited').checked ? paths.edited : '' });
+  await call('build', { sluggers: paths.sluggers, tool: paths.tool, baseball: paths.baseball, characters: chosen().filter(c => c.mod).map(c => c.mod), out: paths.mod, stadiums: stadiums().map(s => s.value), music: $('music').checked, nights: $('nights').checked, hazards: $('hazards').checked, picks: picks(), one_yoshi: picks() === 'superstar' && $('one-yoshi').checked, hitboxes: $('hitboxes').checked, sounds: $('voices').checked, edited_sounds: $('edited').checked ? paths.edited : '' });
   const r = await follow('Building the mod');
   const code = make('div', '', { className: 'code' });
   code.append(make('b', r.match_code), make('span', 'Match code. Everybody in an online game needs the same one.'),

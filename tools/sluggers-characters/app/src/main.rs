@@ -40,6 +40,7 @@ Both discs are only read. The program never uses the internet.
              --stadium NAME                 instead of that: this one stadium takes the place of Mario Stadium in the day
              --no-nights                    leave out the nights of the stadiums on pages, and with them L in that menu, which changes
                                             between day and night. This changes the match code
+             --no-hazards                   leave out what gets in the way of the ball in some stadiums on pages. This changes the match code
              --no-music                     the stadiums keep the music of Mario Stadium. This changes the match code
              --picks mixed|superstar|sluggers   who can be picked on the team screen, by both teams together. This changes the match code
                                             superstar: one colour of each character. sluggers: every colour once
@@ -387,6 +388,7 @@ fn build(l: &Line) -> Res<(i32, Value)> {
             _ => make::Stadiums::None,
         },
         nights: l.get("--no-nights").is_none(),
+        hazards: l.get("--no-hazards").is_none(),
         music: l.get("--no-music").is_none(),
         picks: picks::Rule::find(l.get("--picks").unwrap_or("mixed"))?,
         one_yoshi: l.get("--one-yoshi").is_some(),
@@ -491,7 +493,7 @@ const COMMANDS: [Command; 10] = [
         2,
         2,
         &["--out", "--characters", "--stadium", "--stadiums", "--picks", "--edited-sounds", "--numbers", "--jobs", "--dolphin-tool"],
-        &["--stock-hitboxes", "--no-sounds", "--no-music", "--no-nights", "--one-yoshi"],
+        &["--stock-hitboxes", "--no-sounds", "--no-music", "--no-nights", "--no-hazards", "--one-yoshi"],
         build,
     ),
     ("verify", 1, 999, &[], &[], verify),
