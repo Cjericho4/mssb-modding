@@ -128,6 +128,17 @@ fn browse(path: &str) -> Res<Value> {
     let drives: Vec<String> = if cfg!(windows) { ('A'..='Z').map(|c| format!("{c}:\\")).filter(|d| Path::new(d).is_dir()).collect() } else { vec![] };
     Ok(json!({"path": dir, "parent": dir.parent(), "folders": folders, "images": images, "tools": tools, "drives": drives, "separator": std::path::MAIN_SEPARATOR.to_string()}))
 }
+/// Where the program puts its things unless somebody chooses another place.
+const PLACE: &str = "MSSB + Sluggers DLC";
+const EXPORTS: &str = "Blender files";
+const MOD: &str = "Custom characters";
+/// ... and up to version 1.0. What is in there stays: only the person knows what is still needed.
+const PLACE_BEFORE: &str = "Sluggers Characters";
+/// A mod and exported files that are still in the old place.
+fn before(home: &Path) -> (Option<PathBuf>, Option<PathBuf>) {
+    let old = home.join(PLACE_BEFORE);
+    (Some(old.join(MOD)).filter(|m| m.join(make::NOTE).is_file()), Some(old.join(EXPORTS)).filter(|e| e.is_dir()))
+}
 /// What the window shows first.
 fn begin() -> Value {
     let mods = make::names();
@@ -138,10 +149,12 @@ fn begin() -> Value {
             json!({"number": n, "name": m.map_or(*name, |m| &m.1), "mod": m.map(|m| m.0), "unused": name.starts_with("Unused")})
         })
         .collect();
-    let home = std::env::home_dir().unwrap_or_default().join("Sluggers Characters");
+    let home = std::env::home_dir().unwrap_or_default();
+    let (old_mod, old_exports) = before(&home);
+    let home = home.join(PLACE);
     let stadiums: Vec<Value> = stadium::ALL.iter().map(|s| json!({"id": s.id, "name": s.name})).collect();
     let rules: Vec<Value> = picks::ALL.iter().map(|r| json!({"id": r.1, "name": r.2})).collect();
-    json!({"version": env!("CARGO_PKG_VERSION"), "characters": all, "stadiums": stadiums, "picks": rules, "baseball": make::guess(), "exports": home.join("Blender files"), "mod": home.join("Custom characters")})
+    json!({"version": env!("CARGO_PKG_VERSION"), "characters": all, "stadiums": stadiums, "picks": rules, "baseball": make::guess(), "exports": home.join(EXPORTS), "mod": home.join(MOD), "old_mod": old_mod, "old_exports": old_exports})
 }
 fn check(v: &Value) -> Value {
     const RIGHT: &str = "The right disc: USA. Everything used from it is unchanged.";
@@ -359,5 +372,23 @@ impl Server {
             Err(e) => ("400 Bad Request", json!({"error": e.to_string()})),
         };
         reply(stream, status, "application/json", v.to_string().as_bytes())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn what_is_still_in_the_old_place() {
+        let home = std::env::temp_dir().join(format!("sluggers-place-{}", std::process::id()));
+        let (old_mod, old_exports) = (home.join(PLACE_BEFORE).join(MOD), home.join(PLACE_BEFORE).join(EXPORTS));
+        std::fs::create_dir_all(&old_mod).unwrap();
+        // a folder alone is no mod
+        assert_eq!(before(&home), (None, None));
+        std::fs::write(old_mod.join(make::NOTE), "{}").unwrap();
+        assert_eq!(before(&home), (Some(old_mod), None));
+        std::fs::create_dir_all(&old_exports).unwrap();
+        assert_eq!(before(&home).1, Some(old_exports));
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }

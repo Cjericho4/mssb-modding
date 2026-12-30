@@ -21,6 +21,10 @@ const folder = mkdtempSync(join(tmpdir(), 'sluggers window '));
 const home = join(folder, 'home');
 mkdirSync(join(home, 'some folder'), { recursive: true });
 writeFileSync(join(home, 'wrong.iso'), 'this is not a disc');
+// a mod in the folder that the program used up to version 1.0
+const old = join(home, 'Sluggers Characters', 'Custom characters');
+mkdirSync(old, { recursive: true });
+writeFileSync(join(old, 'sluggers-characters.json'), '{"state":"finished","files":{}}');
 const started = [];
 const start = (file, args, options = {}) => {
   const p = spawn(file, args, options);
@@ -86,8 +90,10 @@ try {
   }));
   assert.equal(seen.characters, 77);
   assert.equal(seen.mod, 17);
-  assert.match(seen.exports, /Sluggers Characters.Blender files$/);
-  assert.match(seen.target, /Sluggers Characters.Custom characters$/);
+  assert.match(seen.exports, /MSSB \+ Sluggers DLC.Blender files$/);
+  assert.match(seen.target, /MSSB \+ Sluggers DLC.Custom characters$/);
+  assert.deepEqual(await run(() => ['old-mod', 'old-exports'].map(id => document.getElementById(id).hidden)), [false, true], 'the old mod is named, exports only if there are some');
+  assert.equal(await run(() => document.getElementById('old-mod-path').textContent), old);
   assert.match(seen.version, /^version \d+\.\d+\.\d+$/);
   assert.equal(seen.count, '17 chosen');
   assert.equal(seen.build, true, 'nothing can be built without discs');
@@ -163,7 +169,7 @@ try {
     assert.match(await run(() => document.getElementById('sluggers-state').textContent), /Models complete, sounds complete|Looks right/);
     await run(() => { document.getElementById('pick-none').click(); [...document.querySelectorAll('.list label')].find(l => l.textContent === 'Kritter').click(); });
     assert.equal(await run(() => document.getElementById('sounds').textContent), 'Only the sounds');
-    const target = join(home, 'Sluggers Characters', 'Blender files', '76_kritter');
+    const target = join(home, 'MSSB + Sluggers DLC', 'Blender files', '76_kritter');
     const there = () => existsSync(target) ? readdirSync(target).sort() : [];
     const go = async (button, title) => {
       await run(id => document.getElementById(id).click(), button);
@@ -195,7 +201,7 @@ try {
       await choose('baseball', resolve(process.env.MSSB));
       await until('The other disc is not accepted', () => document.getElementById('baseball-state').classList.contains('good'), 600);
       await go('sounds', 'Sounds exported');
-      const folder = join(home, 'Sluggers Characters', 'Blender files');
+      const folder = join(home, 'MSSB + Sluggers DLC', 'Blender files');
       const wins = join(target, 'sounds', 'win.wav');
       await run(() => document.getElementById('edited').click());
       await until('The folder list does not open', () => document.getElementById('chooser').open);
@@ -206,6 +212,7 @@ try {
       const code = text => /ready([0-9A-F]{8})/.exec(text)[1];
       const plain = await go('build', 'The mod is ready');
       assert.match(plain, /No sound for these characters was changed/);
+      assert(plain.includes(`remove the folder of your old mod, ${old}`), plain);
       // one voice in the place of another is a change too
       writeFileSync(wins, readFileSync(join(target, 'sounds', 'happy.wav')));
       const changed = await go('build', 'The mod is ready');

@@ -82,3 +82,6 @@ input[type=text] { width: 100%; border: 1px solid #b4bfcd; border-radius: 6px; p
 .end { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .end #chooser-new { margin-right: auto; }
 @media (max-width: 600px) { main { padding: 20px 14px; } .disc { grid-template-columns: 1fr; } #work { grid-template-columns: 1fr auto; } #work progress { grid-column: 1 / -1; grid-row: 2; } .two { grid-template-columns: 1fr; } }
+.old { border-left: 3px solid var(--ink-2); padding-left: 12px; margin: 12px 0; font-size: 14px; }
+.old p { margin: 6px 0; }
+dialog li { overflow-wrap: anywhere; }

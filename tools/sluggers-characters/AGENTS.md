@@ -7,6 +7,8 @@ You are helping your human with characters from their own copy of Mario Super Sl
 
 This file is complete: you do not need the web. `sluggers-characters agent-guide` prints it.
 
+In the commands, `sluggers-characters` stands for the program file, `MSSB + Sluggers DLC.exe` on Windows and `MSSB + Sluggers DLC` elsewhere. The name has spaces, so it needs quotes: `& ".\MSSB + Sluggers DLC.exe" list` in PowerShell, `"./MSSB + Sluggers DLC" list` on a Mac or Linux.
+
 ## Rules
 
 1. Work only with discs that your human already has. Do not search for, download or link to disc images. If they have none, point them to https://dolphin-emu.org/docs/guides/ripping-games/ and stop.

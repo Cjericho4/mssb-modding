@@ -89,53 +89,56 @@ jobs:
           codesign --force --sign - target/${{ matrix.target }}/release/sluggers-characters
           lipo -info target/${{ matrix.target }}/release/sluggers-characters
 
+      # Cargo allows no spaces in a name, so the program gets its own one here
       - name: Gather the download and use it once
         run: |
           mkdir download
-          exe=sluggers-characters; [ "$RUNNER_OS" = Windows ] && exe=$exe.exe
-          cp target/${{ matrix.target }}/release/$exe download/
+          built=sluggers-characters; exe="MSSB + Sluggers DLC"
+          if [ "$RUNNER_OS" = Windows ]; then built=$built.exe; exe=$exe.exe; fi
+          cp "target/${{ matrix.target }}/release/$built" "download/$exe"
           cp ../{GUIDE,AGENTS,README,THIRD-PARTY}.md ../LICENSE download/
           cp -r ../checksums download/
           cd download
-          ./$exe --version
-          ./$exe list --json > ../list.json
+          "./$exe" --version
+          "./$exe" list --json > ../list.json
           grep -q '"number": *74' ../list.json
-          ./$exe agent-guide | tr -d '\r' > ../guide.md
+          "./$exe" agent-guide | tr -d '\r' > ../guide.md
           tr -d '\r' < AGENTS.md | diff - ../guide.md
-          code=0; ./$exe check nowhere.iso --json || code=$?
+          code=0; "./$exe" check nowhere.iso --json || code=$?
           test "$code" = 3
 
       # Debian 8 is from 2015. A container has its libraries, but the kernel of this computer
       - name: The Linux program is static and starts in an old distribution
         if: runner.os == 'Linux'
         run: |
-          file download/sluggers-characters
-          file download/sluggers-characters | grep -qE 'static(ally|-pie) linked'
-          if readelf -d download/sluggers-characters | grep NEEDED; then exit 1; fi
-          docker run --rm -v "$PWD/download:/program:ro" debian:8 sh -c 'cat /etc/debian_version >&2; /program/sluggers-characters list --json' > old.json
+          exe="MSSB + Sluggers DLC"
+          file "download/$exe"
+          file "download/$exe" | grep -qE 'static(ally|-pie) linked'
+          if readelf -d "download/$exe" | grep NEEDED; then exit 1; fi
+          docker run --rm -v "$PWD/download:/program:ro" debian:8 sh -c 'cat /etc/debian_version >&2; "/program/MSSB + Sluggers DLC" list --json' > old.json
           cmp old.json list.json
           rm old.json
 
       # the finished program in the browser that is on this computer
       - name: Open the window and use it
         run: |
-          exe=sluggers-characters; [ "$RUNNER_OS" = Windows ] && exe=$exe.exe
-          node tests/window.mjs download/$exe
+          exe="MSSB + Sluggers DLC"; [ "$RUNNER_OS" = Windows ] && exe=$exe.exe
+          node tests/window.mjs "download/$exe"
 
       # a plain artifact would lose the mark that makes the program startable
       - name: Pack it for macOS and Linux
         if: runner.os != 'Windows'
         run: |
           cd download
-          tar czf ../sluggers-characters.tar.gz *
+          tar czf ../MSSB-Sluggers-DLC.tar.gz *
           cd ..
           rm -r download
           mkdir download
-          mv sluggers-characters.tar.gz download/
+          mv MSSB-Sluggers-DLC.tar.gz download/
 
       - name: Upload the download
         uses: actions/upload-artifact@v4
         with:
-          name: Sluggers-Characters-${{ matrix.name }}
+          name: MSSB-Sluggers-DLC-${{ matrix.name }}
           path: tools/sluggers-characters/app/download/
           if-no-files-found: error

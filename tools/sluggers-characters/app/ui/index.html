@@ -94,9 +94,16 @@
       <label class="tick"><input type="checkbox" id="edited"> Use my edited sounds</label>
       <div id="edited-more" hidden>
         <p class="where"><span>From</span> <span class="path" id="edited-path"></span> <button data-choose="edited" class="small">Change</button></p>
+        <small id="old-exports" hidden>What you exported before is still in <span class="path" id="old-exports-path"></span></small>
         <small>Use only sounds from your own discs, or others that you may use. Everybody who plays with you online needs the same edited files.</small>
       </div>
       <p class="where"><span>Goes to</span> <span class="path" id="mod-path"></span> <button data-choose="mod" class="small">Change</button></p>
+      <div id="old-mod" class="old" hidden>
+        <strong>The folder has a new name</strong>
+        <p>There is still a mod in the old one: <span class="path" id="old-mod-path"></span></p>
+        <p>After you build the new mod, change the folder in Rio under <b>Options, Configuration, Paths</b>: remove the old one and add the new one. Otherwise you may start the old mod, which can have another match code.</p>
+        <small>To delete the old mod, choose its folder with Change and then use "Back to normal" below.</small>
+      </div>
       <button class="main" id="build">Build the mod</button>
       <p class="why" id="build-why"></p>
       <details>

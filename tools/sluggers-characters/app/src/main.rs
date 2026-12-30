@@ -18,6 +18,8 @@ Takes characters out of your own Mario Super Sluggers disc (Wii, USA), as files 
 and adds 17 of them to your own Mario Superstar Baseball (GameCube, USA) for Project Rio, with a stadium if you like.
 Both discs are only read. The program never uses the internet.
 
+In the commands, \"sluggers-characters\" stands for this program file, which you may name as you like. A name with spaces needs quotes.
+
   sluggers-characters                       open the window
 
   check   DISC [DISC]                       are these the right, unchanged discs?

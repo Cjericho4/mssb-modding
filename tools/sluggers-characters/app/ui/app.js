@@ -4,6 +4,9 @@ const key = location.hash.slice(1);
 const paths = { sluggers: '', baseball: '', exports: '', mod: '', tool: '', edited: '' };
 const needs = {};
 const good = { sluggers: false, baseball: false };
+// what is still in the folder that the program used up to version 1.0
+const old = { mod: '', exports: '' };
+let usual = '';
 let all = [], busy = false, gone = false;
 
 async function call(what, input = {}) {
@@ -54,6 +57,10 @@ function show() {
   $('parks').textContent = parks.length ? `${parks.length} chosen` : 'No stadium chosen';
   if ($('one-yoshi')) $('one-yoshi').disabled = picks() !== 'superstar';
   $('remove').disabled = busy;
+  for (const k in old) {
+    $(`old-${k}`).hidden = !old[k];
+    $(`old-${k}-path`).textContent = old[k];
+  }
 }
 function choose(f) { all.forEach(c => { c.box.checked = f(c); }); show(); }
 
@@ -128,6 +135,7 @@ document.querySelectorAll('[data-choose]').forEach(b => {
     let from = paths[choosing] || (choosing === 'edited' ? paths.exports : '');
     if (out) from = from.replace(/[\\/][^\\/]*$/, '');
     await browse(from);
+    if (choosing === 'edited' && old.exports && $('chooser-note').textContent) await browse(old.exports);
     if (!here || $('chooser-note').textContent) await browse('');
     $('chooser').showModal();
   });
@@ -209,12 +217,17 @@ $('build').onclick = run(async () => {
   for (const n of r.notes) parts.push(make('p', n, { className: 'bad' }));
   if (r.differs_from_reference.length) parts.push(make('p', 'These differ from the reference of this version: ' + r.differs_from_reference.join(', ') + '. Playing alone is fine.', { className: 'bad' }));
   for (const w of r.warnings) parts.push(make('p', w, { className: 'bad' }));
-  parts.push(make('strong', 'Next, in Project Rio'), bullets(['Options, Configuration, Paths, Add: this folder.', 'Start the second "Mario Superstar Baseball". Its maker begins with "with".', ...r.characters.length ? ['On the team screen, X shows the second page. L changes the colour of Kritter and Yoshi.'] : [], ...r.stadiums.length ? ['On Select Ball Park, Down shows the new stadiums: ' + r.stadiums.join(', ') + '.'] : [], '"No Game Mode" only. Never ranked or league games.']), make('p', KEEP));
+  parts.push(make('strong', 'Next, in Project Rio'), bullets([...old.mod && old.mod !== r.folder ? [`Options, Configuration, Paths: remove the folder of your old mod, ${old.mod}`] : [], 'Options, Configuration, Paths, Add: this folder.', 'Start the second "Mario Superstar Baseball". Its maker begins with "with".', ...r.characters.length ? ['On the team screen, X shows the second page. L changes the colour of Kritter and Yoshi.'] : [], ...r.stadiums.length ? ['On Select Ball Park, Down shows the new stadiums: ' + r.stadiums.join(', ') + '.'] : [], '"No Game Mode" only. Never ranked or league games.']), make('p', KEEP));
   result('The mod is ready', parts, r.folder);
 });
 $('remove').onclick = run(async () => {
   if (!confirm(`Delete the mod in\n${paths.mod}\n\nRio and your discs were never changed. The normal game stays as it is.`)) return;
   const r = await call('remove', { folder: paths.mod });
+  if (paths.mod === old.mod) {
+    old.mod = '';
+    setPath('mod', usual); // the next mod must not go to the old place
+    show();
+  }
   say('Removed.' + (r.left.length ? ' Files that are not ours stay: ' + r.left.join(', ') : ''), true);
 });
 $('quit').onclick = run(async () => {
@@ -257,7 +270,9 @@ run(async () => {
     $('picks').append(y);
   }
   setPath('exports', v.exports);
-  setPath('mod', v.mod);
+  setPath('mod', usual = v.mod);
+  old.mod = v.old_mod || '';
+  old.exports = v.old_exports || '';
   setPath('baseball', v.baseball);
   show();
   await Promise.all(['sluggers', 'baseball'].map(run(check)));

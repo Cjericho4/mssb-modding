@@ -25,7 +25,7 @@ Space: 1.6 GB for a short time while the Wii disc is open, about 15 MB for the m
 
 ## 2. Start the program
 
-Start `sluggers-characters`. Its window opens in your browser. A small text window may stay open beside it; leave it open while you work.
+Start `MSSB + Sluggers DLC` (up to version 1.0: `sluggers-characters`). Its window opens in your browser. A small text window may stay open beside it; leave it open while you work.
 
 Windows and macOS may warn that they do not know the program, because it is not signed. On Windows: *More info*, *Run anyway*. On a Mac: right-click it, *Open*; if that is refused, *System Settings, Privacy & Security, Open Anyway*.
 
@@ -211,6 +211,14 @@ The normal entry still starts the normal game.
 
 **Versions 2.1.0 to 3.1.0 play together, if the mod has no stadium and *Character Selection Behavior* is *Hybrid*; 2.2.0 to 3.1.0 also with `--stadium`; pages of stadiums need 3.1.0.** What plays together is exactly the same mod, with the same match code. If you have such a mod, keep it.
 
+**If you had a mod from version 1.0 or older:** the folder for new mods is now called `MSSB + Sluggers DLC` instead of `Sluggers Characters`, in your home folder. So Rio still knows the old one. After you build the new mod:
+
+1. In Rio: *Options, Configuration, Paths*. Remove the old folder, `Sluggers Characters`, `Custom characters`.
+2. *Add* the new one, `MSSB + Sluggers DLC`, `Custom characters`.
+3. If you like, delete the old mod: under *Build the mod*, choose its folder with *Change*, then *Back to normal: remove the mod*. After that, the program is back at the new folder.
+
+If you leave the old folder in Rio, both mods are in its list, and the old one can have another match code. Sounds that you changed are still in `Sluggers Characters`, `Blender files`: choose that folder for *Use my edited sounds*. If you chose folders of your own, nothing changes.
+
 The folder and the place of the disc may be different on each computer.
 
 1. **Host the right game.** Rio's window for hosting shows both games with the same name, *Mario Superstar Baseball (GYQE01)*, and not the maker. The easy way: before you host, take the folder of the normal game out of Rio's *Paths*, so that only the one with the new characters is left. Do not move or delete the disc image itself. Choose *No Game Mode*, without *Public Match*.
@@ -234,6 +242,8 @@ sluggers-characters build MSSB.iso SLUGGERS.iso --numbers my_numbers.json
 The match code changes with them. Character stats, chemistry and hitboxes by clutch, used with permission. Only the body heights and the numbers for being hit by a pitch are ours. The file says for every character what comes from whom.
 
 `sluggers-characters --help` lists everything else that works without the window.
+
+In the commands, `sluggers-characters` stands for the program file, `MSSB + Sluggers DLC.exe` on Windows and `MSSB + Sluggers DLC` elsewhere. The name has spaces, so it needs quotes: `& ".\MSSB + Sluggers DLC.exe" list` in PowerShell, `"./MSSB + Sluggers DLC" list` on a Mac or Linux.
 
 ## 8. If something goes wrong
 
@@ -264,7 +274,7 @@ How the mod works inside: https://mssb.coltonjbradshaw.com/custom-characters/tec
 
 ## 9. What stays on your computer
 
-- The exports and the mod, in the folders that you chose. At the start these are `Blender files` and `Custom characters` in `Sluggers Characters` in your home folder.
+- The exports and the mod, in the folders that you chose. At the start these are `Blender files` and `Custom characters` in `MSSB + Sluggers DLC` in your home folder. Up to version 1.0 that folder was called `Sluggers Characters`. The program leaves it as it is.
 - While the Wii disc is open: a folder `sluggers-characters-temporary` in the same place. It is deleted at the end, also after an error, after *Stop* and after Ctrl+C. Only a crash or a power failure can leave it there. The next run in that folder deletes it, and you may delete it yourself.
 - No settings, no lists of your files, nothing in the browser, nothing in the system.
 - Rio itself remembers the folder that you add to its *Paths*, until you remove it there.

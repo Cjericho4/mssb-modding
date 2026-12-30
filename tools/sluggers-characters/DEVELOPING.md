@@ -282,7 +282,7 @@ The workflow `.github/workflows/build-sluggers-characters.yml` does this on GitH
 
 | Download | What is in it |
 |---|---|
-| Windows | `sluggers-characters.exe` for x64, with the C runtime inside |
+| Windows | `MSSB + Sluggers DLC.exe` for x64, with the C runtime inside. Cargo allows no spaces in a name, so the workflow renames the program |
 | macOS | one program for Apple's chip and Intel, macOS 11 or newer, signed only for itself ("ad hoc"), not by Apple |
 | Linux | x64, linked with musl, so that it starts on any distribution. With the allocator mimalloc: in musl's own, all threads wait for one lock, and most of the time was lost there. The other systems keep theirs |
 
