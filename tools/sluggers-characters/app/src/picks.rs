@@ -1,40 +1,22 @@
 //! Who may be picked twice on the team screen. The older game allows one colour of a character, both teams together; Super Sluggers allows
-//! every colour once. The code here is written into memory by customs.xml, beside the loader or without it. It changes no place that the
-//! known Gecko code "Duplicate Characters" changes, and while that code is on, it does nothing.
+//! every colour once. The person chooses it on the page "Mods" of the main menu (`loader/menu`), so the code here asks in every frame what is
+//! chosen. It stands behind the loader. It changes no place that the known Gecko code "Duplicate Characters" changes, and while that code is
+//! on, it does nothing.
 use crate::baseball::Disc;
 use crate::bytes::*;
 use crate::fail::*;
 use std::collections::HashMap;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Rule {
-    /// As in the versions before: every colour of a new character once, one colour of a character of the older game.
-    Mixed,
-    /// One colour of each character, the new ones too.
-    Superstar,
-    /// Every colour of each character once, those of the older game too.
-    Sluggers,
-}
-/// (rule, its name for the command line and the window, what it means)
-pub const ALL: [(Rule, &str, &str); 3] = [
-    (Rule::Mixed, "mixed", "Hybrid: MSSB character selection behaves as normal, newly imported Sluggers characters can have each of their variants selected once"),
-    (Rule::Superstar, "superstar", "MSSB: each character can only have one of their variants selected (including new Sluggers characters)"),
-    (Rule::Sluggers, "sluggers", "MSS: each character can have each variant selected once"),
-];
-impl Rule {
-    pub fn find(name: &str) -> Res<Rule> {
-        let names = || ALL.map(|r| r.1).join(", ");
-        ALL.iter()
-            .find(|r| r.1.eq_ignore_ascii_case(name.trim()))
-            .map(|r| r.0)
-            .ok_or_else(|| Fail::Input(format!("There is no rule \"{name}\" for picking characters. Rules: {}.", names())))
-    }
-    pub fn id(self) -> &'static str {
-        ALL.iter().find(|r| r.0 == self).unwrap().1
-    }
-}
-/// The square of the coloured Yoshis on a new page. With "one colour of each character" it can belong together with the game's own Yoshi, if
-/// the person wants that.
+/// What is chosen, one byte each. The game sets them to 0 when it starts.
+/// 0 = MSSB: one colour of each character, the new ones too. For that, `loader/menu` changes a mark of the loader.
+/// 1 = Hybrid: every colour of a new character once, one colour of a character of the older game. The loader alone is enough for that.
+/// 2 = MSS: every colour of each character once, those of the older game too.
+const RULE: u32 = 0x803C6654;
+const MSSB: i32 = 0;
+const MSS: i32 = 2;
+/// With MSSB: 1 = the coloured Yoshis are colours of the game's own Yoshi.
+const ONE_YOSHI: u32 = RULE + 1;
+/// The square of the coloured Yoshis on a new page.
 pub struct Square {
     pub page: u8,
     pub cell: u8,
@@ -42,8 +24,6 @@ pub struct Square {
     pub shown: u32,
 }
 
-/// Room for our code: a table for C++ exceptions, which the game never throws. Rio's Debug Mode uses most other free places, but not this one.
-const ROOM: u32 = 0x80005800;
 /// Four bytes that nobody uses: the badge on Yoshi's squares and 1, or 0 if nobody has a Yoshi.
 const YOSHI_HELD: u32 = 0x803C664C;
 pub const YOSHI: i32 = 6;
@@ -140,6 +120,13 @@ impl Code {
     }
     /// Counts down, and jumps until it is 0.
     fn again(&mut self, l: &'static str) { self.jumps.push((self.words.len(), l, 0xFFFC)); self.d(16, 16, 0, 0); }
+    /// To `l` if something else is chosen. Uses a register.
+    fn unless(&mut self, setting: u32, is: i32, a: u32, l: &'static str) {
+        self.lis(a, high(setting));
+        self.lbz(a, low(setting), a);
+        self.cmpi(a, is);
+        self.go_if(If::Not, l);
+    }
     /// To `l` if everybody may be picked as often as one likes. Uses two registers.
     fn if_duplicates(&mut self, a: u32, b: u32, l: &'static str) {
         self.lis(a, high(DUPLICATES.0));
@@ -157,7 +144,7 @@ impl Code {
 }
 
 /// Runs whenever the grid is drawn, once per frame. The loader's stand-ins are not in place then: every pick has the ID of his base.
-fn draw(c: &mut Code, rule: Rule, yoshi: Option<&Square>, own_yoshi: i32) {
+fn draw(c: &mut Code, yoshi: &Square, own_yoshi: i32) {
     let (link, settings, grid, table) = (28, 29, 30, 31);
     c.label("draw");
     c.d(37, 1, 1, -0x90); // stwu
@@ -185,17 +172,15 @@ fn draw(c: &mut Code, rule: Rule, yoshi: Option<&Square>, own_yoshi: i32) {
     c.if_duplicates(3, 4, "draw end");
     c.address(table, TABLE);
     c.address(grid, GRID);
-    if rule == Rule::Sluggers {
-        each_colour(c, grid, table);
-    }
-    if let Some(y) = yoshi {
-        one_yoshi(c, y, own_yoshi, (link, settings, grid, table));
-    }
+    c.unless(RULE, MSS, 3, "not each");
+    each_colour(c, grid, table);
+    c.label("not each");
+    c.unless(RULE, MSSB, 3, "draw end");
+    c.unless(ONE_YOSHI, 1, 3, "draw end");
+    one_yoshi(c, yoshi, own_yoshi, (link, settings, grid, table));
     c.label("draw end");
-    if yoshi.is_some() {
-        c.lis(3, high(YOSHI_HELD));
-        c.stw(link, low(YOSHI_HELD), 3);
-    }
+    c.lis(3, high(YOSHI_HELD));
+    c.stw(link, low(YOSHI_HELD), 3);
     c.d(46, 3, 1, 8); // lmw r3
     c.lwz(0, 0x94, 1);
     c.mtlr(0);
@@ -388,6 +373,7 @@ fn cycle(c: &mut Code) {
     c.label("cycle 1");
     c.mr(team, 31);
     c.label("cycle");
+    c.unless(RULE, MSS, 3, "as before");
     c.if_duplicates(3, 4, "as before");
     c.mulli(5, 9, 10);
     c.address(row, PAIRS);
@@ -434,6 +420,7 @@ fn cycle(c: &mut Code) {
 fn random(c: &mut Code) {
     c.label("random");
     c.w(RANDOM.1); // r29 = r3
+    c.unless(RULE, MSS, 3, "random end");
     c.lis(3, high(SETTINGS + 7));
     c.lbz(3, low(SETTINGS + 7), 3);
     c.cmpi(3, 5);
@@ -480,76 +467,61 @@ fn random(c: &mut Code) {
     c.label("random end");
     c.back();
 }
-/// The code, and the places in the program that call it: (address, original instruction, new one).
-fn code(rule: Rule, yoshi: Option<&Square>, own_yoshi: i32) -> (Vec<u32>, Vec<(u32, u32, u32)>) {
-    let yoshi = yoshi.filter(|_| rule == Rule::Superstar); // the other rules know no such group
-    if rule == Rule::Mixed || (rule == Rule::Superstar && yoshi.is_none()) {
-        return (vec![], vec![]); // the loader alone, or the game alone, is enough
-    }
-    let mut c = Code::new(ROOM);
-    draw(&mut c, rule, yoshi, own_yoshi);
-    if let Some(y) = yoshi {
-        moving(&mut c, y);
-    }
-    if rule == Rule::Sluggers {
-        cycle(&mut c);
-        random(&mut c);
-    }
+/// A place in the program that calls the code: (address, original instruction, new one).
+type Site = (u32, u32, u32);
+/// The code for this address, and what calls it. `own_yoshi`: the square of the game's own Yoshi.
+fn code(at: u32, yoshi: &Square, own_yoshi: i32) -> (Vec<u32>, [Site; 2]) {
+    let mut c = Code::new(at);
+    draw(&mut c, yoshi, own_yoshi);
+    moving(&mut c, yoshi);
+    cycle(&mut c);
+    random(&mut c);
     let (mut words, labels) = c.finish();
-    if rule == Rule::Sluggers {
-        for (i, ((at, _), to)) in CYCLE.into_iter().chain([RANDOM]).zip(["cycle 0", "cycle 1", "random"]).enumerate() {
-            let (k, new) = ((labels[["new 0", "new 1", "new 2"][i]] - ROOM) as usize / 4, call(at, labels[to]));
-            words[k] |= new >> 16;
-            words[k + 1] |= new & 0xFFFF;
-        }
+    for (i, ((from, _), to)) in CYCLE.into_iter().chain([RANDOM]).zip(["cycle 0", "cycle 1", "random"]).enumerate() {
+        let (k, new) = ((labels[["new 0", "new 1", "new 2"][i]] - at) as usize / 4, call(from, labels[to]));
+        words[k] |= new >> 16;
+        words[k + 1] |= new & 0xFFFF;
     }
-    let mut places = vec![(DRAW.0, DRAW.1, call(DRAW.0, labels["draw"]))];
-    if yoshi.is_some() {
-        places.push((MOVE.0, MOVE.1, call(MOVE.0, labels["move"])));
-    }
-    (words, places)
+    (words, [(DRAW.0, DRAW.1, call(DRAW.0, labels["draw"])), (MOVE.0, MOVE.1, call(MOVE.0, labels["move"]))])
 }
-/// The lines that put it into memory.
-pub fn lines(rule: Rule, yoshi: Option<&Square>, disc: &Disc) -> Res<Vec<String>> {
-    let word = |a: u32| u32be(&disc.dol, disc.place(a));
+/// How much room it needs, in bytes: the same at every address.
+pub fn size() -> usize {
+    4 * code(0x81700000, &Square { page: 0, cell: 0, shown: 0 }, 0).0.len()
+}
+/// The code for this address, and what calls it.
+pub fn made(at: u32, yoshi: &Square, disc: &Disc) -> Res<(Vec<u32>, [Site; 2])> {
     let own = (0..36).find(|i| disc.dol[disc.place(SQUARES + i)] as i32 == YOSHI).unwrap_or(0);
-    let (words, places) = code(rule, yoshi, own as i32);
-    if words.is_empty() {
-        return Ok(vec![]);
-    }
-    if places.iter().any(|p| word(p.0) != p.1) {
+    let (words, places) = code(at, yoshi, own as i32);
+    if places.iter().any(|p| u32be(&disc.dol, disc.place(p.0)) != p.1) {
         return input("The game on this disc image is not the expected one.");
     }
-    let hex = |w: &mut dyn Iterator<Item = u32>| w.map(|w| format!("{w:08X}")).collect::<String>();
-    let mut all = vec![(ROOM, hex(&mut words.iter().copied()), hex(&mut (0..words.len() as u32).map(|i| word(ROOM + 4 * i))))];
-    all.extend(places.iter().map(|p| (p.0, format!("{:08X}", p.2), format!("{:08X}", p.1))));
-    Ok(all.into_iter().map(|(at, new, old)| format!("<memory offset=\"0x{at:08X}\" value=\"{new}\" original=\"{old}\"/>")).collect())
+    Ok((words, places))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     const SQUARE: Square = Square { page: 0, cell: 5, shown: 0x817D3003 };
+    const AT: u32 = 0x817F0000;
     fn to(at: u32, w: u32) -> u32 {
         at.wrapping_add((((w & 0x3FFFFFC) << 6) as i32 >> 6) as u32)
     }
     #[test]
-    fn nothing_changes_unless_somebody_says_so() {
-        for (rule, y) in [(Rule::Mixed, Some(&SQUARE)), (Rule::Mixed, None), (Rule::Superstar, None)] {
-            assert!(code(rule, y, 7).0.is_empty() && code(rule, y, 7).1.is_empty());
-        }
-    }
-    #[test]
     fn every_call_stays_in_or_goes_to_the_game() {
-        for (rule, y, calls) in [(Rule::Superstar, Some(&SQUARE), vec![]), (Rule::Sluggers, None, vec![STORE, INVALIDATE, STORE, INVALIDATE, STORE, INVALIDATE, UNLOCKED])] {
-            let (w, places) = code(rule, y, 7);
-            let end = ROOM + 4 * w.len() as u32;
-            assert!(end <= 0x80006C48, "the room ends there");
-            let all: Vec<(u32, u32)> = (0u32..).zip(&w).filter(|(_, w)| *w >> 26 == 18).map(|(i, w)| (*w & 1, to(ROOM + 4 * i, *w))).collect();
-            assert_eq!(all.iter().filter(|x| x.0 == 1).map(|x| x.1).collect::<Vec<_>>(), calls);
-            assert!(all.iter().filter(|x| x.0 == 0).all(|x| (ROOM..end).contains(&x.1)));
-            assert!(places.iter().all(|p| p.2 >> 26 == 18 && p.2 & 1 == 1 && (ROOM..end).contains(&to(p.0, p.2))));
-        }
+        let (w, places) = code(AT, &SQUARE, 7);
+        assert_eq!(4 * w.len(), size());
+        let end = AT + size() as u32;
+        let all: Vec<(u32, u32)> = (0u32..).zip(&w).filter(|(_, w)| *w >> 26 == 18).map(|(i, w)| (*w & 1, to(AT + 4 * i, *w))).collect();
+        assert_eq!(all.iter().filter(|x| x.0 == 1).map(|x| x.1).collect::<Vec<_>>(), [STORE, INVALIDATE, STORE, INVALIDATE, STORE, INVALIDATE, UNLOCKED]);
+        assert!(all.iter().filter(|x| x.0 == 0).all(|x| (AT..end).contains(&x.1)));
+        assert!(places.iter().all(|p| p.2 >> 26 == 18 && p.2 & 1 == 1 && (AT..end).contains(&to(p.0, p.2))));
+    }
+    /// The page "Mods" writes the settings, and only the source says where.
+    #[test]
+    fn the_menu_has_the_same_addresses() {
+        let menu = include_str!("../../loader/menu/main.rs");
+        assert!(menu.contains("const RULE: u32 = 0x803C_6654;") && menu.contains("const ONE_YOSHI: u32 = RULE + 1;"));
+        assert_eq!((RULE, ONE_YOSHI), (0x803C6654, 0x803C6655));
     }
     /// The two known codes for duplicates write here, in every frame. A place that both change would break one of them.
     #[test]
@@ -558,10 +530,5 @@ mod tests {
             [0x80067BAC, 0x80067BC8, 0x80067BE4, 0x80067C00, 0x80067C1C, 0x8064ECE8, 0x8064EC38, 0x8064EC28, 0x8064F394, 0x8004E548, 0x806553F8, 0x8004E6B0, 0x806553D4u32];
         assert!([DRAW, MOVE, CYCLE[0], CYCLE[1], RANDOM].iter().all(|p| !theirs.contains(&p.0)));
         assert!(theirs.contains(&DUPLICATES.0), "this is how we see that the code is on");
-    }
-    #[test]
-    fn names() {
-        assert!(ALL.iter().all(|r| Rule::find(r.1).ok() == Some(r.0) && r.0.id() == r.1));
-        assert!(Rule::find("pink").is_err());
     }
 }

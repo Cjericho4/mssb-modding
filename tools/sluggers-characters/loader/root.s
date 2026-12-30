@@ -1,4 +1,4 @@
-# The root: the first part of the loader that runs, at the same address in every mod (0x817FD9C0). The program fills in the numbers at its
+# The root: the first part of the loader that runs, at the same address in every mod (0x817FD5C0). The program fills in the numbers at its
 # start (see guard.c, struct Root). The mod file replaces one instruction of the game, the first of main(), with a branch to "entry".
 ;@ root
 hook:	.space 0x80
@@ -11,7 +11,7 @@ entry:	stwu 1,-0x50(1)
 	stw 0,0x14(1)
 	addi 1,1,-0x90
 	lis 3,0x817F
-	ori 3,3,0xD9C0
+	ori 3,3,0xD5C0
 	lwz 12,0x30(3)                  # guard_install
 	mtctr 12
 	bctrl

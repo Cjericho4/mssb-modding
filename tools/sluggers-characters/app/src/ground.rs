@@ -9,6 +9,10 @@ const FAR: f64 = 260.0;
 /// In foul ground, this is added to the number of a surface.
 const FOUL: u16 = 0x80;
 const STRUCTURE: u16 = 3;
+/// Players climb this wall and jump off it.
+const WALL: u16 = 2;
+/// Like it for the ball, but no player can use it.
+const SMOOTH: u16 = 5;
 pub type Face = ([V3; 3], u16);
 
 /// All triangles with their surfaces.
@@ -142,13 +146,15 @@ fn level(faces: &mut [Face]) {
     let Some(height) = heights.into_iter().max_by(|a, b| snap(a.1).total_cmp(&snap(b.1))).map(|h| h.0 as f64 / 1000.0).filter(|h| h.abs() > 0.01) else { return };
     faces.iter_mut().flat_map(|f| &mut f.0).filter(|p| (p[1] - height).abs() < 0.005).for_each(|p| p[1] = 0.0);
 }
-/// The ground of a park as the older game wants it. `as_before`: without `level`, as in version 2.2.0.
-pub fn convert(c: &[u8], as_before: bool) -> Res<(Vec<u8>, Vec<Face>)> {
+/// The ground of a park as the older game wants it. `as_before`: without `level`, as in version 2.2.0. `open_fence`: in fair ground every wall
+/// becomes one that players can climb and jump off, as in all stadiums of the older game.
+pub fn convert(c: &[u8], as_before: bool, open_fence: bool) -> Res<(Vec<u8>, Vec<Face>)> {
     let mut faces = vec![];
     for (q, t) in read(c)? {
         match t & !FOUL {
             13 => faces.extend(by_foul_line(&q, STRUCTURE)), // outside the fence, with no fair and foul halves
             12 => faces.push((q, 1 | t & FOUL)),             // DK Jungle's river: grass
+            SMOOTH if open_fence && t & FOUL == 0 => faces.push((q, WALL)),
             1..=11 => faces.push((q, t)),
             s => return fault(format!("surface {s} in a stadium")),
         }

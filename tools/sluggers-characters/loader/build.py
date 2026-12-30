@@ -24,11 +24,12 @@ PAGES = HERE.parent / "app/data/pages.json"
 FILE_ROW, HAND_ROW, INFO_ROW = 304, 96, 64  # bytes per character in the three tables, see files.s
 FILE_ID = 108  # the first new character has the file ID 109
 MAIN = 0x80009180  # first instruction of main(), the only one that the mod file changes
-ROOT, ROOT_SIZE, ENTRY = 0x817FD9C0, 0x400, 0x80  # the root block, see root.s
+ROOT, ROOT_SIZE, ENTRY = 0x817FD5C0, 0x400, 0x80  # the root block, see root.s
 MAIN_LOOP = 0x800092D4  # here one hook has two jobs, see boot.s
 LINK_END = 0x80071930  # the last instruction of OSLink
 FIRST_MODULE_HOOK = 64  # numbers below are handled by page.c
-PAGES_AT, PAGES_END = 0x8003AFB8, 0x8003B5B0  # room for pages.s: a task that the game never starts, behind the code for the tall grass
+PAGES_AT, PAGES_END = 0x8003E8D8, 0x8003F23C  # room for pages.s: a task for the memory card that the game never starts
+THINGS_AT, THINGS_END = 0x8003AFB8, 0x8003B5B0  # and for things.s: another one
 # where the game calls pages.s: address, original instruction, new one, its target
 PAGE_HOOKS = [
     [0x800625A4, 0x9421FFF0, 0x48000000, "on_code"],
@@ -36,12 +37,16 @@ PAGE_HOOKS = [
     [0x800A70FC, 0x7C781B78, 0x48000000, "on_file"],
     [0x800A8D4C, 0x93BE0718, 0x48000000, "on_music"],
     [0x800A89F8, 0x4BFCF7C9, 0x48000001, "on_play"],
+    [0x8001CC0C, 0x88E30009, 0x48000001, "on_lights"],
+    [0x8001CEBC, 0x88C30009, 0x48000001, "on_lights"],
 ]
 # what pages.s uses of the game
 GAME = dict(
     memcpy=0x800054F4,
     updateCharacterSelectProcessCode=0x800625A4,
     DCFlushRange=0x8006E894,
+    ICInvalidateRange=0x8006E94C,
+    on_mario=0x80708E48,
     DVDPrepareStreamAsync=0x800781C0,
     ARAMTransfer=0x800A70DC,
     initDrawCallbackList=0x800A7D7C,
@@ -259,15 +264,21 @@ def loader(tools):
 
 def pages(tools):
     """The extra pages of stadiums. The code always stands at the same address, so it is linked here."""
-    (tools.folder / "a.s").write_text(read("pages.s"))
-    tools.run(tools.binutils + "as", "-mgekko", "-mregnames", "-o", "a.o", "a.s")
-    names = [x for name, address in GAME.items() for x in ("--defsym", f"{name}={address:#x}")]
-    tools.run(tools.binutils + "ld", "-Ttext", hex(PAGES_AT), "-e", "on_frame", *names, "-o", "a.elf", "a.o")
-    tools.run(tools.binutils + "objcopy", "-O", "binary", "-j", ".text", "a.elf", "a.bin")
-    code, places = (tools.folder / "a.bin").read_bytes(), tools.symbols("a.elf")
+
+    def make(file, at, start, game):
+        (tools.folder / "a.s").write_text(read(file))
+        tools.run(tools.binutils + "as", "-mgekko", "-mregnames", "-o", "a.o", "a.s")
+        names = [x for name, address in game.items() for x in ("--defsym", f"{name}={address:#x}")]
+        tools.run(tools.binutils + "ld", "-Ttext", hex(at), "-e", start, *names, "-o", "a.elf", "a.o")
+        tools.run(tools.binutils + "objcopy", "-O", "binary", "-j", ".text", "a.elf", "a.bin")
+        return (tools.folder / "a.bin").read_bytes(), tools.symbols("a.elf")
+
+    noise, own = make("things.s", THINGS_AT, "on_noise", GAME)
+    assert THINGS_AT + len(noise) == own["end"] <= THINGS_END, "no room for the code of the things"
+    code, places = make("pages.s", PAGES_AT, "on_frame", dict(GAME, on_noise=own["on_noise"]))
     assert PAGES_AT + len(code) == places["end"] <= PAGES_END, "no room for the code of the pages"
     hooks = [[at, original, branch | places[to] - at & 0x3FFFFFC] for at, original, branch, to in PAGE_HOOKS]
-    return dict(format=1, at=PAGES_AT, code=base64.b64encode(code).decode(), fill=places["fill"] - PAGES_AT, hooks=hooks)
+    return dict(format=1, at=PAGES_AT, code=base64.b64encode(code).decode(), fill=places["fill"] - PAGES_AT, hooks=hooks, noise=dict(at=THINGS_AT, code=base64.b64encode(noise).decode(), fill=own["fill"] - THINGS_AT))
 
 
 def main():

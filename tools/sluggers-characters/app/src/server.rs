@@ -1,6 +1,6 @@
 //! The window: a page in the browser, served by this program to this computer only.
 use crate::fail::*;
-use crate::{dolphin, edited, export, make, names, picks, sluggers, stadium, update, workers};
+use crate::{dolphin, edited, export, make, names, sluggers, update, workers};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -163,9 +163,7 @@ fn begin() -> Value {
     let home = std::env::home_dir().unwrap_or_default();
     let (old_mod, old_exports) = before(&home);
     let home = home.join(PLACE);
-    let stadiums: Vec<Value> = stadium::ALL.iter().map(|s| json!({"id": s.id, "name": s.name})).collect();
-    let rules: Vec<Value> = picks::ALL.iter().map(|r| json!({"id": r.1, "name": r.2})).collect();
-    json!({"version": env!("CARGO_PKG_VERSION"), "characters": all, "stadiums": stadiums, "picks": rules, "baseball": make::guess(), "exports": home.join(EXPORTS), "mod": home.join(MOD), "old_mod": old_mod, "old_exports": old_exports})
+    json!({"version": env!("CARGO_PKG_VERSION"), "characters": all, "baseball": make::guess(), "exports": home.join(EXPORTS), "mod": home.join(MOD), "old_mod": old_mod, "old_exports": old_exports})
 }
 fn check(v: &Value) -> Value {
     const RIGHT: &str = "The right disc: USA. Everything used from it is unchanged.";
@@ -273,25 +271,9 @@ impl Server {
         })
     }
     fn build(&self, v: &Value) -> Res<Value> {
-        let keys: Vec<&str> = v["characters"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).collect();
-        let parks = v["stadiums"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).map(stadium::find).collect::<Res<Vec<_>>>()?;
-        let rule = picks::Rule::find(Some(text(v, "picks")).filter(|t| !t.is_empty()).unwrap_or("mixed"))?;
-        let o = make::Order {
-            baseball: text(v, "baseball").into(),
-            sluggers: text(v, "sluggers").into(),
-            characters: if keys.is_empty() && (!parks.is_empty() || rule == picks::Rule::Sluggers) { vec![] } else { make::pick(&keys.join(","))? },
-            stadiums: if parks.is_empty() { make::Stadiums::None } else { make::Stadiums::Pages(parks) },
-            music: v["music"] != false,
-            picks: rule,
-            one_yoshi: v["one_yoshi"] == true,
-            hitboxes: v["hitboxes"] != false,
-            sounds: v["sounds"] != false,
-            edited: edited::folder(Some(text(v, "edited_sounds")), v["sounds"] != false)?,
-            numbers: None,
-            tool: Some(text(v, "tool")).filter(|t| !t.is_empty()).map(PathBuf::from),
-            out: text(v, "out").into(),
-            threads: workers::usual(),
-        };
+        let mut o = make::Order::new(text(v, "baseball").into(), text(v, "sluggers").into(), text(v, "out").into());
+        o.edited = edited::folder(Some(text(v, "edited_sounds")), true)?;
+        o.tool = Some(text(v, "tool")).filter(|t| !t.is_empty()).map(PathBuf::from);
         if o.out.as_os_str().is_empty() {
             return input("Choose where the mod should go.");
         }

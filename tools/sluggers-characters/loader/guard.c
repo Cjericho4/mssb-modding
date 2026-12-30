@@ -13,7 +13,7 @@ typedef struct {
 typedef struct {
     u32 id, guard, word, at, stock, now;
 } RelSite;
-#define ROOT       ((Root*)0x817FD9C0)
+#define ROOT       ((Root*)0x817FD5C0)
 #define POKE(a, w) ((void (*)(u32, u32))ROOT->poke)(a, w)
 /* 5 x 7 dots, each 2 x 2. */
 static void letter(u32 fb, int x, int y, int c) {

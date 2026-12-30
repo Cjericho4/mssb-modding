@@ -85,7 +85,7 @@ try {
     count: document.getElementById('count').textContent,
     build: document.getElementById('build').disabled,
     sounds: document.getElementById('sounds').disabled,
-    ticked: ['clips', 'with-sounds', 'hitboxes', 'voices'].every(id => document.getElementById(id).checked),
+    ticked: ['clips', 'with-sounds'].every(id => document.getElementById(id).checked),
     edited: document.getElementById('edited').checked || !document.getElementById('edited-more').hidden,
   }));
   assert.equal(seen.characters, 77);
@@ -98,7 +98,7 @@ try {
   assert.equal(seen.count, '17 chosen');
   assert.equal(seen.build, true, 'nothing can be built without discs');
   assert.equal(seen.sounds, true, 'no sounds without a disc');
-  assert.equal(seen.ticked, true, 'clips, sounds, hitboxes and voices are not left out unless somebody says so');
+  assert.equal(seen.ticked, true, 'clips and sounds are not left out unless somebody says so');
   assert.equal(seen.edited, false, 'edited sounds are used only if somebody says so');
 
   // started like this, it does not look for a newer version
@@ -107,30 +107,10 @@ try {
   for (const [id, text] of [['pick-all', '77 chosen'], ['pick-none', 'Nobody chosen'], ['pick-mod', '17 chosen']]) {
     assert.equal(await run(`() => { document.getElementById('${id}').click(); return document.getElementById('count').textContent; }`), text);
   }
-  // the stadiums: any number of them, and one is enough for a mod. Their music can only be chosen together with one
-  const park = () => ({ all: document.querySelectorAll('#stadiums label').length, on: document.querySelectorAll('#stadiums :checked').length, music: document.getElementById('music').checked && !document.getElementById('music').disabled, build: document.getElementById('build').textContent });
-  assert.deepEqual(await run(park), { all: 10, on: 0, music: false, build: 'Build the mod with 17' });
-  await run(() => [...document.querySelectorAll('#stadiums label')].find(l => l.textContent === 'Daisy Cruiser').click());
-  assert.deepEqual(await run(park), { all: 10, on: 1, music: true, build: 'Build the mod with 17 and Daisy Cruiser' });
+  // the mod is always the same: nothing about it can be chosen but changed sounds, whatever is chosen for Blender
   await run(() => document.getElementById('pick-none').click());
-  assert.equal((await run(park)).build, 'Build the mod with Daisy Cruiser');
-  await run(() => { document.getElementById('pick-mod').click(); document.querySelector('#stadiums label').click(); });
-  assert.deepEqual(await run(park), { all: 10, on: 2, music: true, build: 'Build the mod with 17 and 2 stadiums' });
-  await run(() => document.getElementById('parks-all').click());
-  assert.deepEqual([(await run(park)).on, await run(() => document.getElementById('parks').textContent)], [10, '10 chosen']);
-  await run(() => document.getElementById('parks-none').click());
-  assert.equal((await run(park)).build, 'Build the mod with 17');
-  // the colours that can be picked: one rule at a time, and as before unless somebody says so
-  const rule = () => [...document.querySelectorAll('#picks [name=picks]')].map(i => i.value + (i.checked ? ' on' : ''));
-  assert.deepEqual(await run(rule), ['mixed on', 'superstar', 'sluggers']);
-  await run(() => document.querySelector('#picks [value=sluggers]').click());
-  assert.deepEqual(await run(rule), ['mixed', 'superstar', 'sluggers on']);
-  // the box for the Yoshis belongs to one of them, and is off unless somebody says so
-  const yoshi = () => { const y = document.getElementById('one-yoshi'); return [y.checked, y.disabled]; };
-  assert.deepEqual(await run(yoshi), [false, true]);
-  await run(() => document.querySelector('#picks [value=superstar]').click());
-  assert.deepEqual(await run(yoshi), [false, false]);
-  await run(() => document.querySelector('#picks [value=mixed]').click());
+  assert.deepEqual(await run(() => [document.getElementById('build').textContent, document.querySelectorAll('#stadiums, #picks, #hitboxes, #voices, #music, #nights, #hazards').length, document.getElementById('build-why').textContent]), ['Build the mod', 0, 'Needs both discs.']);
+  await run(() => document.getElementById('pick-mod').click());
   // every button that chooses something opens the folder list
   const names = await run(() => [...document.querySelectorAll('[data-choose]')].map(b => b.dataset.choose));
   assert.deepEqual([...names].sort(), ['baseball', 'edited', 'exports', 'mod', 'sluggers', 'tool']);
@@ -140,15 +120,11 @@ try {
     assert((await run(() => document.getElementById('chooser-title').textContent)).length > 5);
     await run(() => document.getElementById('chooser-cancel').click());
   }
-  // edited sounds: the tick asks for the folder, and is off again without one. They do not go together with the old voices
+  // edited sounds: the tick asks for the folder, and is off again without one
   await run(() => document.getElementById('edited').click());
   await until('The tick does not ask for the folder', () => document.getElementById('chooser').open);
   await run(() => document.getElementById('chooser-cancel').click());
   await until('The tick stays without a folder', () => !document.getElementById('edited').checked && document.getElementById('edited-more').hidden);
-  await run(() => document.getElementById('voices').click());
-  assert.equal(await run(() => document.getElementById('edited').disabled), true);
-  await run(() => document.getElementById('voices').click());
-  assert.equal(await run(() => document.getElementById('edited').disabled), false);
   // a file that is no disc is refused with the reason
   await run(() => document.querySelector('[data-choose=baseball]').click());
   await until('The file is not listed', () => [...document.querySelectorAll('#files button')].some(b => b.textContent === 'wrong.iso'));

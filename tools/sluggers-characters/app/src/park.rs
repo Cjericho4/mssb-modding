@@ -150,6 +150,11 @@ fn turn(q: Quat, v: V3) -> V3 {
 
 /// The objects of a park in the older game's space, in drawing order, and its pictures. `old`: it is a file of the older game.
 pub fn read(d: &[u8], old: bool) -> Res<(Vec<Object>, Vec<u8>)> {
+    read_posed(d, old, &[], |_, _| None)
+}
+/// The same. `posed`: where the points of a bone and its mesh are, if they do not simply hang on it. `skins`: meshes that hang on no single
+/// bone. For them it gets a bone that does not exist.
+pub fn read_posed(d: &[u8], old: bool, skins: &[usize], posed: impl Fn(usize, usize) -> Option<Vec<V3>>) -> Res<(Vec<Object>, Vec<u8>)> {
     if d.len() < 64 {
         return Err(cut());
     }
@@ -162,9 +167,10 @@ pub fn read(d: &[u8], old: bool) -> Res<(Vec<Object>, Vec<u8>)> {
     };
     let (list, sign) = (at(g, 16), if old { 1.0 } else { -1.0 });
     let mut out = vec![];
-    for i in 0..u16be(a, 6) as usize {
+    let bones = u16be(a, 6) as usize;
+    for i in 0..bones + skins.len() {
         let bone = 0x20 + 0x1C * i;
-        let (control, number) = (at(a, bone), u16be(a, bone + 20));
+        let (control, number) = if i < bones { (at(a, bone), u16be(a, bone + 20)) } else { (0, skins[i - bones] as u16) };
         if number == 0xFFFF {
             continue;
         }
@@ -186,13 +192,16 @@ pub fn read(d: &[u8], old: bool) -> Res<(Vec<Object>, Vec<u8>)> {
         if points == 0 || drawing == 0 {
             continue;
         }
-        let points = values(g, l, l + points, 3)
-            .iter()
-            .map(|v| {
-                let v = turn(q, [v[0] * size[0], v[1] * size[1], v[2] * size[2]]);
-                [v[0] + place[0], sign * (v[1] + place[1]), sign * (v[2] + place[2])]
-            })
-            .collect();
+        let points = match posed(i, number as usize) {
+            Some(p) => p.iter().map(|v| [v[0], sign * v[1], sign * v[2]]).collect(),
+            None => values(g, l, l + points, 3)
+                .iter()
+                .map(|v| {
+                    let v = turn(q, [v[0] * size[0], v[1] * size[1], v[2] * size[2]]);
+                    [v[0] + place[0], sign * (v[1] + place[1]), sign * (v[2] + place[2])]
+                })
+                .collect(),
+        };
         let mut o = Object { parts: vec![], points, colour_format: 0, colours: vec![], coords: vec![] };
         if colours != 0 {
             let (from, count) = (l + at(g, l + colours), u16be(g, l + colours + 4) as usize);
@@ -498,7 +507,7 @@ struct Numbers {
     coord_places: Vec<u32>,
 }
 /// One piece as an object of the older game.
-fn layout(c: &Piece, parts: &[(&Part, Vec<Tri>)], n: &Numbers, colour_format: u8) -> Res<Vec<u8>> {
+fn layout(c: &Piece, parts: &[(&Part, Vec<Tri>)], n: &Numbers, colour_format: u8, as_before: bool) -> Res<Vec<u8>> {
     let pick = |k: usize| c.sets[k].list.iter().map(|v| *v as usize);
     let points: Vec<[i16; 3]> = pick(0).map(|v| n.points[v]).collect();
     let mut colours: Vec<[u8; 2]> = pick(1).map(|v| n.colours[v]).collect();
@@ -534,6 +543,11 @@ fn layout(c: &Piece, parts: &[(&Part, Vec<Tri>)], n: &Numbers, colour_format: u8
         for (k, v) in p.tex.iter().enumerate().filter(|(k, v)| tex[*k] != Some(**v)).collect::<Vec<_>>() {
             tex[k] = Some(*v);
             new.push((1, 0, v & 0xFFE000 | moved((v & 0x1FFF) as usize) as u32));
+        }
+        // on a part that catches shadows, the game loads the picture of the shadows behind the layers. What was there must be loaded
+        // again: without that, the soft edges of the grass in DK Jungle are not there at night
+        if p.shadow && !as_before {
+            tex.iter_mut().skip(p.ops.len()).for_each(|t| *t = None);
         }
         if now.is_none_or(|n| n.mode != p.mode) {
             registers(&mut dl, p.mode);
@@ -650,7 +664,8 @@ pub struct Made {
     pub place: [f64; 3],
 }
 /// Some parts of an object, with the triangles that are kept, in the older game's form.
-pub fn convert(o: &Object, parts: &[(&Part, Vec<Tri>)], tries: usize) -> Res<Vec<Made>> {
+/// `as_before`: as in version 2.2.0, see `layout`.
+pub fn convert(o: &Object, parts: &[(&Part, Vec<Tri>)], tries: usize, as_before: bool) -> Res<Vec<Made>> {
     let all = || parts.iter().flat_map(|p| p.1.iter().flatten()).map(|c| o.points[c[0] as usize]);
     let side = |k: usize| all().fold((f64::MAX, f64::MIN), |b, v| (b.0.min(v[k]), b.1.max(v[k])));
     let sides = [side(0), side(1), side(2)];
@@ -704,7 +719,7 @@ pub fn convert(o: &Object, parts: &[(&Part, Vec<Tri>)], tries: usize) -> Res<Vec
             kept.push((*p, list));
         }
     }
-    let made = |c: &Piece| Ok(Made { data: layout(c, &kept, &n, o.colour_format)?, shadow: c.parts.iter().any(|p| kept[p.0].0.shadow), place: mid });
+    let made = |c: &Piece| Ok(Made { data: layout(c, &kept, &n, o.colour_format, as_before)?, shadow: c.parts.iter().any(|p| kept[p.0].0.shadow), place: mid });
     if kept.is_empty() { Ok(vec![]) } else { pieces(&kept, tries).iter().map(made).collect() }
 }
 /// A set of objects with their names.
@@ -729,6 +744,23 @@ pub fn geometry(items: &[(String, &[u8])]) -> Vec<u8> {
         o.align(32);
     }
     o.0
+}
+/// The first texture points of the last object of a park in the older game's form, which may be in several pieces. For each piece: where they are
+/// in the file, how many places they have, and the points.
+pub fn last_coords(file: &[u8]) -> Res<Vec<(usize, u32, Vec<[i16; 2]>)>> {
+    let from = at(file, 12);
+    let g = part(file, from)?;
+    let items: Vec<(usize, &[u8])> = (0..at(g, 12)).map(|i| (at(g, 0x14 + 8 * i), &g[at(g, 0x18 + 8 * i)..][..16])).collect();
+    let object = |name: &[u8]| name.split(|c| *c == b'c').next().unwrap().to_vec();
+    let Some(last) = items.last().map(|i| object(i.1)) else { return Err(cut()) };
+    let pieces = items.iter().filter(|i| object(i.1) == last);
+    pieces
+        .map(|(item, _)| {
+            let (start, form) = (item + at(g, item + 0x44), at(g, item + 0x48));
+            let b = g.get(start..start + 4 * (form >> 16)).ok_or_else(cut)?;
+            Ok((from + start, form as u32 >> 8 & 15, b.as_chunks::<4>().0.iter().map(|c| [i16::from_be_bytes([c[0], c[1]]), i16::from_be_bytes([c[2], c[3]])]).collect()))
+        })
+        .collect()
 }
 /// A skeleton: per bone the number of its object (0xFFFF: none), whether it catches shadows, and its place.
 pub fn actor(bones: &[(usize, bool, [f64; 3])], name: &str) -> Vec<u8> {
@@ -810,6 +842,35 @@ impl Picture {
         }
         Pixels::decode(t, self.w, self.h, self.format, self.from, (self.palette, self.colours, self.palette_kind))
     }
+}
+/// Two files as one: the objects of the first are drawn first.
+pub fn join((mut objects, first): (Vec<Object>, Vec<u8>), (second, more): (Vec<Object>, Vec<u8>)) -> Res<(Vec<Object>, Vec<u8>)> {
+    let (n, m) = (Picture::count(&first), Picture::count(&more));
+    let mut o = Out::default();
+    o.zeros(32 * (n + m));
+    let mut number = 0;
+    for (t, count) in [(&first, n), (&more, m)] {
+        o.align(32);
+        let from = o.bytes(t);
+        for i in 0..count {
+            let mut row = t.get(32 * i..32 * i + 32).ok_or_else(cut)?.to_vec();
+            if i == 0 {
+                row[..4].fill(0); // how many there are
+            }
+            for k in [4, 8].into_iter().filter(|k| at(&row, *k) != 0).collect::<Vec<_>>() {
+                let v = (at(&row, k) + from) as u32;
+                row[k..k + 4].copy_from_slice(&v.to_be_bytes());
+            }
+            o.put(32 * number, &row);
+            number += 1;
+        }
+    }
+    o.put(0, &((n + m) as u16).to_be_bytes());
+    objects.extend(second.into_iter().map(|mut x| {
+        x.parts.iter_mut().flat_map(|p| &mut p.tex).for_each(|v| *v += n as u32);
+        x
+    }));
+    Ok((objects, o.0))
 }
 /// The pictures that are drawn, with the spare ones in front of number 2. The others become blanks.
 pub fn textures(t: &[u8], used: &BTreeSet<usize>) -> Res<Vec<u8>> {
