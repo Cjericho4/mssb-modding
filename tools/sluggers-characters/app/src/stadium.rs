@@ -150,7 +150,7 @@ pub fn make(s: &Stadium, night: bool, new: &sluggers::Disc, old: &Disc, as_befor
         return fault(format!("{bare} places of the field of {} would be black", s.name));
     }
     tell("writing the stadium")?;
-    let shell = Shell::new(&objects, &seen, ground, &old.park()?, s.sun && !night)?;
+    let shell = Shell::new(&objects, &seen, ground, &old.park()?, s.sun && !night, as_before)?;
     let mut made = fit(&shell, &textures, &seen, say)?;
     tell("checking the stadium")?;
     check(&objects, &seen.hidden, &made.file)?;
@@ -165,7 +165,7 @@ struct Shell {
     kept: usize,
 }
 impl Shell {
-    fn new(objects: &[Object], seen: &Seen, ground: Vec<u8>, old: &[u8], sun: bool) -> Res<Shell> {
+    fn new(objects: &[Object], seen: &Seen, ground: Vec<u8>, old: &[u8], sun: bool, as_before: bool) -> Res<Shell> {
         // first the skies, then all else in the order of Super Sluggers
         let mut groups: Vec<((bool, usize, bool, bool), Vec<(&Part, Vec<Tri>)>)> = vec![];
         let (mut used, mut kept) = (BTreeSet::new(), 0);
@@ -188,11 +188,11 @@ impl Shell {
         }
         let Some(((_, oi, ..), parts)) = groups.first() else { return fault("a stadium without anything to draw") };
         // the game also wants a set of far objects. One triangle, which no bone shows, is enough
-        let empty = park::convert(&objects[*oi], &[(parts[0].0, parts[0].1[..1].to_vec())], 200)?;
+        let empty = park::convert(&objects[*oi], &[(parts[0].0, parts[0].1[..1].to_vec())], 200, as_before)?;
         let Some(empty) = empty.first() else { return fault("the first triangle of a stadium has no size") };
         let (mut names, mut made) = (vec![], vec![]);
         for ((_, oi, ..), parts) in &groups {
-            for m in park::convert(&objects[*oi], parts, 200)? {
+            for m in park::convert(&objects[*oi], parts, 200, as_before)? {
                 names.push(format!("o{oi}c{}", made.len()));
                 made.push(m);
             }

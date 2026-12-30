@@ -507,7 +507,7 @@ struct Numbers {
     coord_places: Vec<u32>,
 }
 /// One piece as an object of the older game.
-fn layout(c: &Piece, parts: &[(&Part, Vec<Tri>)], n: &Numbers, colour_format: u8) -> Res<Vec<u8>> {
+fn layout(c: &Piece, parts: &[(&Part, Vec<Tri>)], n: &Numbers, colour_format: u8, as_before: bool) -> Res<Vec<u8>> {
     let pick = |k: usize| c.sets[k].list.iter().map(|v| *v as usize);
     let points: Vec<[i16; 3]> = pick(0).map(|v| n.points[v]).collect();
     let mut colours: Vec<[u8; 2]> = pick(1).map(|v| n.colours[v]).collect();
@@ -543,6 +543,11 @@ fn layout(c: &Piece, parts: &[(&Part, Vec<Tri>)], n: &Numbers, colour_format: u8
         for (k, v) in p.tex.iter().enumerate().filter(|(k, v)| tex[*k] != Some(**v)).collect::<Vec<_>>() {
             tex[k] = Some(*v);
             new.push((1, 0, v & 0xFFE000 | moved((v & 0x1FFF) as usize) as u32));
+        }
+        // on a part that catches shadows, the game loads the picture of the shadows behind the layers. What was there must be loaded
+        // again: without that, the soft edges of the grass in DK Jungle are not there at night
+        if p.shadow && !as_before {
+            tex.iter_mut().skip(p.ops.len()).for_each(|t| *t = None);
         }
         if now.is_none_or(|n| n.mode != p.mode) {
             registers(&mut dl, p.mode);
@@ -659,7 +664,8 @@ pub struct Made {
     pub place: [f64; 3],
 }
 /// Some parts of an object, with the triangles that are kept, in the older game's form.
-pub fn convert(o: &Object, parts: &[(&Part, Vec<Tri>)], tries: usize) -> Res<Vec<Made>> {
+/// `as_before`: as in version 2.2.0, see `layout`.
+pub fn convert(o: &Object, parts: &[(&Part, Vec<Tri>)], tries: usize, as_before: bool) -> Res<Vec<Made>> {
     let all = || parts.iter().flat_map(|p| p.1.iter().flatten()).map(|c| o.points[c[0] as usize]);
     let side = |k: usize| all().fold((f64::MAX, f64::MIN), |b, v| (b.0.min(v[k]), b.1.max(v[k])));
     let sides = [side(0), side(1), side(2)];
@@ -713,7 +719,7 @@ pub fn convert(o: &Object, parts: &[(&Part, Vec<Tri>)], tries: usize) -> Res<Vec
             kept.push((*p, list));
         }
     }
-    let made = |c: &Piece| Ok(Made { data: layout(c, &kept, &n, o.colour_format)?, shadow: c.parts.iter().any(|p| kept[p.0].0.shadow), place: mid });
+    let made = |c: &Piece| Ok(Made { data: layout(c, &kept, &n, o.colour_format, as_before)?, shadow: c.parts.iter().any(|p| kept[p.0].0.shadow), place: mid });
     if kept.is_empty() { Ok(vec![]) } else { pieces(&kept, tries).iter().map(made).collect() }
 }
 /// A set of objects with their names.

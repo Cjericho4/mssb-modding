@@ -46,7 +46,7 @@ fn pictures() -> Vec<u8> {
 }
 /// A whole file with one object in it.
 fn file(o: &Object, textures: &[u8]) -> Vec<u8> {
-    let made = park::convert(o, &[(&o.parts[0], o.parts[0].tris.clone())], 20).unwrap();
+    let made = park::convert(o, &[(&o.parts[0], o.parts[0].tris.clone())], 20, false).unwrap();
     let bones: Vec<_> = made.iter().enumerate().map(|(i, m)| (i, m.shadow, m.place)).collect();
     let items: Vec<_> = made.iter().enumerate().map(|(i, m)| (format!("c{i}"), &m.data[..])).collect();
     let parts = [(0, park::actor(&bones, "a.gpc")), (3, park::geometry(&items)), (5, park::textures(textures, &BTreeSet::from([5])).unwrap())];
@@ -115,10 +115,35 @@ fn a_picture_that_repeats_often_harms_no_other() {
     o.parts.push(p);
     assert_eq!([0, 1].map(|i| o.coarse(&o.parts[i])), [false, true]);
     let places = |i: usize| {
-        let made = park::convert(&o, &[(&o.parts[i], o.parts[i].tris.clone())], 20).unwrap();
+        let made = park::convert(&o, &[(&o.parts[i], o.parts[i].tris.clone())], 20, false).unwrap();
         made[0].data[0x34 + 16 + 6] & 15
     };
     assert_eq!((places(0), places(1)), (12, 6));
+}
+#[test]
+fn a_shadow_takes_the_place_behind_the_layers() {
+    // two layers, one that catches shadows, and the two layers again: the shadow was loaded where the second picture was
+    let mut o = field(4, 0.0, 0x374);
+    let mut two = o.parts[0].clone();
+    (two.ops, two.masks, two.tex) = (vec![0, 0], vec![false; 2], vec![0x11_0005, 0x11_2005]);
+    two.tris.iter_mut().flatten().for_each(|c| c[3] = c[2]);
+    o.coords.push(o.coords[0].clone());
+    let mut one = o.parts[0].clone();
+    (one.shadow, one.tex) = (true, vec![0x11_0004]);
+    let times = |shadow: bool, as_before: bool| {
+        one.shadow = shadow;
+        let parts = [&two, &one, &two].map(|p| (p, p.tris.clone()));
+        let made = park::convert(&o, &parts, 20, as_before).unwrap();
+        assert_eq!(made.len(), 1);
+        // how often the second picture is loaded
+        let d = &made[0].data;
+        let word = |o: usize| u32::from_be_bytes(d[o..o + 4].try_into().unwrap()) as usize;
+        let list = word(word(16) + 4);
+        let count = u16::from_be_bytes(d[word(16) + 8..][..2].try_into().unwrap()) as usize;
+        (0..count).filter(|k| d[list + 16 * k] == 1 && word(list + 16 * k + 4) >> 13 & 7 == 1).count()
+    };
+    let mut times = times;
+    assert_eq!((times(true, false), times(true, true), times(false, false)), (2, 1, 1));
 }
 #[test]
 fn chalk_stays_above_the_ground() {

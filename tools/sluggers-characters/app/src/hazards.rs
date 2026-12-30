@@ -341,7 +341,7 @@ pub fn file(s: &Stadium, night: bool, disc: &sluggers::Disc, old: &baseball::Dis
     for (i, end) in ends.into_iter().enumerate() {
         let mut made = vec![];
         for o in &objects[from..end] {
-            made.extend(park::convert(o, &o.parts.iter().map(|p| (p, p.tris.clone())).collect::<Vec<_>>(), 200)?);
+            made.extend(park::convert(o, &o.parts.iter().map(|p| (p, p.tris.clone())).collect::<Vec<_>>(), 200, false)?);
         }
         let bones: Vec<_> = made.iter().enumerate().map(|(i, m)| (i, m.shadow, m.place)).collect();
         let items: Vec<_> = made.iter().enumerate().map(|(k, m)| (format!("h{i}p{k}"), &m.data[..])).collect();
@@ -391,7 +391,7 @@ mod tests {
         let park = |far: f64| {
             let o =
                 Object { parts: vec![part.clone()], points: points.clone(), colour_format: 0, colours: vec![[255; 2]], coords: vec![vec![[-2.0, 0.0], [far, 0.5], [1.0, 1.0]]] };
-            let made = park::convert(&o, &[(&part, part.tris.clone())], 200).unwrap().remove(0);
+            let made = park::convert(&o, &[(&part, part.tris.clone())], 200, false).unwrap().remove(0);
             let mut f = Out::default();
             f.zeros(64);
             let from = f.bytes(&park::geometry(&[("o0c0".into(), &made.data), ("o1c1".into(), &made.data)]));
