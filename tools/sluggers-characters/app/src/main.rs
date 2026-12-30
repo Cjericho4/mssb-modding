@@ -8,7 +8,7 @@ static HEAP: mimalloc::MiMalloc = mimalloc::MiMalloc;
 use serde_json::{Value, json};
 use sluggers::fail::*;
 use sluggers::image::{self, Kind};
-use sluggers::{dolphin, edited, export, make, names, picks, sluggers as wii, stadium, workers};
+use sluggers::{dolphin, edited, export, make, names, sluggers as wii, stadium, workers};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -16,13 +16,15 @@ const HELP: &str = "MSSB + Sluggers DLC
 
 Takes characters out of your own Mario Super Sluggers disc (Wii, USA), as files for Blender with their sounds,
 and adds 17 of them to your own Mario Superstar Baseball (GameCube, USA) for Project Rio, with a stadium if you like.
-Both discs are only read. The program never uses the internet.
+Both discs are only read. Only the window goes online, to ask GitHub for other versions of this program. With --no-updates it does not.
+
+In the commands, \"sluggers-characters\" stands for this program file, which you may name as you like. A name with spaces needs quotes.
 
   sluggers-characters                       open the window
 
   check   DISC [DISC]                       are these the right, unchanged discs?
   list    [SLUGGERS]                        all characters
-  stadiums                                  all stadiums for \"build --stadiums\"
+  stadiums                                  all stadiums of the mod
   export  SLUGGERS WHO [WHO ...]            files for Blender. WHO = number, name or \"all\"
              --out FOLDER                   default: sluggers_characters
              --clips all|none|bat,run,...   field, bat, run, pitch, catch, mvp, menu, file13, file14
@@ -32,28 +34,16 @@ Both discs are only read. The program never uses the internet.
   sounds  SLUGGERS WHO [WHO ...]            only the sounds, as .wav files to hear or edit. Same places and names as with \"export\"
              --out FOLDER                   default: sluggers_characters
              --jobs N                       characters at a time
-  build   MSSB SLUGGERS                     make the mod for Project Rio. The order of the discs does not matter
+  build   MSSB SLUGGERS                     make the mod for Project Rio: all 17 characters and all ten stadiums. Everybody
+                                            with this version gets the same match code. Who can be picked twice is a setting
+                                            in the game: \"Mods\" in the main menu. The order of the discs does not matter
              --out FOLDER                   default: custom_characters
-             --characters all|none|NAME,NAME   default: all 17. \"none\" only with a stadium or \"--picks sluggers\"
-             --stadiums all|NAME,NAME       put these stadiums on extra pages of Select Ball Park. Their music comes along.
-                                            The game's own stadiums stay. This changes the match code
-             --stadium NAME                 instead of that: this one stadium takes the place of Mario Stadium in the day
-             --no-music                     the stadiums keep the music of Mario Stadium. This changes the match code
-             --picks mixed|superstar|sluggers   who can be picked on the team screen, by both teams together. This changes the match code
-                                            superstar: one colour of each character. sluggers: every colour once
-                                            mixed (default): every colour once for the new characters, one colour for the others
-             --one-yoshi                    with --picks superstar: the coloured Yoshis are colours of the game's own Yoshi, so only one
-                                            of them all can be picked. This changes the match code
-             --stock-hitboxes               leave out the new hitboxes. This changes the match code
-             --no-sounds                    leave out their voices: they speak like the characters whose places they take.
-                                            This changes the match code
              --edited-sounds FOLDER         take the sounds that you changed in this folder of \"export\" or \"sounds\".
-                                            This changes the match code
-             --numbers FILE                 your own character numbers instead of the built-in ones
+                                            Only this changes the match code
              --jobs N                       characters at a time
   verify  FILE.glb | MODFOLDER ...          does it hold together? For a mod: its match code
   remove  MODFOLDER                         back to normal: deletes what \"build\" made, nothing else
-  numbers FILE                              write the built-in character numbers into a file, to change them
+  numbers FILE                              write the built-in character numbers into a file, to read them
   agent-guide                               instructions for an AI agent
 
 MSSB, SLUGGERS = your disc images (.iso, .rvz and the others that Dolphin reads). SLUGGERS can also be the folder of the unpacked disc.
@@ -104,6 +94,12 @@ fn parse(args: &[String], known: &[&str], flags: &[&str]) -> Result<Line, String
         } else if let Some((k, v)) = a.split_once('=').filter(|x| known.contains(&x.0)) {
             l.options.push((k.into(), v.into()));
         } else if a.starts_with("--") {
+            let gone = ["--characters", "--stadium", "--stadiums", "--picks", "--one-yoshi", "--numbers", "--stock-hitboxes", "--no-music", "--no-nights", "--no-hazards"];
+            if gone.contains(&a.split('=').next().unwrap()) {
+                return Err(format!(
+                    "{a} is gone: every mod has all characters and stadiums now, so everybody has the same match code. Who can be picked twice is a setting in the game, under \"Mods\" in the main menu"
+                ));
+            }
             return Err(format!("{a} is not known here"));
         } else {
             l.words.push(a.clone());
@@ -354,10 +350,7 @@ fn kind(v: &Value) -> String {
         (None, [s]) => format!("{s} on a page of its own, {music} its music"),
         (None, _) => format!("{} new stadiums, {music} their music: {}", parks.len(), parks.join(", ")),
     };
-    let picks = v["picks"].as_str().filter(|p| *p != "mixed").map_or(String::new(), |p| {
-        format!("picks as in {}{}", if p == "sluggers" { "Super Sluggers" } else { "Superstar Baseball" }, if v["one_yoshi"] == true { " with one Yoshi" } else { "" })
-    });
-    let rest = [park, picks].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", ");
+    let rest = park;
     if v["characters"].as_array().is_none_or(Vec::is_empty) {
         return rest;
     }
@@ -374,36 +367,15 @@ fn changed(l: &Line, v: &Value) {
 }
 fn build(l: &Line) -> Res<(i32, Value)> {
     let (baseball, sluggers) = make::in_order(l.words[0].as_ref(), l.words[1].as_ref());
-    let o = make::Order {
-        baseball,
-        sluggers,
-        characters: make::pick(l.get("--characters").unwrap_or("all"))?,
-        stadiums: match (l.get("--stadium"), l.get("--stadiums").map(stadium::pick).transpose()?) {
-            (Some(_), Some(_)) => return input("Use either --stadiums, for pages of their own, or --stadium, for the place of Mario Stadium."),
-            (Some(s), None) => make::Stadiums::Instead(stadium::find(s)?),
-            (None, Some(l)) if !l.is_empty() => make::Stadiums::Pages(l),
-            _ => make::Stadiums::None,
-        },
-        music: l.get("--no-music").is_none(),
-        picks: picks::Rule::find(l.get("--picks").unwrap_or("mixed"))?,
-        one_yoshi: l.get("--one-yoshi").is_some(),
-        hitboxes: l.get("--stock-hitboxes").is_none(),
-        sounds: l.get("--no-sounds").is_none(),
-        edited: edited::folder(l.get("--edited-sounds"), l.get("--no-sounds").is_none())?,
-        numbers: l.get("--numbers").map(PathBuf::from),
-        tool: l.get("--dolphin-tool").map(PathBuf::from),
-        out: l.get("--out").unwrap_or("custom_characters").into(),
-        threads: jobs(l)?,
-    };
+    let mut o = make::Order::new(baseball, sluggers, l.get("--out").unwrap_or("custom_characters").into());
+    o.edited = edited::folder(l.get("--edited-sounds"), true)?;
+    o.tool = l.get("--dolphin-tool").map(PathBuf::from);
+    o.threads = jobs(l)?;
     let steps = Steps::default();
     let v = make::build(&o, &|n, of, text| steps.say(l, n, of, text))?;
     l.say(format!("\nMATCH CODE  {}   ({}, {})", v["match_code"].as_str().unwrap(), count(o.characters.len()), kind(&v)));
     changed(l, &v);
-    match &o.stadiums {
-        make::Stadiums::None => {}
-        make::Stadiums::Instead(s) => l.say(format!("In the game, choose Mario Stadium in the day: it is {} now. Its name and picture in the menu stay.", s.name)),
-        make::Stadiums::Pages(_) => l.say("In the game, press Down on Select Ball Park for the new stadiums. The first page stays as it is."),
-    }
+    l.say("In the game: \"Mods\" in the main menu has the settings. On the team screen, X shows the new characters. On Select Ball Park, Down shows the new stadiums, Y changes between day and night, and X switches the hazards off.");
     if o.edited.is_some() && v["edited_sounds"].as_array().is_some_and(Vec::is_empty) {
         l.say("No sound for these characters was changed in that folder: the mod has the original sounds.");
     }
@@ -469,7 +441,7 @@ fn numbers(l: &Line) -> Res<(i32, Value)> {
         return Err(Fail::Write(format!("{} exists already. Choose a new name.", p.display())));
     }
     std::fs::write(p, make::NUMBERS).map_err(|e| Fail::Write(format!("Cannot write {}: {e}", p.display())))?;
-    l.say(format!("Written: {}. Change it, then: build ... --numbers {}", p.display(), p.display()));
+    l.say(format!("Written: {}. ", p.display()));
     Ok((0, json!({"ok": true, "file": p})))
 }
 
@@ -480,18 +452,11 @@ const COMMANDS: [Command; 10] = [
     ("stadiums", 0, 0, &[], &[], stadiums),
     ("export", 2, 99, &["--out", "--clips", "--fps", "--bat", "--glove", "--jobs", "--dolphin-tool"], &["--no-sounds"], export_),
     ("sounds", 2, 99, &["--out", "--jobs", "--dolphin-tool"], &[], sounds),
-    (
-        "build",
-        2,
-        2,
-        &["--out", "--characters", "--stadium", "--stadiums", "--picks", "--edited-sounds", "--numbers", "--jobs", "--dolphin-tool"],
-        &["--stock-hitboxes", "--no-sounds", "--no-music", "--one-yoshi"],
-        build,
-    ),
+    ("build", 2, 2, &["--out", "--edited-sounds", "--jobs", "--dolphin-tool"], &[], build),
     ("verify", 1, 999, &[], &[], verify),
     ("remove", 1, 1, &[], &[], remove),
     ("numbers", 1, 1, &[], &[], numbers),
-    ("window", 0, 0, &["--port"], &["--no-open"], |_| fault("handled elsewhere")),
+    ("window", 0, 0, &["--port"], &["--no-open", "--no-updates"], |_| fault("handled elsewhere")),
 ];
 
 fn main() -> ExitCode {
@@ -529,7 +494,7 @@ fn main() -> ExitCode {
     };
     dolphin::guard();
     if name == "window" {
-        return match sluggers::server::open(l.get("--port").and_then(|p| p.parse().ok()).unwrap_or(0), l.get("--no-open").is_none()) {
+        return match sluggers::server::open(l.get("--port").and_then(|p| p.parse().ok()).unwrap_or(0), l.get("--no-open").is_none(), l.get("--no-updates").is_none()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("STOP: {e}");

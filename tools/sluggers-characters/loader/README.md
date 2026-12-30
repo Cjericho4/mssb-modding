@@ -58,8 +58,8 @@ In the roster of a match, and so in Rio's statistics, he keeps the character ID 
 
 | Where | How much | What |
 |---|---|---|
-| top of memory, ends at 0x817FDDC0 | 194 KB with all 17 characters | code, tables, pictures. The game gets that much less |
-| 0x817FD9C0 | the last 1 KB of it | the "root": always at the same address, see `struct Root` in `guard.c` |
+| top of memory, ends at 0x817FD9C0 | 194 KB with all 17 characters | code, tables, pictures. The game gets that much less |
+| 0x817FD5C0 | the last 1 KB of it | the "root": always at the same address, see `struct Root` in `guard.c` |
 | each roster row, +6 | 1 byte | which new character this is. The game does not use the byte |
 | each player's record on the field, +0x253 | 1 byte | the file ID. The game does not use the byte |
 | 0x803C675C | 18 bytes | the same mark for the picks on the team screen |

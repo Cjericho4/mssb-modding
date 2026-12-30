@@ -5,7 +5,7 @@ use crate::baseball::{Disc, Entry, PARK, PROPS, ZZZZ_SIZE};
 use crate::bytes::*;
 use crate::fail::*;
 use crate::pages::Pages;
-use crate::picks::{self, Rule};
+use crate::picks;
 use crate::sounds;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
@@ -13,7 +13,8 @@ use std::collections::HashMap;
 
 pub const FOLDER: &str = "Custom characters (mod files)";
 pub const ENTRY: &str = "Mario Superstar Baseball with custom characters.json";
-const TOP: u32 = 0x817FDDC0; // the loader ends here, below what the game reads at start
+/// The loader ends here. What the game reads at start begins at 0x817FDDC0, but moves down when a mod adds a file to the disc: 1 KB stays free for that.
+const TOP: u32 = 0x817FD9C0;
 pub const STOCK: [&str; 54] = [
     "Mario",
     "Luigi",
@@ -153,7 +154,7 @@ fn wrong(name: &str, what: &str) -> Fail {
 }
 
 /// A character's record for the menu code: pictures, changed numbers, chemistry.
-fn definition(r: &Row, rule: Rule, page: u8, cell: u8, art: usize, names: &[&str], stock: &[u8]) -> Res<Vec<u8>> {
+fn definition(r: &Row, page: u8, cell: u8, art: usize, names: &[&str], stock: &[u8]) -> Res<Vec<u8>> {
     let s = &r.numbers["numbers"];
     let num = |v: &Value, what: &str| v.as_u64().filter(|x| *x < 256).map(|x| x as u8).ok_or_else(|| wrong(&r.name, &format!("\"{what}\" must be a whole number from 0 to 255")));
     let side = |k: &str| match s[k].as_str() {
@@ -203,15 +204,7 @@ fn definition(r: &Row, rule: Rule, page: u8, cell: u8, art: usize, names: &[&str
     }
     let b = r.base;
     let mut o = Out::default();
-    o.b(b)
-        .b(cell as usize)
-        .b(page as usize)
-        .b(patch.len())
-        .b(most as usize)
-        .b(r.group.0 as usize)
-        .b(r.group.1 as usize)
-        .b(usize::from(r.group.0 > 0 && rule != Rule::Superstar))
-        .w(art);
+    o.b(b).b(cell as usize).b(page as usize).b(patch.len()).b(most as usize).b(r.group.0 as usize).b(r.group.1 as usize).b(usize::from(r.group.0 > 0)).w(art);
     for v in [153 + b, if b < 29 { b } else { b + 28 }, 4 + b, 30 + b, 53 + b] {
         o.h(v);
     }
@@ -263,7 +256,7 @@ fn squares(class: u64) -> Vec<u8> {
 
 /// The lines that put the loader into memory, and the square of the coloured Yoshis. `menu`: the sound file of the menus with the new voices,
 /// if there are any.
-fn loader(rows: &[Row], rule: Rule, bin: &[u8], menu: Option<&Entry>, disc: &Disc) -> Res<(Vec<String>, Option<picks::Square>)> {
+fn loader(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc) -> Res<Vec<String>> {
     let n = rows.len();
     let names: Vec<&str> = rows.iter().map(|r| &r.name[..]).collect();
     let l: Value = serde_json::from_str(include_str!("../data/loader.json")).expect("the loader");
@@ -295,6 +288,7 @@ fn loader(rows: &[Row], rule: Rule, bin: &[u8], menu: Option<&Entry>, disc: &Dis
     }
     let (mut used, mut at): (Vec<(u8, u8)>, HashMap<u8, (u8, u8)>) = Default::default();
     let (mut defs, mut art, mut pages, mut yoshi) = (vec![], vec![], 0, None);
+    let mut rules = vec![]; // where each one with colours has "every colour can be picked once"
     for r in rows {
         // a colour group has one square, in the block of its first colour
         let first = rows.iter().find(|x| r.group.0 > 0 && x.group == (r.group.0, 0)).unwrap_or(r);
@@ -309,7 +303,10 @@ fn loader(rows: &[Row], rule: Rule, bin: &[u8], menu: Option<&Entry>, disc: &Dis
         if r.base == picks::YOSHI as usize {
             yoshi = Some((p, cell));
         }
-        defs.extend(definition(r, rule, p, cell, art.len(), &names, &disc.chemistry(r.base)?)?);
+        if r.group.0 > 0 {
+            rules.push(defs.len() + 7);
+        }
+        defs.extend(definition(r, p, cell, art.len(), &names, &disc.chemistry(r.base)?)?);
         if r.art.len() > 0x2400 {
             return fault(format!("{}: the menu pictures are too big", r.name));
         }
@@ -329,6 +326,7 @@ fn loader(rows: &[Row], rule: Rule, bin: &[u8], menu: Option<&Entry>, disc: &Dis
     t.bytes(&defs);
     t.bytes(&art);
     let (code, state) = (block.len() + code, block.len() + s);
+    rules.iter_mut().for_each(|r| *r += block.len() + e);
     let mut o = Out(block);
     o.bytes(&t.0);
     o.align(4);
@@ -360,6 +358,12 @@ fn loader(rows: &[Row], rule: Rule, bin: &[u8], menu: Option<&Entry>, disc: &Dis
     }
     let p_font = o.bytes(&b64(&l["font"]));
     let p_text = o.bytes(&b64(&l["text"]));
+    // the page "Mods", and who may be picked twice
+    let (mods, places, start) = settings();
+    let p_menu = o.align(32);
+    o.bytes(&mods);
+    o.w(rules.len()).zeros(4 * rules.len());
+    let p_picks = o.zeros(picks::size());
     let size = o.align(32);
     let root = int(&l["root"]);
     let base = root - size as u32;
@@ -406,17 +410,49 @@ fn loader(rows: &[Row], rule: Rule, bin: &[u8], menu: Option<&Entry>, disc: &Dis
         there(p_mods),
     ];
     set(size, &head);
+    let at = there(p_menu);
+    for p in places.chunks(8) {
+        let (kind, o_, value) = (u32be(p, 0) >> 28, p_menu + (u32be(p, 0) & 0xFFFFFFF) as usize, u32be(p, 4));
+        if kind == 3 {
+            let new = u32be(&o.0, o_) & 0xFC000003 | value.wrapping_sub(there(o_)) & 0x3FFFFFC;
+            o.put32(o_, new as usize);
+            continue;
+        }
+        let a = at + value;
+        match kind {
+            0 => o.put32(o_, a as usize),
+            1 => o.0[o_..o_ + 2].copy_from_slice(&(a as u16).to_be_bytes()),
+            _ => o.0[o_..o_ + 2].copy_from_slice(&((a.wrapping_add(0x8000) >> 16) as u16).to_be_bytes()),
+        }
+    }
+    for (i, r) in rules.iter().enumerate() {
+        o.put32(p_menu + mods.len() + 4 + 4 * i, there(*r) as usize);
+    }
+    // the number of the page is the 4th byte of the loader's state, see `State` in page.c
+    let square = yoshi.map_or(picks::Square { page: 254, cell: 0, shown: there(state) + 3 }, |(page, cell)| picks::Square { page, cell, shown: there(state) + 3 });
+    let (words, sites) = picks::made(there(p_picks), &square, disc)?;
+    words.iter().enumerate().for_each(|(i, w)| o.put32(p_picks + 4 * i, *w as usize));
     let sum = o.0.chunks(4).fold(0u32, |x, w| x.rotate_left(5).wrapping_add(u32be(w, 0)));
     o.put32(size + 0x14, sum as usize);
     let main = int(&l["main"]);
-    // the number of the page is the 4th byte of the loader's state, see `State` in page.c
-    let yoshi = yoshi.map(|(page, cell)| picks::Square { page, cell, shown: there(state) + 3 });
-    let lines = vec![
+    if word(TEXTS.0) != TEXTS.1 {
+        return input("The game on this disc image is not the expected one.");
+    }
+    let mut lines = vec![
         format!("<memory offset=\"0x80000034\" value=\"{base:08X}\"/>"),
         format!("<memory offset=\"0x{base:08X}\" value=\"{}\"/>", hex(&o.0).to_uppercase()),
         format!("<memory offset=\"0x{main:08X}\" value=\"{:08X}\" original=\"{:08X}\"/>", jump(main, r("entry")), word(main)),
     ];
-    Ok((lines, yoshi))
+    let texts = (TEXTS.0, TEXTS.1, jump(TEXTS.0, at + start) | 1);
+    lines.extend(sites.iter().chain([&texts]).map(|p| format!("<memory offset=\"0x{:08X}\" value=\"{:08X}\" original=\"{:08X}\"/>", p.0, p.2, p.1)));
+    Ok(lines)
+}
+/// Here the game draws the texts of a layer: address, original instruction. `loader/menu` stands in between.
+const TEXTS: (u32, u32) = (0x8003568C, 0x4BFDB8A1);
+/// The code of the page "Mods", the places in it that depend on its address, and where it starts.
+fn settings() -> (Vec<u8>, Vec<u8>, u32) {
+    let v: Value = serde_json::from_str(include_str!("../data/menu.json")).expect("the page Mods");
+    (b64(&v["code"]), b64(&v["places"]), v["start"].as_u64().unwrap() as u32)
 }
 /// Where the game draws the players in a match, after the stadium and before the ball and its markers.
 const PLAYERS: u32 = 0x8001EED8;
@@ -460,10 +496,10 @@ pub fn memory(disc: &Disc, at: u32, new: &[u8]) -> String {
 }
 /// The music of Mario Stadium, day and night.
 const MUSIC: &str = "/snd/my_snd_h/mario_01_h.adp";
-/// The mod for characters, for stadiums, or for both. `one_yoshi`: with `Rule::Superstar`, the game's own Yoshi counts as one of the coloured ones.
-pub fn assemble(rows: &[Row], rule: Rule, one_yoshi: bool, bin: &[u8], menu: Option<&Entry>, disc: &Disc, parks: Option<&Parks>) -> Res<Mod> {
+/// The mod for characters, for stadiums, or for both.
+pub fn assemble(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc, parks: Option<&Parks>) -> Res<Mod> {
     let mut names: Vec<&str> = rows.iter().map(|r| &r.name[..]).collect();
-    let (mut lines, mut yoshi) = (vec![], None);
+    let mut lines = vec![];
     if let Some(Parks::Instead(p)) = parks {
         let text = |e: &Entry| e.map(|w| format!("{w:08X}")).concat();
         names.push(p.name);
@@ -477,7 +513,7 @@ pub fn assemble(rows: &[Row], rule: Rule, one_yoshi: bool, bin: &[u8], menu: Opt
         }
     }
     if let Some(Parks::Pages(p)) = parks {
-        names.extend(p.stadiums.iter().map(|s| s.0.name));
+        names.extend(p.stadiums.iter().map(|s| s.name));
         lines.extend(p.lines(disc));
         if let Some(n) = p.tall_grass() {
             lines.extend(marker(disc, Some(n)));
@@ -488,11 +524,8 @@ pub fn assemble(rows: &[Row], rule: Rule, one_yoshi: bool, bin: &[u8], menu: Opt
         }
     }
     if !rows.is_empty() {
-        let (l, square) = loader(rows, rule, bin, menu, disc)?;
-        lines.extend(l);
-        yoshi = square.filter(|_| one_yoshi);
+        lines.extend(loader(rows, bin, menu, disc)?);
     }
-    lines.extend(picks::lines(rule, yoshi.as_ref(), disc)?);
     let xml = format!(
         "<wiidisc version=\"1\">\n<!-- {}. custom.bin SHA-256 {}: two players with different characters do not pass Rio's NetPlay check. -->\n<id game=\"GYQE01\"/>\n<options><section name=\"Custom characters\"><option name=\"Custom characters\" default=\"1\"><choice name=\"On\"><patch id=\"customs\"/></choice></option></section></options>\n<patch id=\"customs\">\n<file disc=\"/ZZZZ.dat\" external=\"custom.bin\" offset=\"{ZZZZ_SIZE}\" resize=\"true\"/>\n{}\n</patch>\n</wiidisc>\n",
         names.join(", "),

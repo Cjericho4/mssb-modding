@@ -12,8 +12,15 @@
 <header>
   <h1>MSSB + Sluggers DLC</h1>
   <span id="version"></span>
+  <button id="versions">Versions</button>
   <button id="quit">Quit</button>
 </header>
+<div id="update" role="status" hidden>
+  <p id="update-text"></p>
+  <button id="update-go" class="main small">Update</button>
+  <a id="update-page" target="_blank" rel="noopener noreferrer">What is new</a>
+  <button id="update-later" class="small">Later</button>
+</div>
 <main>
   <section aria-labelledby="h1">
     <h2 id="h1">Your discs</h2>
@@ -41,35 +48,18 @@
   </section>
 
   <section aria-labelledby="h2">
-    <h2 id="h2">Characters</h2>
+    <h2 id="h2">Characters for Blender</h2>
+    <p class="lead">Only for the export. The mod always has all 17 new characters.</p>
     <div class="bar">
-      <button id="pick-mod">The 17 for the mod</button>
+      <button id="pick-mod">The 17 of the mod</button>
       <button id="pick-all">All 77</button>
       <button id="pick-none">None</button>
       <span id="count" role="status"></span>
     </div>
     <h3>Not in Superstar Baseball</h3>
     <div class="list" id="list-mod"></div>
-    <details><summary>Already in Superstar Baseball <small>for Blender only</small></summary><div class="list" id="list-rest"></div></details>
-    <details><summary>Left unused by the game <small>for Blender only</small></summary><div class="list" id="list-unused"></div></details>
-  </section>
-
-  <section aria-labelledby="h3">
-    <h2 id="h3">Character Selection Behavior</h2>
-    <p class="lead">Change the character selection behavior to match Superstar Baseball, Super Sluggers, or a hybrid of both</p>
-    <div class="stadiums wide" id="picks" role="radiogroup" aria-labelledby="h3"></div>
-  </section>
-
-  <section aria-labelledby="h4">
-    <h2 id="h4">Stadiums</h2>
-    <p class="lead">For the mod: they get pages of their own on Select Ball Park. The game's own stadiums stay as they are. For a mod with only stadiums, choose None under Characters. Each stadium takes about a minute to build.</p>
-    <div class="bar">
-      <button id="parks-all">All ten</button>
-      <button id="parks-none">No stadium</button>
-      <span id="parks" role="status"></span>
-    </div>
-    <div class="stadiums" id="stadiums" role="group" aria-labelledby="h4"></div>
-    <label class="tick"><input type="checkbox" id="music" checked> With their own music</label>
+    <details><summary>Already in Superstar Baseball</summary><div class="list" id="list-rest"></div></details>
+    <details><summary>Left unused by the game</summary><div class="list" id="list-unused"></div></details>
   </section>
 
   <section class="two" aria-label="What to make">
@@ -87,16 +77,21 @@
     </div>
     <div class="card">
       <h2>Build the mod</h2>
-      <p>Puts the chosen characters on a second page of the team screen, for Project Rio, with their own voices. The chosen stadiums get pages of their own too. Nobody and nothing is replaced.</p>
-      <label class="tick"><input type="checkbox" id="hitboxes" checked> New hitboxes</label>
-      <label class="tick"><input type="checkbox" id="voices" checked> Their own voices</label>
-      <small>Everybody in an online game needs the same settings.</small>
+      <p>All 17 new characters with their own voices, on a second page of the team screen, and all ten stadiums of Super Sluggers with their music, on pages of their own. Nobody and nothing is replaced. It takes about ten minutes.</p>
+      <p>Everybody with this version gets the same match code, so you can play online together. The settings are in the game: <b>Mods</b> in the main menu.</p>
       <label class="tick"><input type="checkbox" id="edited"> Use my edited sounds</label>
       <div id="edited-more" hidden>
         <p class="where"><span>From</span> <span class="path" id="edited-path"></span> <button data-choose="edited" class="small">Change</button></p>
-        <small>Use only sounds from your own discs, or others that you may use. Everybody who plays with you online needs the same edited files.</small>
+        <small id="old-exports" hidden>What you exported before is still in <span class="path" id="old-exports-path"></span></small>
+        <small>Use only sounds from your own discs, or others that you may use. This changes the match code: everybody who plays with you online needs the same edited files.</small>
       </div>
       <p class="where"><span>Goes to</span> <span class="path" id="mod-path"></span> <button data-choose="mod" class="small">Change</button></p>
+      <div id="old-mod" class="old" hidden>
+        <strong>The folder has a new name</strong>
+        <p>There is still a mod in the old one: <span class="path" id="old-mod-path"></span></p>
+        <p>After you build the new mod, change the folder in Rio under <b>Options, Configuration, Paths</b>: remove the old one and add the new one. Otherwise you may start the old mod, which can have another match code.</p>
+        <small>To delete the old mod, choose its folder with Change and then use "Back to normal" below.</small>
+      </div>
       <button class="main" id="build">Build the mod</button>
       <p class="why" id="build-why"></p>
       <details>
@@ -104,7 +99,7 @@
         <ul>
           <li><b>"No Game Mode" only.</b> Never ranked games, leagues or public statistics: Rio saves the character that a new one is based on.</li>
           <li>New characters cannot be captains.</li>
-          <li>A new stadium is played in the day only, and nothing moves in it. For Rio's statistics it is Mario Stadium.</li>
+          <li>For Rio's statistics, a new stadium is Mario Stadium.</li>
           <li>RetroAchievements hardcore mode switches the mod off.</li>
           <li>Fielding and dives with the new hitboxes were not tested in Rio itself.</li>
         </ul>
@@ -121,6 +116,7 @@
 </div>
 <p id="message" role="alert" hidden></p>
 <dialog id="result" aria-labelledby="result-title"></dialog>
+<dialog id="others" aria-labelledby="others-title"></dialog>
 <dialog id="chooser" aria-labelledby="chooser-title">
   <h2 id="chooser-title"></h2>
   <form id="go"><input id="where" type="text" aria-label="Folder" autocomplete="off" spellcheck="false"><button>Open</button></form>

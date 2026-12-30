@@ -1,6 +1,6 @@
 //! The window: a page in the browser, served by this program to this computer only.
 use crate::fail::*;
-use crate::{dolphin, edited, export, make, names, picks, sluggers, stadium, workers};
+use crate::{dolphin, edited, export, make, names, sluggers, update, workers};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -41,6 +41,13 @@ struct Server {
     key: String,
     job: Arc<Mutex<Job>>,
     called: Mutex<Instant>,
+    /// Where this program is. After an update, the system may give another answer.
+    program: Option<PathBuf>,
+    /// The versions that GitHub has, as the window has seen them.
+    versions: Mutex<Vec<update::Release>>,
+    /// Look for a newer version at the start?
+    updates: bool,
+    show: bool,
 }
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -49,8 +56,8 @@ fn text<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("").trim()
 }
 
-/// Opens the window and stays until nobody has used it for two hours.
-pub fn open(port: u16, show: bool) -> Res<()> {
+/// Opens the window and stays until nobody has used it for two hours. `show`: in the browser. `updates`: the window looks for a newer version.
+pub fn open(port: u16, show: bool, updates: bool) -> Res<()> {
     let cannot = |e: std::io::Error| Fail::Write(format!("Cannot open the window: {e}"));
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(cannot)?;
     let host = listener.local_addr().map_err(cannot)?.to_string();
@@ -61,7 +68,11 @@ pub fn open(port: u16, show: bool) -> Res<()> {
     if show {
         start(&url);
     }
-    let server = Arc::new(Server { host, key, job: Arc::default(), called: Mutex::new(Instant::now()) });
+    let program = std::env::current_exe().ok();
+    if let Some(p) = &program {
+        update::tidy(p);
+    }
+    let server = Arc::new(Server { host, key, job: Arc::default(), called: Mutex::new(Instant::now()), program, versions: Mutex::default(), updates, show });
     let watch = server.clone();
     std::thread::spawn(move || {
         loop {
@@ -128,6 +139,17 @@ fn browse(path: &str) -> Res<Value> {
     let drives: Vec<String> = if cfg!(windows) { ('A'..='Z').map(|c| format!("{c}:\\")).filter(|d| Path::new(d).is_dir()).collect() } else { vec![] };
     Ok(json!({"path": dir, "parent": dir.parent(), "folders": folders, "images": images, "tools": tools, "drives": drives, "separator": std::path::MAIN_SEPARATOR.to_string()}))
 }
+/// Where the program puts its things unless somebody chooses another place.
+const PLACE: &str = "MSSB + Sluggers DLC";
+const EXPORTS: &str = "Blender files";
+const MOD: &str = "Custom characters";
+/// ... and up to version 1.0. What is in there stays: only the person knows what is still needed.
+const PLACE_BEFORE: &str = "Sluggers Characters";
+/// A mod and exported files that are still in the old place.
+fn before(home: &Path) -> (Option<PathBuf>, Option<PathBuf>) {
+    let old = home.join(PLACE_BEFORE);
+    (Some(old.join(MOD)).filter(|m| m.join(make::NOTE).is_file()), Some(old.join(EXPORTS)).filter(|e| e.is_dir()))
+}
 /// What the window shows first.
 fn begin() -> Value {
     let mods = make::names();
@@ -138,10 +160,10 @@ fn begin() -> Value {
             json!({"number": n, "name": m.map_or(*name, |m| &m.1), "mod": m.map(|m| m.0), "unused": name.starts_with("Unused")})
         })
         .collect();
-    let home = std::env::home_dir().unwrap_or_default().join("Sluggers Characters");
-    let stadiums: Vec<Value> = stadium::ALL.iter().map(|s| json!({"id": s.id, "name": s.name})).collect();
-    let rules: Vec<Value> = picks::ALL.iter().map(|r| json!({"id": r.1, "name": r.2})).collect();
-    json!({"version": env!("CARGO_PKG_VERSION"), "characters": all, "stadiums": stadiums, "picks": rules, "baseball": make::guess(), "exports": home.join("Blender files"), "mod": home.join("Custom characters")})
+    let home = std::env::home_dir().unwrap_or_default();
+    let (old_mod, old_exports) = before(&home);
+    let home = home.join(PLACE);
+    json!({"version": env!("CARGO_PKG_VERSION"), "characters": all, "baseball": make::guess(), "exports": home.join(EXPORTS), "mod": home.join(MOD), "old_mod": old_mod, "old_exports": old_exports})
 }
 fn check(v: &Value) -> Value {
     const RIGHT: &str = "The right disc: USA. Everything used from it is unchanged.";
@@ -249,25 +271,9 @@ impl Server {
         })
     }
     fn build(&self, v: &Value) -> Res<Value> {
-        let keys: Vec<&str> = v["characters"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).collect();
-        let parks = v["stadiums"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).map(stadium::find).collect::<Res<Vec<_>>>()?;
-        let rule = picks::Rule::find(Some(text(v, "picks")).filter(|t| !t.is_empty()).unwrap_or("mixed"))?;
-        let o = make::Order {
-            baseball: text(v, "baseball").into(),
-            sluggers: text(v, "sluggers").into(),
-            characters: if keys.is_empty() && (!parks.is_empty() || rule == picks::Rule::Sluggers) { vec![] } else { make::pick(&keys.join(","))? },
-            stadiums: if parks.is_empty() { make::Stadiums::None } else { make::Stadiums::Pages(parks) },
-            music: v["music"] != false,
-            picks: rule,
-            one_yoshi: v["one_yoshi"] == true,
-            hitboxes: v["hitboxes"] != false,
-            sounds: v["sounds"] != false,
-            edited: edited::folder(Some(text(v, "edited_sounds")), v["sounds"] != false)?,
-            numbers: None,
-            tool: Some(text(v, "tool")).filter(|t| !t.is_empty()).map(PathBuf::from),
-            out: text(v, "out").into(),
-            threads: workers::usual(),
-        };
+        let mut o = make::Order::new(text(v, "baseball").into(), text(v, "sluggers").into(), text(v, "out").into());
+        o.edited = edited::folder(Some(text(v, "edited_sounds")), true)?;
+        o.tool = Some(text(v, "tool")).filter(|t| !t.is_empty()).map(PathBuf::from);
         if o.out.as_os_str().is_empty() {
             return input("Choose where the mod should go.");
         }
@@ -277,9 +283,47 @@ impl Server {
             Ok(r)
         })
     }
+    /// Puts another version in the place of this one. Which file that is, the window does not say: it stands in the list.
+    fn update(&self, version: &str) -> Res<Value> {
+        let Some(r) = lock(&self.versions).iter().find(|r| r.name() == version).cloned() else { return input("Look for the versions again, please.") };
+        let Some(program) = self.program.clone() else { return fault("the program does not know where it is") };
+        self.work(move |say| {
+            let archive = update::download(&r, say)?;
+            if !say(1, 1, "Putting it in place") {
+                return Err(Fail::Stopped);
+            }
+            update::put(&program, &archive, &r.name())?;
+            Ok(json!({"kind": "update", "version": r.name()}))
+        })
+    }
+    fn restart(&self) -> Res<Value> {
+        let want = lock(&self.job).result.as_ref().filter(|r| r["kind"] == "update").map(|r| text(r, "version").to_owned());
+        let (Some(want), Some(program)) = (want, self.program.clone()) else { return input("There is no new version in place.") };
+        let (args, more): (&[&str], &[&str]) = (if self.show { &[] } else { &["--no-open"] }, if self.updates { &[] } else { &["--no-updates"] });
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            if let Err(e) = update::restart(&program, &want, args, more) {
+                eprintln!("STOP: {e}");
+                std::process::exit(e.code());
+            }
+        });
+        Ok(Value::Null)
+    }
     fn call(&self, url: &str, v: &Value) -> Res<Value> {
         Ok(match url {
-            "/api/begin" => begin(),
+            "/api/begin" => {
+                let mut b = begin();
+                b["updates"] = self.updates.into();
+                b
+            }
+            "/api/versions" => {
+                let all = update::list()?;
+                let answer = json!({"page": update::PAGE, "versions": all.iter().map(update::Release::json).collect::<Vec<_>>()});
+                *lock(&self.versions) = all;
+                answer
+            }
+            "/api/update" => self.update(text(v, "version"))?,
+            "/api/restart" => self.restart()?,
             "/api/browse" => browse(text(v, "path"))?,
             "/api/check" => check(v),
             "/api/export" => self.export(v)?,
@@ -359,5 +403,23 @@ impl Server {
             Err(e) => ("400 Bad Request", json!({"error": e.to_string()})),
         };
         reply(stream, status, "application/json", v.to_string().as_bytes())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn what_is_still_in_the_old_place() {
+        let home = std::env::temp_dir().join(format!("sluggers-place-{}", std::process::id()));
+        let (old_mod, old_exports) = (home.join(PLACE_BEFORE).join(MOD), home.join(PLACE_BEFORE).join(EXPORTS));
+        std::fs::create_dir_all(&old_mod).unwrap();
+        // a folder alone is no mod
+        assert_eq!(before(&home), (None, None));
+        std::fs::write(old_mod.join(make::NOTE), "{}").unwrap();
+        assert_eq!(before(&home), (Some(old_mod), None));
+        std::fs::create_dir_all(&old_exports).unwrap();
+        assert_eq!(before(&home).1, Some(old_exports));
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }

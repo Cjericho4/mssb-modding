@@ -1,5 +1,7 @@
 //! The program as people and agents use it, without any disc: messages, exit codes, the window's answers.
 use serde_json::Value;
+use sluggers::make::{self, Order, Stadiums};
+use sluggers::stadium;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -38,10 +40,23 @@ fn help_and_wrong_words() {
     for args in [&["build", "--help"][..], &["help", "build"], &["build", "a", "-h"]] {
         let o = run(args);
         let text = String::from_utf8_lossy(&o.stdout);
-        assert!(o.status.success() && text.starts_with("  build") && text.contains("--stock-hitboxes") && text.contains("Exit codes") && !text.contains("agent-guide"), "{text}");
+        assert!(
+            o.status.success()
+                && text.starts_with("  build")
+                && text.contains("--edited-sounds")
+                && !text.contains("--stadiums")
+                && text.contains("Exit codes")
+                && !text.contains("agent-guide"),
+            "{text}"
+        );
     }
     for command in ["export", "sounds", "build"] {
         assert!(String::from_utf8(run(&[command, "--help"]).stdout).unwrap().contains("--jobs N"), "{command}");
+    }
+    // every mod has everything, so these are gone
+    for old in [&["--stadiums", "all"][..], &["--picks=sluggers"], &["--no-hazards"]] {
+        let o = run(&[&["build", "a", "b"], old].concat());
+        assert!(o.status.code() == Some(2) && String::from_utf8_lossy(&o.stderr).contains("every mod has all characters and stadiums"), "{old:?}");
     }
     let text = String::from_utf8(run(&["sounds", "--help"]).stdout).unwrap();
     assert!(text.starts_with("  sounds") && text.contains(".wav") && !text.contains("--clips"), "{text}");
@@ -120,20 +135,7 @@ fn clear_refusals() {
         (&["export", &p("nowhere"), "74", "--bat", "up"], 3, "left or right"),
         (&["export", &p("nowhere"), "74", "--jobs", "0"], 3, "above 0"),
         (&["sounds", &p("nowhere"), "74", "--jobs", "two"], 3, "above 0"),
-        (&["build", &p("short.iso"), &p("nowhere"), "--edited-sounds", d.to_str().unwrap(), "--no-sounds", "--out", &p("o")], 3, "Leave out one of the two"),
         (&["build", &p("short.iso"), &p("nowhere"), "--edited-sounds", &p("none"), "--out", &p("o")], 3, "with edited sounds"),
-        (&["build", &p("short.iso"), &p("nowhere"), "--stadium", "daisy", "--out", &p("o")], 3, "There is no stadium"),
-        (&["build", &p("short.iso"), &p("nowhere"), "--stadiums", "toy-field,daisy", "--out", &p("o")], 3, "There is no stadium"),
-        (&["build", &p("short.iso"), &p("nowhere"), "--stadiums", ",", "--out", &p("o")], 3, "Choose at least one stadium"),
-        (&["build", &p("short.iso"), &p("nowhere"), "--stadiums", "all", "--stadium", "toy-field", "--out", &p("o")], 3, "Use either --stadiums"),
-        (&["build", &p("short.iso"), &p("nowhere"), "--stadiums", "none", "--characters", "none", "--out", &p("o")], 3, "or a stadium"),
-        (&["build", &p("short.iso"), &p("nowhere"), "--characters", "none", "--out", &p("o")], 3, "or a stadium"),
-        (&["build", &p("short.iso"), &p("nowhere"), "--picks", "pink", "--out", &p("o")], 3, "There is no rule"),
-        (&["build", &p("short.iso"), &p("nowhere"), "--characters", "none", "--picks", "superstar", "--out", &p("o")], 3, "or a stadium"),
-        (&["build", &p("short.iso"), &p("nowhere"), "--one-yoshi", "--out", &p("o")], 3, "only works together"),
-        // enough for a mod: the first complaint is about the disc
-        (&["build", &p("short.iso"), &p("nowhere"), "--characters", "none", "--picks", "sluggers", "--out", &p("o")], 3, "not a GameCube disc"),
-        (&["build", &p("short.iso"), &p("nowhere"), "--characters", "mario", "--out", &p("o")], 3, "cannot be added"),
         (&["build", &p("short.iso"), &p("nowhere"), "--out", d.to_str().unwrap()], 4, "not empty"),
         (&["verify", d.to_str().unwrap()], 3, "not a mod folder"),
         (&["remove", d.to_str().unwrap()], 3, "not a mod folder"),
@@ -197,7 +199,6 @@ fn the_models_open_without_the_file_of_the_sounds() {
 }
 /// Your own discs, for the tests that need them: SLUGGERS_FOLDER = the unpacked Wii disc, SLUGGERS = its image, MSSB = the other game.
 /// Then: cargo test --release -- --ignored
-#[cfg(unix)]
 fn own(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("this test needs a disc: set {name}"))
 }
@@ -233,9 +234,7 @@ fn a_real_disc_without_the_file_of_the_sounds() {
     };
     refused(&["export", disc_, "84", "--out", o], "leave the sounds out");
     refused(&["sounds", disc_, "84", "--out", o], "leave the sounds out");
-    refused(&["build", &own("MSSB"), disc_, "--characters", "red yoshi", "--out", o], "leave the sounds out");
-    let (code, v) = json(&["build", &own("MSSB"), disc_, "--characters", "red yoshi", "--no-sounds", "--out", d.join("mod").to_str().unwrap()]);
-    assert_eq!((code, &v["own_voices"]), (0, &Value::Bool(false)), "{v}");
+    refused(&["build", &own("MSSB"), disc_, "--out", o], "sounds");
     // changed sounds are a changed disc, also if nobody asks for them
     std::fs::write(&sound, "other").unwrap();
     refused(&["export", disc_, "84", "--out", o, "--no-sounds"], "MY2.brsar: it has 5 bytes");
@@ -374,37 +373,47 @@ fn an_export_with_many_threads_is_the_same_as_with_one() {
     }
 }
 
+/// The mod of the program with less in it, so that a test need not wait for all ten stadiums.
+fn part(out: &Path, change: impl FnOnce(&mut Order)) -> Result<Value, String> {
+    let mut o = Order::new(own("MSSB").into(), own("SLUGGERS_FOLDER").into(), out.into());
+    o.stadiums = Stadiums::None;
+    change(&mut o);
+    make::build(&o, &|_, _, _| true).map_err(|e| e.to_string())
+}
 /// The match code with two made-up sounds for Funky Kong: the same on every computer.
-#[cfg(unix)]
-const EDITED: &str = "1707AE50";
+const EDITED: &str = "13A79B06";
+/// All 17 characters without a stadium.
+const PLAIN: &str = "3ECB2FE6";
 /// The fixed rule: without changed sounds the match codes of this version stay, whatever way the sounds go. Then changed ones.
-#[cfg(unix)]
 #[test]
 #[ignore = "needs your own discs"]
 fn edited_sounds_go_into_the_mod() {
     let d = folder("edited");
     let p = |n: &str| d.join(n).to_str().unwrap().to_string();
-    let (mssb, wii, dir, out) = (own("MSSB"), own("SLUGGERS_FOLDER"), p("sounds"), p("mod"));
-    let build = |more: &[&str]| json(&[&["build", &mssb, &wii, "--out", &out], more].concat());
-    let good = |more: &[&str], changed: Value| {
-        let (code, v) = build(more);
-        assert_eq!((code, &v["ok"], &v["differs_from_reference"], &v["edited_sounds"]), (0, &Value::Bool(true), &serde_json::json!([]), &changed), "{v}");
+    let (wii, dir, out) = (own("SLUGGERS_FOLDER"), p("sounds"), p("mod"));
+    let build = |from: Option<&str>, who: &str| {
+        part(out.as_ref(), |o| {
+            o.edited = from.map(Into::into);
+            o.characters = make::pick(who).unwrap();
+        })
+    };
+    let good = |from: Option<&str>, changed: Value| {
+        let v = build(from, "all").unwrap();
+        assert_eq!((&v["ok"], &v["differs_from_reference"], &v["edited_sounds"]), (&Value::Bool(true), &serde_json::json!([]), &changed), "{v}");
         v["match_code"].as_str().unwrap().to_string()
     };
-    let refused = |more: &[&str], text: &str| {
+    let refused = |from: &str, text: &str| {
         let _ = std::fs::remove_dir_all(&out);
-        let (code, v) = build(more);
-        assert!(code == 3 && v["error"].as_str().unwrap().contains(text), "{more:?}: {v}");
-        assert!(!Path::new(&out).join("sluggers-characters.json").exists(), "{more:?}: no half mod stays");
+        let e = build(Some(from), "all").unwrap_err();
+        assert!(e.contains(text), "{from}: {e}");
+        assert!(!Path::new(&out).join("sluggers-characters.json").exists(), "{from}: no half mod stays");
     };
     let none = || serde_json::json!([]);
-    for (more, code) in [(&[][..], "669D015C"), (&["--stock-hitboxes"], "C705729B"), (&["--no-sounds"], "1771A6B1")] {
-        assert_eq!(good(more, none()), code, "{more:?}");
-    }
+    assert_eq!(good(None, none()), PLAIN);
     let sounds = || assert_eq!(json(&["sounds", &wii, "all", "--out", &dir]).0, 0);
     sounds();
-    let with = ["--edited-sounds", &dir];
-    assert_eq!(good(&with, none()), "669D015C", "exported and built again");
+    let with = &dir[..];
+    assert_eq!(good(Some(with), none()), PLAIN, "exported and built again");
 
     // a made-up sound: a tone that jumps between two heights
     let wav = |seconds_tenths: usize, height: i16| {
@@ -420,58 +429,55 @@ fn edited_sounds_go_into_the_mod() {
     put("74_funky_kong/sounds/happy.wav", &wav(8, 9000));
     put("74_funky_kong/sounds/picked.wav", &wav(9, 9000));
     let funky = serde_json::json!(["Funky Kong: happy, picked"]);
-    assert_eq!(good(&with, funky.clone()), EDITED, "this computer packs the changed sounds differently");
+    assert_eq!(good(Some(with), funky.clone()), EDITED, "this computer packs the changed sounds differently");
     assert_eq!(json(&["verify", &out]).1["edited_sounds"], funky);
     let text = String::from_utf8(run(&["verify", &out]).stdout).unwrap();
     assert!(text.contains("Changed by you: Funky Kong: happy, picked") && text.contains("same edited files"), "{text}");
     // for others than the changed one nothing is different
-    let (code, v) = build(&["--characters", "wiggler", "--edited-sounds", &dir]);
-    assert!(code == 0 && v["edited_sounds"] == none() && v["notes"][0].as_str().unwrap().contains("not in the mod"), "{v}");
+    let v = build(Some(with), "wiggler").unwrap();
+    assert!(v["edited_sounds"] == none() && v["notes"][0].as_str().unwrap().contains("not in the mod"), "{v}");
     back(&["74_funky_kong/sounds/happy.wav", "74_funky_kong/sounds/picked.wav"]);
-    assert_eq!(good(&with, none()), "669D015C", "the changed files deleted and exported again");
+    assert_eq!(good(Some(with), none()), PLAIN, "the changed files deleted and exported again");
 
     // all Kritters have one voice
     put("78_red_kritter/sounds/win.wav", &wav(5, 9000));
-    good(&with, serde_json::json!(["Kritter, Blue Kritter, Red Kritter, Brown Kritter: win"]));
+    good(Some(with), serde_json::json!(["Kritter, Blue Kritter, Red Kritter, Brown Kritter: win"]));
     put("76_kritter/sounds/win.wav", &wav(6, 9000));
-    refused(&with, "share one voice");
+    refused(with, "share one voice");
     back(&["76_kritter/sounds/win.wav", "78_red_kritter/sounds/win.wav"]);
 
     put("74_funky_kong/sounds/hapy.wav", &wav(5, 9000));
-    refused(&with, "Did you mean 74_funky_kong/sounds/happy.wav?");
+    refused(with, "Did you mean 74_funky_kong/sounds/happy.wav?");
     back(&["74_funky_kong/sounds/hapy.wav"]);
     put("74_funky_kong/sounds/win.wav", &wav(51, 9000));
-    refused(&with, "may have 5 seconds at most");
+    refused(with, "may have 5 seconds at most");
     ["win", "happy", "charge", "hurt"].iter().for_each(|n| put(&format!("74_funky_kong/sounds/{n}.wav"), &wav(49, 9000)));
-    refused(&with, "Shorten your edited sounds");
-    refused(&["--no-sounds", "--edited-sounds", &dir], "need the characters' own voices");
-    refused(&["--edited-sounds", &p("nowhere")], "There is no folder");
-    refused(&["--edited-sounds", &p("sounds/74_funky_kong")], "not a folder inside it");
+    refused(with, "Shorten your edited sounds");
 }
 
-#[cfg(unix)]
 #[test]
 #[ignore = "needs your own discs"]
 fn a_stadium_with_a_page_and_one_without() {
     let d = folder("stadium");
     let out = d.join("mod");
-    let build = |more: &[&str]| {
-        let (code, v) = json(&[&["build", &own("MSSB"), &own("SLUGGERS_FOLDER"), "--characters", "none", "--out", out.to_str().unwrap()], more].concat());
-        assert_eq!((code, &v["ok"]), (0, &Value::Bool(true)), "{v}");
+    let build = |stadiums: Stadiums, music: bool| {
+        let v = part(&out, |o| (o.characters, o.stadiums, o.music) = (vec![], stadiums, music)).unwrap();
+        assert_eq!(v["ok"], Value::Bool(true), "{v}");
         let same = json(&["verify", out.to_str().unwrap()]).1;
         assert!(same["ok"] == true && ["match_code", "stadium", "stadiums"].iter().all(|k| same[*k] == v[*k]), "{same}");
         v
     };
+    let toy = || vec![stadium::find("toy-field").unwrap()];
     // toy-field is the quickest: its pictures need no work
-    let page = build(&["--stadiums", "toy-field"]);
-    assert_eq!((&page["stadium"], &page["stadiums"][0], &page["match_code"]), (&Value::Null, &Value::from("Toy Field"), &Value::from("C4268282")));
+    let page = build(Stadiums::Pages(toy()), true);
+    assert_eq!((&page["stadium"], &page["stadiums"][0], &page["match_code"]), (&Value::Null, &Value::from("Toy Field"), &Value::from("33411D6D")));
     assert!(out.join("Custom characters (mod files)/music.adp").exists() && !out.join("Custom characters (mod files)/props.bin").exists());
     // the way of 2.2.0, with its match code
-    let instead = build(&["--stadium", "toy-field"]);
+    let instead = build(Stadiums::Instead(toy()[0]), true);
     assert_eq!((&instead["stadium"], instead["stadiums"].as_array().unwrap().len(), &instead["match_code"]), (&Value::from("Toy Field"), 0, &Value::from("CA3CEE2F")));
     assert!(out.join("Custom characters (mod files)/props.bin").exists());
     // nothing of the earlier build stays
-    build(&["--stadiums", "toy-field", "--no-music"]);
+    build(Stadiums::Pages(toy()), false);
     assert_eq!(std::fs::read_dir(out.join("Custom characters (mod files)")).unwrap().count(), 2);
 }
 
@@ -498,8 +504,11 @@ fn the_window_answers_only_its_own_page() {
     assert!(ask(host, "POST /api/begin", &with, "{}").contains("\"number\":74"));
     assert!(ask(host, "POST /api/browse", &with, "{\"path\":\"\"}").contains("\"folders\""));
     assert!(ask(host, "POST /api/export", &with, "{\"only_sounds\":true}").contains("Choose at least one character"));
-    assert!(ask(host, "POST /api/build", &with, "{}").contains("Choose at least one"));
+    assert!(ask(host, "POST /api/build", &with, "{}").contains("Choose where the mod should go"));
     assert!(ask(host, "POST /api/show", &with, "{\"folder\":\"/no/such/place\"}").contains("gone"));
+    // a version that no list has, and no version in place
+    assert!(ask(host, "POST /api/update", &with, "{\"version\":\"9.9.9\"}").contains("Look for the versions again"));
+    assert!(ask(host, "POST /api/restart", &with, "{}").contains("no new version in place"));
     assert!(ask(host, "POST /api/quit", &with, "{}").starts_with("HTTP/1.1 200"));
     assert!(p.wait().unwrap().success());
 }
@@ -516,8 +525,8 @@ fn nothing_from_a_game_inside() {
         walk(&root.join(d), &mut |p| {
             let kind = p.extension().unwrap_or_default().to_str().unwrap();
             assert!(["rs", "json", "html", "css", "js", "ttf", "txt", "c", "h", "s", "py", "md", ""].contains(&kind), "{}", p.display());
-            // the two .json files are our own machine code. Their source is in loader/
-            if kind == "ttf" || p.ends_with("loader.json") || p.ends_with("pages.json") {
+            // the four .json files are our own machine code. Their source is in loader/
+            if kind == "ttf" || p.ends_with("loader.json") || p.ends_with("pages.json") || p.ends_with("hazards.json") || p.ends_with("menu.json") {
                 return;
             }
             // no long runs of digits or letters, in which data could be hidden

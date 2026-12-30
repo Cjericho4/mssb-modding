@@ -167,8 +167,8 @@ fn too_long() {
     let one = |v| ("Somebody".to_string(), v);
     let stock = [vec![252_928], vec![170_000; 31]].concat();
     let (short, long, longer) = (voices(34, 5), voices(35, 13), voices(36, 20));
-    fit(&[one(&short), one(&long)], &stock).unwrap();
-    assert!(fit(&[one(&longer)], &stock).unwrap_err().to_string().contains("voices of Somebody are"));
+    fit(&[one(&short), one(&long)], &stock, 0).unwrap();
+    assert!(fit(&[one(&longer)], &stock, 0).unwrap_err().to_string().contains("voices of Somebody are"));
     let many: Vec<Voices> = (0..11).map(|i| voices(i, 13)).collect();
-    assert!(fit(&many.iter().map(one).collect::<Vec<_>>(), &stock).unwrap_err().to_string().contains("sound memory"));
+    assert!(fit(&many.iter().map(one).collect::<Vec<_>>(), &stock, 0).unwrap_err().to_string().contains("sound memory"));
 }

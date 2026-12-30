@@ -1,5 +1,5 @@
 //! Builds the mod: every character in his own thread, then the pack. Also checks and removes finished mods.
-use crate::baseball;
+use crate::baseball::{self, Entry};
 use crate::body::Builder;
 use crate::bytes::sha;
 use crate::convert::Converter;
@@ -8,12 +8,11 @@ use crate::fail::*;
 use crate::image::{self, Image, Kind};
 use crate::job::*;
 use crate::pack::{self, Parks, Row, Store};
-use crate::pages::Pages;
-use crate::picks::Rule;
+use crate::pages::{self, Pages};
 use crate::skeleton::Skeleton;
 use crate::sounds::Voices;
 use crate::stadium::{self, Stadium};
-use crate::{edited, faces, hands, lzss, music, pictures, sluggers, sounds};
+use crate::{edited, faces, hands, hazards, lzss, music, pictures, sluggers, sounds};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -126,12 +125,12 @@ pub struct Order {
     pub sluggers: PathBuf,
     pub characters: Vec<&'static str>,
     pub stadiums: Stadiums,
+    /// The stadiums on pages also come at night.
+    pub nights: bool,
+    /// They have what gets in the way of the ball in Super Sluggers.
+    pub hazards: bool,
     /// The stadiums bring their music along.
     pub music: bool,
-    /// Who may be picked twice.
-    pub picks: Rule,
-    /// With `Rule::Superstar`: the coloured Yoshis are colours of the game's own Yoshi.
-    pub one_yoshi: bool,
     pub hitboxes: bool,
     /// Their own voices. Without them they speak like the characters whose places they take.
     pub sounds: bool,
@@ -142,6 +141,31 @@ pub struct Order {
     pub tool: Option<PathBuf>,
     pub out: PathBuf,
     pub threads: usize,
+}
+impl Order {
+    /// The mod that everybody gets, so that all have the same match code. Only changed sounds make another one. What a person may want
+    /// differently is on the page "Mods" in the game. The parts can still be left out here, for tests.
+    pub fn new(baseball: PathBuf, sluggers: PathBuf, out: PathBuf) -> Order {
+        let characters = names().iter().map(|n| n.0).collect();
+        let stadiums = Stadiums::Pages(stadium::ALL.iter().collect());
+        let (edited, numbers, tool) = (None, None, None);
+        Order {
+            baseball,
+            sluggers,
+            characters,
+            stadiums,
+            nights: true,
+            hazards: true,
+            music: true,
+            hitboxes: true,
+            sounds: true,
+            edited,
+            numbers,
+            tool,
+            out,
+            threads: crate::workers::usual(),
+        }
+    }
 }
 
 fn file_sha(p: &Path) -> Res<String> {
@@ -256,9 +280,9 @@ pub fn in_order(first: &Path, second: &Path) -> (PathBuf, PathBuf) {
     if turned { (second.into(), first.into()) } else { (first.into(), second.into()) }
 }
 
-/// The room that the mod needs at most: characters and voices, and for each stadium its file and its music.
-fn size(stadiums: usize, music: bool) -> u64 {
-    20_000_000 + stadiums as u64 * (stadium::MOST_PACKED as u64 + if music { music::SIZE as u64 } else { 0 })
+/// The room that the mod needs at most: characters, voices and pictures of the menu, the files of the stadiums and their music.
+fn size(files: usize, songs: usize) -> u64 {
+    22_000_000 + files as u64 * stadium::MOST_PACKED as u64 + songs as u64 * music::SIZE as u64
 }
 /// Comes before the long work: a full disk at the end would be a pity. An earlier mod in the same folder makes room.
 fn space(out: &Path, need: u64) -> Res<()> {
@@ -284,7 +308,7 @@ struct Speech {
     changed: Vec<String>,
 }
 /// Comes before the long work: whoever has changed sounds should know at once if one of them cannot be used.
-fn speech(o: &Order, b: &baseball::Disc, s: &sluggers::Disc) -> Res<Speech> {
+fn speech(o: &Order, b: &baseball::Disc, s: &sluggers::Disc, more: usize) -> Res<Speech> {
     let mut v = Speech::default();
     if !o.sounds || o.characters.is_empty() {
         return Ok(v);
@@ -304,18 +328,14 @@ fn speech(o: &Order, b: &baseball::Disc, s: &sluggers::Disc) -> Res<Speech> {
     for f in v.voices.keys().filter(|f| !v.edited.names(**f).is_empty()) {
         v.changed.push(format!("{}: {}", who(*f), v.edited.names(*f).join(", ")));
     }
-    sounds::fit(&v.voices.values().map(|x| (who(x.family), x)).collect::<Vec<_>>(), &b.voice_sizes())?;
+    sounds::fit(&v.voices.values().map(|x| (who(x.family), x)).collect::<Vec<_>>(), &b.voice_sizes(), more)?;
     Ok(v)
 }
 
 pub fn build(o: &Order, say: Say) -> Res<Value> {
     let start = std::time::Instant::now();
-    // for the game's own characters alone there is only something to do if every colour may be picked
-    if o.characters.is_empty() && o.stadiums.list().is_empty() && o.picks != Rule::Sluggers {
-        return input("Choose at least one character, or a stadium, or --picks sluggers.");
-    }
-    if o.one_yoshi && o.picks != Rule::Superstar {
-        return input("--one-yoshi only works together with --picks superstar.");
+    if o.characters.is_empty() && o.stadiums.list().is_empty() {
+        return input("Choose at least one character, or a stadium.");
     }
     may_write(&o.out, &o.sluggers, true)?;
     let numbers = numbers(o.numbers.as_deref())?;
@@ -324,13 +344,30 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     let b = opener.baseball(&o.baseball)?;
     let s = opener.sluggers(&o.sluggers)?;
     let count = o.stadiums.list().len();
-    space(&o.out, size(count, o.music))?;
-    let Speech { voices, family, edited, changed } = speech(o, &b, &s)?;
+    let nights = o.nights && matches!(o.stadiums, Stadiums::Pages(_));
+    let versions = pages::versions(o.stadiums.list(), nights);
+    let dangers: Vec<&str> =
+        if o.hazards && matches!(o.stadiums, Stadiums::Pages(_)) { o.stadiums.list().iter().filter(|s| hazards::has(s)).map(|s| s.name).collect() } else { vec![] };
+    space(&o.out, size(versions.len(), if o.music { count } else { 0 }))?;
+    // for each stadium the sounds of its hazards, together with those of Mario Stadium. Only one of these files is in memory at a time
+    let mut noise: BTreeMap<&str, Vec<u8>> = BTreeMap::new();
+    if !dangers.is_empty() {
+        let (own, archive) = (b.stadium_sounds()?, s.archive()?);
+        for p in o.stadiums.list().iter().filter(|p| hazards::has(p)) {
+            noise.insert(p.id, sounds::stadium(&own, &hazards::sounds(p, &archive)?)?);
+        }
+    }
+    let more = match noise.values().map(Vec::len).max() {
+        Some(most) => most - b.stadium_sounds()?.len(),
+        None => 0,
+    };
+    let Speech { voices, family, edited, changed } = speech(o, &b, &s, more)?;
     let (mut parks, mut music) = (vec![], Vec::with_capacity(if o.music { count * music::SIZE } else { 0 }));
-    for p in o.stadiums.list() {
+    for (p, night) in &versions {
+        let name = format!("{}{}", p.name, if *night { " at night" } else { "" });
         // in the place of Mario Stadium it stays the mod of 2.2.0, which others already have
-        parks.push(stadium::make(p, &s, &b, matches!(o.stadiums, Stadiums::Instead(_)), &|n, of, text| say(n, of, &format!("{}: {text}", p.name)))?);
-        if o.music {
+        parks.push(stadium::make(p, *night, &s, &b, matches!(o.stadiums, Stadiums::Instead(_)), &|n, of, text| say(n, of, &format!("{name}: {text}")))?);
+        if o.music && !night {
             if !say(0, 1, &format!("{}: writing the music", p.name)) {
                 return Err(Fail::Stopped);
             }
@@ -434,40 +471,43 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
         });
     }
     // behind the characters: they stay where they are without it
-    let mut stadiums: Vec<_> = o.stadiums.list().iter().zip(&parks).map(|(p, m)| (*p, store.add(&m.file, &m.packed))).collect();
+    let parked: Vec<_> = parks.iter().map(|m| store.add(&m.file, &m.packed)).collect();
     let extra = match &o.stadiums {
         Stadiums::None => None,
-        Stadiums::Instead(p) => Some(Parks::Instead(pack::Park { name: p.name, file: stadiums.remove(0).1, props: props(&b)?, tall_grass: p.tall_grass, music })),
-        Stadiums::Pages(_) => {
+        Stadiums::Instead(p) => Some(Parks::Instead(pack::Park { name: p.name, file: parked[0], props: props(&b)?, tall_grass: p.tall_grass, music })),
+        Stadiums::Pages(l) => {
             let things = stadium::clear_props(&b.props()?)?;
             let things = store.add(&things, &lzss::pack(&things));
-            Some(Parks::Pages(Pages::new(stadiums, things, music, &mut store, &b, &s)?))
+            let mut files = vec![];
+            for (((p, night), file), park) in versions.iter().zip(&parked).zip(&parks) {
+                let hazards = if o.hazards { hazards::file(p, *night, &s, &b, &park.file)? } else { None };
+                files.push((*file, hazards.map(|h| store.add(&h, &lzss::pack(&h)))));
+            }
+            let mut p = Pages::new(l, nights, files, things, music, &mut store, (&b, &s))?;
+            let noise: BTreeMap<&str, Entry> = noise.iter().map(|(id, n)| (*id, store.raw(n))).collect();
+            p.sounds = versions.iter().map(|v| noise.get(v.0.id).copied()).collect();
+            Some(Parks::Pages(p))
         }
     };
-    let m = pack::assemble(&rows, o.picks, o.one_yoshi, &store.bin, menu.as_ref(), &b, extra.as_ref())?;
+    let m = pack::assemble(&rows, &store.bin, menu.as_ref(), &b, extra.as_ref())?;
     let want: Value = serde_json::from_str(include_str!("../data/expected.json")).unwrap_or_default();
     let mut differ: Vec<String> = need.iter().filter(|k| want[**k].as_str().is_some_and(|w| w != done[*k].1)).map(|k| recipe(k)["name"].as_str().unwrap().into()).collect();
     differ.extend(voices.values().filter(|v| edited.names(v.family).is_empty() && want["voices"][v.word()] != v.digest()).map(|v| format!("the voices {}", v.word())));
-    for (i, p) in o.stadiums.list().iter().enumerate() {
+    for (i, (p, night)) in versions.iter().enumerate() {
         let shot = if let Some(Parks::Pages(e)) = &extra { e.shots.get(i) } else { None };
         let file = if matches!(o.stadiums, Stadiums::Instead(_)) && want["stadiums"][p.id]["file_2.2.0"].is_string() { "file_2.2.0" } else { "file" };
-        let made = [(file, Some(&parks[i].digest())), ("music", songs.get(i)), ("picture", shot)];
+        let (file, picture) = if *night { ("night_file", "night_picture") } else { (file, "picture") };
+        let made = [(file, Some(&parks[i].digest())), ("music", songs.get(i)), (picture, shot)];
         if made.iter().any(|(k, d)| d.is_some_and(|d| want["stadiums"][p.id][k] != **d)) {
-            differ.push(format!("the stadium {}", p.name));
+            differ.push(format!("the stadium {}{}", p.name, if *night { " at night" } else { "" }));
         }
     }
     say(steps - 1, steps, "Writing the mod");
     let folder = o.out.join(pack::FOLDER);
     fs::create_dir_all(&folder).map_err(|e| Fail::Write(format!("Cannot write to {}: {e}", o.out.display())))?;
     let names: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
-    let rule = match o.picks {
-        Rule::Mixed => None,
-        Rule::Superstar if o.one_yoshi => Some("one colour of each character and one Yoshi"),
-        Rule::Superstar => Some("one colour of each character"),
-        Rule::Sluggers => Some("every colour of each character"),
-    };
     // for Rio's list of games
-    let shown: Vec<String> = names.iter().cloned().chain(o.stadiums.list().iter().map(|s| s.name.to_string())).chain(rule.map(String::from)).collect();
+    let shown: Vec<String> = names.iter().cloned().chain(o.stadiums.list().iter().map(|s| s.name.to_string())).collect();
     // the one that takes the place of Mario Stadium, and those with pages of their own
     let (instead, stadiums): (Option<&str>, Vec<&str>) = match &o.stadiums {
         Stadiums::Instead(s) => (Some(s.name), vec![]),
@@ -504,9 +544,9 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     note["characters"] = names.clone().into();
     note["stadium"] = instead.into();
     note["stadiums"] = stadiums.clone().into();
+    note["nights"] = nights.into();
+    note["hazards"] = dangers.clone().into();
     note["stadium_music"] = extra[1].1.is_some().into();
-    note["picks"] = o.picks.id().into();
-    note["one_yoshi"] = o.one_yoshi.into();
     note["new_hitboxes"] = o.hitboxes.into();
     note["own_voices"] = speak.into();
     note["edited_sounds"] = changed.clone().into();
@@ -515,7 +555,7 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     say(steps, steps, "Finished");
     let place = o.out.canonicalize().map(plain).unwrap_or(o.out.clone());
     Ok(
-        json!({"ok": differ.is_empty(), "folder": place, "entry": pack::ENTRY, "match_code": m.code, "characters": names, "stadium": instead, "stadium_quality": instead.map(|_| decimals(parks[0].quality)), "stadiums": stadiums, "stadium_qualities": if instead.is_none() { parks.iter().map(|p| decimals(p.quality)).collect() } else { vec![] }, "stadium_music": extra[1].1.is_some(), "picks": o.picks.id(), "one_yoshi": o.one_yoshi, "new_hitboxes": o.hitboxes, "own_voices": speak, "edited_sounds": changed, "notes": edited.notes, "files": files,
+        json!({"ok": differ.is_empty(), "folder": place, "entry": pack::ENTRY, "match_code": m.code, "characters": names, "stadium": instead, "stadium_quality": instead.map(|_| decimals(parks[0].quality)), "stadiums": stadiums, "stadium_qualities": if instead.is_none() { parks.iter().map(|p| decimals(p.quality)).collect() } else { vec![] }, "nights": nights, "hazards": dangers, "stadium_music": extra[1].1.is_some(), "new_hitboxes": o.hitboxes, "own_voices": speak, "edited_sounds": changed, "notes": edited.notes, "files": files,
         "differs_from_reference": differ, "warnings": warnings(), "seconds": decimals(start.elapsed().as_secs_f64())}),
     )
 }
@@ -560,7 +600,7 @@ pub fn verify(folder: &Path) -> Res<Value> {
         _ => {}
     }
     Ok(
-        json!({"ok": wrong.is_empty(), "wrong": wrong, "match_code": code, "characters": v["characters"], "stadium": v["stadium"], "stadiums": v["stadiums"].as_array().cloned().unwrap_or_default(), "stadium_music": v["stadium_music"] == true, "picks": v["picks"].as_str().unwrap_or("mixed"), "one_yoshi": v["one_yoshi"] == true, "new_hitboxes": v["new_hitboxes"], "own_voices": v["own_voices"] == true, "edited_sounds": v["edited_sounds"], "warnings": warnings()}),
+        json!({"ok": wrong.is_empty(), "wrong": wrong, "match_code": code, "characters": v["characters"], "stadium": v["stadium"], "stadiums": v["stadiums"].as_array().cloned().unwrap_or_default(), "nights": v["nights"] == true, "hazards": v["hazards"].as_array().cloned().unwrap_or_default(), "stadium_music": v["stadium_music"] == true, "new_hitboxes": v["new_hitboxes"], "own_voices": v["own_voices"] == true, "edited_sounds": v["edited_sounds"], "warnings": warnings()}),
     )
 }
 /// Deletes what `build` made, nothing else.
@@ -624,9 +664,9 @@ mod tests {
     #[test]
     fn too_little_space_is_noticed_before_the_work() {
         let d = std::env::temp_dir().join(format!("sluggers space {}", std::process::id()));
-        // ten stadiums with music: the real mod with all of them and all characters has 198 MB
-        assert!((198_000_000..230_000_000).contains(&size(10, true)));
-        assert!(size(0, true) < size(1, false) && size(1, false) < size(1, true));
+        // ten stadiums with music: the real mod with all of them, six nights and all characters has 205 MB
+        assert!((204_000_000..230_000_000).contains(&size(16, 10)));
+        assert!(size(0, 0) < size(1, 0) && size(1, 0) < size(1, 1));
         // the folder does not exist yet: the one above counts
         assert!(space(&d.join("new"), 1).is_ok());
         let Err(Fail::Write(e)) = space(&d.join("new"), u64::MAX) else { panic!("no refusal") };
