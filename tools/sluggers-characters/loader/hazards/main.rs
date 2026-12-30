@@ -202,8 +202,9 @@ unsafe fn send_ball(x: f32, y: f32, z: f32) {
     ballFree();
 }
 /// All with the volume of the older game's loud hazards.
-unsafe fn sound(n: u32) {
-    (*obj(0)).voice = sndStart(n, 110, 63, 0) as i32; // -1: it is not in memory. For tests
+unsafe fn sound(n: u32) { sound_at(n, 110) }
+unsafe fn sound_at(n: u32, volume: u32) {
+    (*obj(0)).voice = sndStart(n, volume, 63, 0) as i32; // -1: it is not in memory. For tests
 }
 
 // ---- what comes from the program ----
@@ -255,7 +256,7 @@ unsafe extern "C" fn load(file: *mut u32, what: u32) {
     } else if kind == PARK {
         if night != 0 { PLANT + 6 + 5 } else { PLANT + 3 }
     } else if kind == JUNGLE {
-        STAVE + STAVES + if night != 0 { FIRES + 7 } else { 0 }
+        STAVE + STAVES + SCENTS + if night != 0 { FIRES + 7 } else { 0 }
     } else if kind == MANSION {
         GHOST + 3
     } else {
@@ -2174,8 +2175,10 @@ unsafe fn ride(me: *mut Obj) {
         }
         i = i + 1;
     }
-    if live() && t & 63 == 0 && abs((*obj(train(me))).x) < 60.0 {
-        sound(SOUND_TRAIN);
+    // one whistle as the train leaves the tunnel. Wiggler has none
+    let status = u8at(STATUS);
+    if t == 120 && !night && (status == 1 || status == 2) {
+        sound_at(SOUND_TRAIN, 59);
     }
 }
 /// What a car does to who and what is in its way. `half`: half of its length.
@@ -2216,13 +2219,15 @@ unsafe fn car(me: *mut Obj, o: *mut Obj, s: f32, c: f32, half: f32) {
 
 // ---- DK Jungle ----
 // Objects: 1 to 6 flowers, 7 and 8 the cannons, 9 their barrel, 10 to 9 + STAVES its pieces; at night then 12 fires and Donkey Kong: his
-// body, his two arms, three drums and their feet. Models: flower, cannon, barrel, the pieces; at night fire, body, arms, drum, feet.
+// body, his two arms, three drums and their feet. Last the scent of each flower. Models: flower, cannon, barrel, the pieces; at night fire,
+// body, arms, drum, feet; then the 15 pictures of the scent.
 const FLOWER: u32 = 1;
 const CANNON: u32 = 7;
 const BARREL: u32 = 9;
 const STAVE: u32 = 10;
 const STAVES: u32 = 7;
 const FIRES: u32 = 12;
+const SCENTS: u32 = 6;
 /// On the lawn of the temple, which is 12 m high.
 const DONKEY: (f32, f32) = (12.0, 116.0);
 
@@ -2355,6 +2360,7 @@ unsafe extern "C" fn jungle(me: *mut Obj) {
         flower(me, obj(FLOWER + i));
         i = i + 1;
     }
+    scents(me);
     fast(me);
     cannon(me);
     barrel(me);
@@ -2389,6 +2395,10 @@ unsafe fn flower(me: *mut Obj, o: *mut Obj) {
             (*o).time = 0;
             sound(SOUND_SCENT);
             let night = (*me).spare != 0;
+            let s = scent(me, (*o).index as u32 - FLOWER);
+            (*s).time = 1;
+            setTranslation(s, (*o).x, 0.0, (*o).z);
+            setRotation(s, 0.0 - 25.0, 0.0, 0.0);
             let mut n = 0;
             while n < 9 {
                 let f = FIELDERS + n * FIELDER;
@@ -2408,6 +2418,25 @@ unsafe fn flower(me: *mut Obj, o: *mut Obj) {
         // and bursts
         let k = 1.0 - t as f32 / 40.0;
         setScale(o, 1.0 + 0.5 * k, 1.0 + 0.6 * k * k, 1.0 + 0.5 * k);
+    }
+}
+unsafe fn scent(me: *mut Obj, i: u32) -> *mut Obj { obj(STAVE + STAVES + i + if (*me).spare != 0 { FIRES + 7 } else { 0 }) }
+/// The clouds that shoot out of the flowers: 30 frames, from the 8th on they fade.
+unsafe fn scents(me: *mut Obj) {
+    let first = 3 + STAVES + if (*me).spare != 0 { 6 } else { 0 };
+    let mut i = 0;
+    while i < SCENTS {
+        let o = scent(me, i);
+        let t = (*o).time;
+        if t > 0 {
+            model(o, first + ((t - 1) as u32 >> 1));
+            (*o).alpha = if t < 8 { 255 } else { ((30 - t) * 11) as u8 };
+            show(o, true);
+            (*o).time = if t >= 30 { 0 } else { t + 1 };
+        } else {
+            show(o, false);
+        }
+        i = i + 1;
     }
 }
 /// Fielders with the scent of the night in their nose run 1.8 times as fast. How long still stands in `voice` of the objects 1 to 9.

@@ -99,7 +99,8 @@ pub fn read(b: &[u8], game: Game) -> Res<Vec<Clip>> {
             let (length, keys, total) = (f32be(b, o), at(b, o + 4), u16be(b, o + 8) as usize);
             let (joint, packed, mut kind, mut mix) = (u16be(b, o + 10), b[o + 12], b[o + 13], b[o + 14]);
             if game == Game::Sluggers {
-                if kind & 0x1F == 0 {
+                // the rows of 0xC000 and up fade a colour, they move no joint
+                if kind & 0x1F == 0 || joint >= 0xC000 {
                     continue;
                 }
                 kind &= 0x1F;

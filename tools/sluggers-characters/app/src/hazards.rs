@@ -25,6 +25,8 @@ enum Model {
     Posed(usize, (usize, f64), &'static [usize]),
     /// The same with the pictures of another one.
     Borrows(usize, usize),
+    /// The scent of the flowers, an effect of Super Sluggers, at this time.
+    Scent(&'static str, f64),
     /// A column of water, 1 m high. Super Sluggers draws it with particles.
     Water,
 }
@@ -63,6 +65,8 @@ fn models(s: &Stadium, night: bool) -> Option<(usize, Vec<Model>)> {
             if night {
                 all.extend([File(134), File(117), Borrows(118, 117), Borrows(119, 117), File(121), File(120)]);
             }
+            // it lasts for 30 frames: a picture for every second one
+            all.extend((0..15).map(|i| Scent(if night { "aroma_a" } else { "aroma_b" }, 2.0 * i as f64 + 1.0)));
             Some((6, all))
         }
         "luigis-mansion" => {
@@ -147,8 +151,13 @@ fn lit(objects: &mut [Object]) {
         o.parts.iter_mut().flat_map(|p| &mut p.tris).flatten().for_each(|c| c[1] = c[0]);
     }
 }
-/// A thing with joints, as it stands at a time of one of its own animations.
+/// A thing with joints, as it stands at a time of one of its own animations, with light.
 pub fn posed(d: &[u8], clip: usize, time: f64) -> Res<(Vec<Object>, Vec<u8>)> {
+    let (mut objects, textures) = pose(d, clip, time)?;
+    lit(&mut objects);
+    Ok((objects, textures))
+}
+fn pose(d: &[u8], clip: usize, time: f64) -> Res<(Vec<Object>, Vec<u8>)> {
     let m = sluggers::Model::read(d.to_vec())?;
     let mut rig = Rig::sluggers(&m);
     // without a list of tracks, its animation counts the joints as they come in the file
@@ -159,15 +168,52 @@ pub fn posed(d: &[u8], clip: usize, time: f64) -> Res<(Vec<Object>, Vec<u8>)> {
     let now = rig.pose(&clip.map(|c| rig::poses(c.at(time))).unwrap_or_default());
     let moved: Vec<_> = now.iter().zip(&rig.rest).map(|(n, r)| n.then(&r.inverse())).collect();
     let skins: Vec<usize> = (0..m.meshes.len()).filter(|i| m.meshes[*i].skinned && m.bones.iter().all(|b| b.mesh as usize != *i)).collect();
-    let (mut objects, textures) = park::read_posed(d, false, &skins, |bone, mesh| {
+    park::read_posed(d, false, &skins, |bone, mesh| {
         let mesh = &m.meshes[mesh];
         Some(match mesh.skinned {
             false => mesh.points.iter().map(|p| now[bone].point(*p)).collect(),
             true => mesh.points.iter().zip(&m.skin).map(|(p, s)| s.iter().fold([0.0; 3], |sum, (b, w)| add(sum, scale(moved[*b].point(*p), *w as f64 / 256.0)))).collect(),
         })
-    })?;
-    lit(&mut objects);
-    Ok((objects, textures))
+    })
+}
+/// The effects of Super Sluggers, a file per stadium in the day and at night. This is that of DK Jungle.
+const EFFECTS: (usize, usize) = (160, 10);
+/// One of these effects at a time of its animation. It glows by itself. All its leaves with the same pictures become one object.
+fn scent(disc: &sluggers::Disc, name: &str, time: f64) -> Res<(Vec<Object>, Vec<u8>)> {
+    let all = disc.file(EFFECTS.0, EFFECTS.1)?;
+    let mut starts: Vec<usize> = (0..at(&all, 0) / 4).map(|i| at(&all, 4 * i)).filter(|s| *s > 0).collect();
+    starts.push(all.len());
+    let title = format!("{name}.gpl");
+    let own = starts.windows(2).filter_map(|w| all.get(w[0]..w[1])).find(|p| p.windows(title.len()).any(|t| t == title.as_bytes()));
+    let Some(own) = own else { return fault(format!("there is no effect {name}")) };
+    let (objects, textures) = pose(&own[at(own, 20)..], 0, time)?;
+    let mut out: Vec<Object> = vec![];
+    for mut o in objects {
+        // the second layer is no picture: with it the Wii makes a cloud softer where it meets the ground
+        for p in &mut o.parts {
+            p.ops.truncate(1);
+            p.masks.truncate(1);
+            p.tex.truncate(1);
+        }
+        let same = |x: &&mut Object| (&x.parts[0].tex, x.parts[0].mode, x.colour_format) == (&o.parts[0].tex, o.parts[0].mode, o.colour_format);
+        let Some(to) = out.iter_mut().find(same) else {
+            out.push(o);
+            continue;
+        };
+        let (points, colours) = (to.points.len() as u32, to.colours.len() as u32);
+        let coords: Vec<u32> = to.coords.iter().map(|c| c.len() as u32).collect();
+        to.points.extend(o.points);
+        to.colours.extend(o.colours);
+        to.coords.iter_mut().zip(o.coords).for_each(|(a, b)| a.extend(b));
+        for mut t in o.parts.into_iter().flat_map(|p| p.tris) {
+            for c in &mut t {
+                (c[0], c[1]) = (c[0] + points, c[1] + colours);
+                coords.iter().enumerate().for_each(|(k, n)| c[2 + k] += n);
+            }
+            to.parts[0].tris.push(t);
+        }
+    }
+    Ok((out, textures))
 }
 /// A highlight comes on top of the picture. If its own picture has no clear parts, the layer would hide what is below.
 fn shine(objects: &mut [Object], textures: &[u8]) {
@@ -273,6 +319,7 @@ pub fn file(s: &Stadium, night: bool, disc: &sluggers::Disc, old: &baseball::Dis
                 (seen.enumerate().filter(|(i, _)| some.contains(i)).map(|x| x.1).collect(), textures)
             }
             Water => water(disc)?,
+            Scent(name, time) => scent(disc, name, *time)?,
         };
         shine(&mut one.0, &one.1);
         let sum = match all {
