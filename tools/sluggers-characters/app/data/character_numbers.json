@@ -136,7 +136,7 @@
    "numbers": {
     "pitching": {"curve ball speed": 120, "fast ball speed": 160, "cursed ball": 50, "curve": 35, "curve control": 50},
     "batting": {"slap contact": 50, "charge contact": 25, "slap power": 63, "charge power": 70, "bunting": 20},
-    "speed": 40,
+    "speed": 30,
     "throwing arm": 80,
     "class": 1,
     "weight": 3,
@@ -257,7 +257,7 @@
    "numbers": {
     "pitching": {"curve ball speed": 115, "fast ball speed": 165, "cursed ball": 50, "curve": 35, "curve control": 50},
     "batting": {"slap contact": 45, "charge contact": 20, "slap power": 56, "charge power": 65, "bunting": 20},
-    "speed": 40,
+    "speed": 30,
     "throwing arm": 80,
     "class": 1,
     "weight": 3,
@@ -378,7 +378,7 @@
    "numbers": {
     "pitching": {"curve ball speed": 120, "fast ball speed": 160, "cursed ball": 50, "curve": 25, "curve control": 50},
     "batting": {"slap contact": 45, "charge contact": 20, "slap power": 69, "charge power": 75, "bunting": 20},
-    "speed": 40,
+    "speed": 30,
     "throwing arm": 80,
     "class": 1,
     "weight": 3,
@@ -499,7 +499,7 @@
    "numbers": {
     "pitching": {"curve ball speed": 120, "fast ball speed": 160, "cursed ball": 50, "curve": 25, "curve control": 50},
     "batting": {"slap contact": 45, "charge contact": 20, "slap power": 63, "charge power": 70, "bunting": 20},
-    "speed": 40,
+    "speed": 30,
     "throwing arm": 80,
     "class": 1,
     "weight": 3,
@@ -511,7 +511,7 @@
     "bats": "left",
     "fielding ability bits": [4, 0],
     "hit trajectory": [2, 1],
-    "bars": {"batting": 7, "pitching": 3, "running": 4, "fielding": 7},
+    "bars": {"batting": 7, "pitching": 3, "running": 3, "fielding": 7},
     "chemistry": {
      "Mario": 32,
      "Luigi": 28,
@@ -620,7 +620,7 @@
    "numbers": {
     "pitching": {"curve ball speed": 120, "fast ball speed": 150, "cursed ball": 50, "curve": 30, "curve control": 50},
     "batting": {"slap contact": 45, "charge contact": 25, "slap power": 63, "charge power": 65, "bunting": 55},
-    "speed": 40,
+    "speed": 30,
     "throwing arm": 70,
     "class": 1,
     "weight": 0,
@@ -632,7 +632,7 @@
     "bats": "left",
     "fielding ability bits": [32, 4],
     "hit trajectory": [1, 2],
-    "bars": {"batting": 6, "pitching": 3, "running": 4, "fielding": 8},
+    "bars": {"batting": 6, "pitching": 3, "running": 3, "fielding": 8},
     "chemistry": {
      "Mario": 30,
      "Luigi": 35,
@@ -742,7 +742,7 @@
    "numbers": {
     "pitching": {"curve ball speed": 115, "fast ball speed": 140, "cursed ball": 50, "curve": 70, "curve control": 50},
     "batting": {"slap contact": 60, "charge contact": 30, "slap power": 25, "charge power": 40, "bunting": 50},
-    "speed": 60,
+    "speed": 50,
     "throwing arm": 40,
     "class": 0,
     "weight": 0,
@@ -754,7 +754,7 @@
     "bats": "left",
     "fielding ability bits": [0, 8],
     "hit trajectory": [0, 2],
-    "bars": {"batting": 4, "pitching": 6, "running": 6, "fielding": 5},
+    "bars": {"batting": 4, "pitching": 6, "running": 5, "fielding": 5},
     "chemistry": {
      "Mario": 88,
      "Luigi": 89,
@@ -863,7 +863,7 @@
    "numbers": {
     "pitching": {"curve ball speed": 105, "fast ball speed": 135, "cursed ball": 50, "curve": 85, "curve control": 50},
     "batting": {"slap contact": 60, "charge contact": 35, "slap power": 19, "charge power": 25, "bunting": 50},
-    "speed": 60,
+    "speed": 50,
     "throwing arm": 30,
     "class": 3,
     "weight": 0,
@@ -875,7 +875,7 @@
     "bats": "left",
     "fielding ability bits": [0, 32],
     "hit trajectory": [2, 2],
-    "bars": {"batting": 2, "pitching": 8, "running": 6, "fielding": 5},
+    "bars": {"batting": 2, "pitching": 8, "running": 5, "fielding": 5},
     "chemistry": {
      "Mario": 89,
      "Luigi": 89,
@@ -985,7 +985,7 @@
    "numbers": {
     "pitching": {"curve ball speed": 125, "fast ball speed": 155, "cursed ball": 50, "curve": 60, "curve control": 50},
     "batting": {"slap contact": 55, "charge contact": 30, "slap power": 38, "charge power": 50, "bunting": 50},
-    "speed": 60,
+    "speed": 50,
     "throwing arm": 40,
     "class": 3,
     "weight": 2,
@@ -1229,7 +1229,7 @@
    "numbers": {
     "pitching": {"curve ball speed": 100, "fast ball speed": 130, "cursed ball": 50, "curve": 50, "curve control": 50},
     "batting": {"slap contact": 60, "charge contact": 30, "slap power": 38, "charge power": 50, "bunting": 60},
-    "speed": 50,
+    "speed": 40,
     "throwing arm": 50,
     "class": 0,
     "weight": 2,
@@ -1241,7 +1241,7 @@
     "bats": "left",
     "fielding ability bits": [0, 8],
     "hit trajectory": [0, 2],
-    "bars": {"batting": 4, "pitching": 6, "running": 6, "fielding": 5},
+    "bars": {"batting": 4, "pitching": 6, "running": 4, "fielding": 5},
     "chemistry": {
      "Mario": 50,
      "Luigi": 20,
@@ -1351,7 +1351,7 @@
    "numbers": {
     "pitching": {"curve ball speed": 125, "fast ball speed": 160, "cursed ball": 50, "curve": 30, "curve control": 50},
     "batting": {"slap contact": 45, "charge contact": 20, "slap power": 63, "charge power": 70, "bunting": 20},
-    "speed": 80,
+    "speed": 60,
     "throwing arm": 70,
     "class": 2,
     "weight": 4,
@@ -1363,7 +1363,7 @@
     "bats": "left",
     "fielding ability bits": [16, 0],
     "hit trajectory": [0, 1],
-    "bars": {"batting": 7, "pitching": 3, "running": 7, "fielding": 4},
+    "bars": {"batting": 7, "pitching": 3, "running": 6, "fielding": 4},
     "chemistry": {
      "Mario": 35,
      "Luigi": 34,
