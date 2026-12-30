@@ -35,24 +35,16 @@ function make(tag, text, more = {}) {
 
 // ---- characters ----
 const chosen = () => all.filter(c => c.box.checked);
-const picks = () => (document.querySelector('[name=picks]:checked') || { value: '' }).value;
-const stadiums = () => [...document.querySelectorAll('#stadiums :checked')];
 function show() {
-  const c = chosen(), mods = c.filter(x => x.mod).length, parks = stadiums(), park = parks.length > 1 ? `${parks.length} stadiums` : parks.map(s => s.title).join(''), wait = busy ? 'Something is running.' : '';
+  const c = chosen(), wait = busy ? 'Something is running.' : '';
   $('count').textContent = c.length ? `${c.length} chosen` : 'Nobody chosen';
   const no = (id, why) => { $(id).disabled = !!why; $(id + '-why').textContent = why; };
   no('export', wait || (!good.sluggers && 'Choose Mario Super Sluggers first.') || (!c.length && 'Choose at least one character.') || '');
   $('sounds').disabled = $('export').disabled;
-  if (!$('voices').checked) $('edited').checked = false;
-  $('edited').disabled = !$('voices').checked;
   $('edited-more').hidden = !$('edited').checked;
-  no('build', wait || (!(good.sluggers && good.baseball) && 'Needs both discs.') || (!mods && !park && picks() !== 'sluggers' && 'Choose at least one of the 17, a stadium, or MSS.') || ($('edited').checked && !paths.edited && 'Choose the folder with your edited sounds.') || '');
+  no('build', wait || (!(good.sluggers && good.baseball) && 'Needs both discs.') || ($('edited').checked && !paths.edited && 'Choose the folder with your edited sounds.') || '');
   $('export').textContent = c.length > 1 ? `Export ${c.length} characters` : 'Export for Blender';
   $('sounds').textContent = c.length > 1 ? `Only the sounds of ${c.length}` : 'Only the sounds';
-  $('build').textContent = mods ? `Build the mod with ${mods}${park ? ' and ' + park : ''}` : park ? 'Build the mod with ' + park : 'Build the mod';
-  $('music').disabled = $('nights').disabled = $('hazards').disabled = !park;
-  $('parks').textContent = parks.length ? `${parks.length} chosen` : 'No stadium chosen';
-  if ($('one-yoshi')) $('one-yoshi').disabled = picks() !== 'superstar';
   $('remove').disabled = busy;
 }
 function choose(f) { all.forEach(c => { c.box.checked = f(c); }); show(); }
@@ -142,7 +134,6 @@ $('chooser-new').onclick = () => {
 $('chooser-cancel').onclick = () => $('chooser').close();
 // ticked, but no folder chosen: off again
 $('chooser').onclose = () => { if (gone) return; if (!paths.edited) $('edited').checked = false; show(); };
-$('voices').onchange = show;
 $('edited').onchange = () => { show(); if ($('edited').checked && !paths.edited) document.querySelector('[data-choose=edited]').click(); };
 
 // ---- work ----
@@ -198,7 +189,7 @@ const exporting = only => run(async () => {
 $('export').onclick = exporting(false);
 $('sounds').onclick = exporting(true);
 $('build').onclick = run(async () => {
-  await call('build', { sluggers: paths.sluggers, tool: paths.tool, baseball: paths.baseball, characters: chosen().filter(c => c.mod).map(c => c.mod), out: paths.mod, stadiums: stadiums().map(s => s.value), music: $('music').checked, nights: $('nights').checked, hazards: $('hazards').checked, picks: picks(), one_yoshi: picks() === 'superstar' && $('one-yoshi').checked, hitboxes: $('hitboxes').checked, sounds: $('voices').checked, edited_sounds: $('edited').checked ? paths.edited : '' });
+  await call('build', { sluggers: paths.sluggers, tool: paths.tool, baseball: paths.baseball, out: paths.mod, edited_sounds: $('edited').checked ? paths.edited : '' });
   const r = await follow('Building the mod');
   const code = make('div', '', { className: 'code' });
   code.append(make('b', r.match_code), make('span', 'Match code. Everybody in an online game needs the same one.'),
@@ -209,7 +200,7 @@ $('build').onclick = run(async () => {
   for (const n of r.notes) parts.push(make('p', n, { className: 'bad' }));
   if (r.differs_from_reference.length) parts.push(make('p', 'These differ from the reference of this version: ' + r.differs_from_reference.join(', ') + '. Playing alone is fine.', { className: 'bad' }));
   for (const w of r.warnings) parts.push(make('p', w, { className: 'bad' }));
-  parts.push(make('strong', 'Next, in Project Rio'), bullets(['Options, Configuration, Paths, Add: this folder.', 'Start the second "Mario Superstar Baseball". Its maker begins with "with".', ...r.characters.length ? ['On the team screen, X shows the second page. L changes the colour of Kritter and Yoshi.'] : [], ...r.stadiums.length ? ['On Select Ball Park, Down shows the new stadiums: ' + r.stadiums.join(', ') + '.', ...r.nights ? ['L there changes between day and night.'] : []] : [], '"No Game Mode" only. Never ranked or league games.']), make('p', KEEP));
+  parts.push(make('strong', 'Next, in Project Rio'), bullets(['Options, Configuration, Paths, Add: this folder.', 'Start the second "Mario Superstar Baseball". Its maker begins with "with".', 'Mods in the main menu has the settings.', 'On the team screen, X shows the second page. L changes the colour of Kritter and Yoshi.', 'On Select Ball Park, Down shows the new stadiums, and L changes between day and night.', '"No Game Mode" only. Never ranked or league games.']), make('p', KEEP));
   result('The mod is ready', parts, r.folder);
 });
 $('remove').onclick = run(async () => {
@@ -227,9 +218,6 @@ $('quit').onclick = run(async () => {
 $('pick-mod').onclick = () => choose(c => !!c.mod);
 $('pick-all').onclick = () => choose(() => true);
 $('pick-none').onclick = () => choose(() => false);
-const parks = on => () => { document.querySelectorAll('#stadiums input').forEach(s => { s.checked = on; }); show(); };
-$('parks-all').onclick = parks(true);
-$('parks-none').onclick = parks(false);
 window.addEventListener('beforeunload', e => { if (busy && !gone) e.preventDefault(); });
 run(async () => {
   const v = await call('begin');
@@ -241,20 +229,6 @@ run(async () => {
     const l = make('label');
     l.append(c.box, make('span', c.name));
     lists[c.mod ? 0 : c.unused ? 2 : 1].append(l);
-  }
-  for (const s of v.stadiums) {
-    const l = make('label');
-    l.append(make('input', '', { type: 'checkbox', value: s.id, title: s.name, onchange: show }), make('span', s.id === 'mario-stadium' ? 'Mario Stadium (Sluggers)' : s.name));
-    $('stadiums').append(l);
-  }
-  for (const p of v.picks) {
-    const l = make('label');
-    l.append(make('input', '', { type: 'radio', name: 'picks', value: p.id, checked: p.id === 'mixed', onchange: show }), make('span', p.name));
-    $('picks').append(l);
-    if (p.id !== 'superstar') continue;
-    const y = make('label', '', { className: 'below' });
-    y.append(make('input', '', { type: 'checkbox', id: 'one-yoshi' }), make('span', "Treat Sluggers' Yoshis as variants of captain Yoshi: If checked, the colored Yoshis will not be selectable if captain Yoshi is already selected and vice versa"));
-    $('picks').append(y);
   }
   setPath('exports', v.exports);
   setPath('mod', v.mod);

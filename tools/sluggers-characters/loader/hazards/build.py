@@ -19,20 +19,22 @@ def run(*a):
     return r.stdout
 
 
-def compile(folder):
+def compile(folder, source=HERE / "main.rs", entry="load", last=""):
+    """`entry`: the function that the game calls. `last`: more for the linker, behind the code"""
     sysroot = pathlib.Path(run("rustc", "--print", "sysroot").strip())
     linker = next(sysroot.glob("lib/rustlib/*/bin/rust-lld*"))
     o, elf, script = folder / "a.o", folder / "a.elf", folder / "a.ld"
     flags = ["-Copt-level=s", "-Cpanic=abort", "-Coverflow-checks=off", "-Cdebug-assertions=off", "-Crelocation-model=static", "-Ccodegen-units=1", "-Ctarget-cpu=750"]
-    run("rustc", "--crate-type=lib", f"--emit=obj={o}", *flags, "--target", "powerpc-unknown-linux-gnu", HERE / "main.rs")
-    names = re.findall(r"^//@ (\w+) (0x[0-9A-Fa-f]{8})", (HERE / "main.rs").read_text(encoding="utf8"), re.M)
-    script.write_text("ENTRY(load)\n" + "".join(f"{n} = {a};\n" for n, a in names) + f"SECTIONS {{ . = {BASE:#x}; .text : {{ *(.text*) *(.rodata*) *(.data*) *(.sdata*) *(.got2) *(.bss*) *(.sbss*) . = ALIGN(32); }} /DISCARD/ : {{ *(.eh_frame*) *(.comment) *(.note*) *(.gnu*) }} }}\n")
+    run("rustc", "--crate-type=lib", f"--emit=obj={o}", *flags, "--target", "powerpc-unknown-linux-gnu", source)
+    names = re.findall(r"^//@ (\w+) (0x[0-9A-Fa-f]{8})", pathlib.Path(source).read_text(encoding="utf8"), re.M)
+    script.write_text(f"ENTRY({entry})\n" + "".join(f"{n} = {a};\n" for n, a in names) + f"SECTIONS {{ . = {BASE:#x}; .text : {{ *(.text*) *(.rodata*) *(.data*) *(.sdata*) *(.got2) *(.bss*) *(.sbss*) . = ALIGN(32); }} {last} /DISCARD/ : {{ *(.eh_frame*) *(.comment) *(.note*) *(.gnu*) }} }}\n")
     run(linker, "-flavor", "gnu", "-m", "elf32ppc", "--no-check-sections", "--emit-relocs", "--no-undefined", "-T", script, "-o", elf, o)
     return elf.read_bytes()
 
 
 def unpack(d):
-    """-> code, start, [(kind, place, value)]"""
+    """-> code, start, [(kind, place, value)]. Kinds: 0 the whole address, 1 its lower half, 2 its upper half for a lower one with a sign, 3 a branch to
+    the game. The value is a place in the code; for 3 an address of the game"""
     u = lambda f, o: struct.unpack_from(">" + f, d, o)
     start, headers, count = u("I", 0x18)[0], u("I", 0x20)[0], u("H", 0x30)[0]
     sections = [u("10I", headers + 40 * i) for i in range(count)]
@@ -72,4 +74,5 @@ def main():
     print("written", DATA)
 
 
-main()
+if __name__ == "__main__":
+    main()

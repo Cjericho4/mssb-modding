@@ -2,7 +2,7 @@
 
 For people who want to change or check the program. How to use it is in `GUIDE.md` and `AGENTS.md`.
 
-**Contents:** [Overview](#overview) · [The code](#the-code) · [File formats](#file-formats) · [Voices](#voices) · [Hazards](#hazards) · [Holes](#holes) · [Recipes](#recipes) · [The same result everywhere](#the-same-result-everywhere) · [Opening discs](#opening-discs) · [The window](#the-window) · [Build and release](#build-and-release) · [What is not our own work](#what-is-not-our-own-work) · [Tests so far](#tests-so-far) · [Open points](#open-points)
+**Contents:** [Overview](#overview) · [The code](#the-code) · [File formats](#file-formats) · [Voices](#voices) · [Hazards](#hazards) · [The page "Mods"](#the-page-mods) · [Holes](#holes) · [Recipes](#recipes) · [The same result everywhere](#the-same-result-everywhere) · [Opening discs](#opening-discs) · [The window](#the-window) · [Build and release](#build-and-release) · [What is not our own work](#what-is-not-our-own-work) · [Tests so far](#tests-so-far) · [Open points](#open-points)
 
 ## Overview
 
@@ -126,7 +126,7 @@ How we know: 12 families kept some of their old recordings, and comparing the so
 
 ## Pages of stadiums
 
-`build --stadiums` leaves every stadium of the game alone. The code in `loader/pages.s` does the rest while the game runs. It hooks seven places of `main.dol`, and stands in a task for the memory card that only the demo discs start (`loadSaveSlotTask`, 0x8003E8D8, 2,380 of 2,404 bytes). Until 1.0.0 it was behind `pack::marker`, where there is no room for the nights. The character loader and Rio's built-in codes use other places.
+The mod leaves every stadium of the game alone. The code in `loader/pages.s` does the rest while the game runs. It hooks seven places of `main.dol`, and stands in a task for the memory card that only the demo discs start (`loadSaveSlotTask`, 0x8003E8D8, 2,380 of 2,404 bytes). Until 1.0.0 it was behind `pack::marker`, where there is no room for the nights. The character loader and Rio's built-in codes use other places.
 
 **The choice.** The game has seven stadium numbers, and many tables with a row for each. So a new stadium is played as stadium 0 in the day. Which one it really is stands in a byte of the settings that the game never uses, 0x800E8753: 0 for none, else the number of its file in the mod, from 1: first all days, then all nights. It counts only in an exhibition game (mode 0) with stadium 0 in the day. Every confirmation in the menu sets it or clears it, and so does the main menu.
 
@@ -210,6 +210,26 @@ Some models have joints, or no shades of their own because Super Sluggers lights
 
 Sounds: `sounds::stadium` adds them to the sound file of Mario Stadium, with numbers from 0x3000 on. Each stadium with hazards has a file of its own, so that only its sounds need sound memory. `loader/things.s` hands it over; it stands at 0x8003AFB8 because `pages.s` has no room left.
 
+## The page "Mods"
+
+Everybody gets the same mod, so that everybody has the same match code. What people want differently is a setting in the game. It stands in memory only: no file changes, and in an online game both consoles get the same buttons, so they have the same settings. The game sets them to 0 when it starts.
+
+| Address | What |
+|---|---|
+| 0x803C664C | which team has a Yoshi, for `picks` |
+| 0x803C6650 | the switch for stadiums without hazards, see *Hazards* |
+| 0x803C6654 | Character Selection Behavior: 0 MSSB, 1 Hybrid, 2 MSS |
+| 0x803C6655 | 1 = all Yoshis are one character |
+| 0x803C6656 to 0x803C6658 | our row is chosen, our page is open, the setting under the cursor |
+
+`loader/menu/main.rs` is the row and the page, written in Rust like the hazards. `build.py` beside it compiles it and turns the texts into the game's letters. `pack.rs` puts it behind the loader at the top of memory, with the code of `picks`, and corrects the addresses. It comes in at two places: where the game draws the texts of a layer (0x8003568C), and at the call of `mainMenu_update` in `menus.rel` (0x80641C38), which it changes itself once that part is loaded.
+
+There is no picture of ours in it. `part` calls the game's own `drawUIElement` with the graphics of the main menu and of the options, which are both in memory there: the row is element 59 of set 2 and the orange mark element 55, the page is made of the background, bars, panel and buttons of the options. A button of the options has its word as its first part, so `blank` leaves that part out. The places and times were read from the running game. The words are drawn with `DrawText`, in the last of the game's 30 texts, which gets its old content back.
+
+For *MSSB* the loader's own mark "every colour once" of each character is switched off, for *MSS* `picks` counts the colours of the older characters too.
+
+A new setting: a byte in memory, a row in `draw_page` and `page`, and the code that asks for it.
+
 ## Holes
 
 The console reads short lists of points with 8-bit numbers, and there 255 means "leave this point out". A mesh with more than 255 points needs 16-bit numbers. Up to 2.0.2 the hand files changed over only above 256. Tiny Kong's hand (174 points) and bat (82) have exactly 256 together: one point of the bat was left out, every strip that used it was turned inside out from there on, and the bat had holes.
@@ -259,7 +279,7 @@ A `full` recipe:
 1. `export` him and look at joints, meshes and clips in Blender.
 2. Copy the recipe of the most similar character. Set the numbers, then the joints: every joint with weights needs a line in `skeleton.bones` and in `body.weights`.
 3. Add a column to `table.rs`, an entry to `character_numbers.json`, and the key to `RECIPES` in `job.rs`. A colour also goes into `GROUPS` in `make.rs`.
-4. Build only him: `build ... --characters KEY`. The program stops if a file is bigger than the game's memory for it.
+4. Build only him: in a small program of your own, `make::Order::new` with other `characters` and no `stadiums`, then `make::build`. The program stops if a file is bigger than the game's memory for it.
 5. Look at him in the game: batting left and right, pitching, running, catching, the menus.
 6. Write the new checksums, see the next part.
 
@@ -478,7 +498,7 @@ What the automatic tests cover: messages and exit codes; that several threads gi
 
 ## Open points
 
-- Character Selection Behavior (`picks`): the loader is the same for all rules. `superstar` only leaves out the byte `rule` of the colour groups, and only `--one-yoshi` adds code, which ties the square of the coloured Yoshis to the game's own Yoshi. `sluggers` adds code for the nine groups of the older game. It lies at 0x80005800, in a table for C++ exceptions that the game never uses. It is called where the grid is drawn (0x800513B8), with `--one-yoshi` also where its cursor moves (0x80050784, and one word at 0x803C664C), both behind the loader's own hooks, and with `sluggers` from three places in `menus.rel` (0x8064F954, 0x8064357C, 0x8064F378) that it changes itself when the team screen is there. Once per frame it works out from the picks who is taken. If the instruction at 0x80067BAC is not the original one, a Gecko code for duplicates is on, and it does nothing; none of its places is one that those codes change. Not tried: online games, a memory card on which the Bros are still locked, real hardware.
+- Character Selection Behavior (`picks`): see *The page "Mods"*. The code asks in every frame what is chosen. It is called where the grid is drawn (0x800513B8) and where its cursor moves (0x80050784), both behind the loader's own hooks, and with *MSS* from three places in `menus.rel` (0x8064F954, 0x8064357C, 0x8064F378) that it changes itself when the team screen is there. Once per frame it works out from the picks who is taken. If the instruction at 0x80067BAC is not the original one, a Gecko code for duplicates is on, and it does nothing; none of its places is one that those codes change. Not tried: online games since the settings are in the game, a memory card on which the Bros are still locked, real hardware.
 - Walls (`ground`): the game lets a player climb surface 2, or jump off it, but not 5. For the ball both are the same. Clamber looks for the wall 0.5 m above the ground and within 5 m, Wall Jump 2.5 m above it and within 7 m (`clamberInitialization` and `wallJumpInitialization` in mssb-dtk). In fair ground the lower wall is 2 in all stadiums of the older game. Super Sluggers has 5 there in Wario City, Peach Ice Garden and Luigi's Mansion, in most of Daisy Cruiser and in two gates of Yoshi Park, so `convert` makes them 2, but only on the pages, so that `--stadium` keeps its match codes. Foul ground stays as it is: in some of these stadiums its walls are 2, in the older game nearly all are 5. In the right field of DK Jungle, rocks in front of the wall hide it from Clamber until the player is close, and from Wall Jump in three places about 2 degrees wide.
 - Toy Field: its field is a plate 15 cm above the height of all others. `ground::level` moves it to 0, but only on the pages, so that `--stadium` keeps the match codes of 2.2.0. Other things in Toy Field are said to be wrong too; we do not know which.
 - Stadiums: nothing that moves. On the pages all of them are the game's stadium 0, see *Pages of stadiums*. With `--stadium`, the table of the files is at 0x800EFBE8 (7 stadiums, 3 kinds each, 16 bytes per entry). The table of the props is in the packed `game.rel`, so `props.bin` is written over the old file at its place and must not be longer. All ten were tried in the game, on Windows, each for part of an inning. A picture that repeats hundreds of times (Mario Stadium, Peach Ice Garden) gets objects of its own, see `Object::coarse`: it left the sky of Mario Stadium only 1/64 for its texture points, and streaks in it. Heights are whole steps of 1/128 m: `park::raise_markings` lifts a level marking by one step if it would get the same height as the ground below it (the chalk lines of Wario City). In Luigi's Mansion the drop spot of a fly ball lay hidden in the tall grass: `pack::marker` puts 236 bytes of code in the place of a task that the game never starts (0x8003AECC), called from 0x8001EED8. The music is `snd/my_snd_h/mario_01_h.adp`, stream 0 of the table at 0x800E87B4: 48,000 samples per second, played from the start again at its end. Ours has the same size, so nothing on the disc moves. Luigi's Mansion draws a clump of flowers before the field behind it: its clear pixels left a black patch in right field, so `sight::skip_clear` tells the chip to leave them out. The other nine have no such patch from three places and stay as they were.

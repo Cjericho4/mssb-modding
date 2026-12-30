@@ -21,7 +21,7 @@ Would you rather let an AI agent do it? Give it `AGENTS.md`.
 
 Making disc images of your own discs: https://dolphin-emu.org/docs/guides/ripping-games/
 
-Space: 1.6 GB for a short time while the Wii disc is open, about 15 MB for the mod, about 7 MB per exported character (0.6 MB of that are the sounds). Memory: about 1 GB.
+Space: 1.6 GB for a short time while the Wii disc is open, about 210 MB for the mod, about 7 MB per exported character (0.6 MB of that are the sounds). Memory: about 1 GB.
 
 ## 2. Start the program
 
@@ -30,10 +30,10 @@ Start `sluggers-characters`. Its window opens in your browser. A small text wind
 Windows and macOS may warn that they do not know the program, because it is not signed. On Windows: *More info*, *Run anyway*. On a Mac: right-click it, *Open*; if that is refused, *System Settings, Privacy & Security, Open Anyway*.
 
 1. **Choose your discs.** The files that the program uses from them are checked byte by byte. If they were changed, or it is another version, it refuses and says why. A Wii disc image that only Dolphin can open is an exception: "Looks right" means only that it is the right game. Whether DolphinTool can open it, and whether its files are unchanged, shows when you export or build. The same is true for `check` in a terminal. If there is no DolphinTool at all, both say so at once.
-2. **Choose characters.** The 17 for the mod are ticked at the start.
+2. **For Blender, choose characters.** The mod always has all 17 new characters and all ten stadiums.
 3. Press **Export for Blender**, **Only the sounds** or **Build the mod**.
 
-It takes seconds, not minutes. The sounds always come along; *With the sounds* is ticked at the start. Take the tick away if you want the models alone.
+The exports take seconds, the mod about ten minutes. The sounds always come along; *With the sounds* is ticked at the start. Take the tick away if you want the models alone.
 
 ## 3. The Wii disc is locked
 
@@ -128,7 +128,7 @@ Files that you did not change, or that are missing, give the original sound. If 
 
 - **Length:** one sound may have 5 seconds, all sounds of one character together about 13. The program stops and says so if it is too much.
 - **Colours share one voice.** Change the file of one Kritter, and all four sound like that. Two different versions are refused.
-- `unused` is never played, so a change there is left out. So are changes to characters that are not in the mod.
+- `unused` is never played, so a change there is left out.
 - **Back to the original:** delete the file that you changed, or move it away, and export the sounds again. Or build without the tick.
 - Use only sounds from your own discs, or others that you may use.
 
@@ -160,13 +160,12 @@ Bodies, hands, bats, gloves, animations and voices are their own, from Super Slu
 
 ### Stadiums
 
-Tick any of the ten stadiums of Super Sluggers under *Stadiums*, above *Build the mod*. In a terminal: `sluggers-characters build MSSB.iso SLUGGERS.iso --stadiums all`, or `--stadiums daisy-cruiser,toy-field`. `sluggers-characters stadiums` lists the names. For a mod with only stadiums, choose no characters, or add `--characters none`. Each stadium takes half a minute to a minute longer. All 17 characters with all ten stadiums took 10 minutes on 4 processor cores, with 0.8 GB of memory, and the finished mod has 205 MB. The program looks for enough free space before it starts.
+All ten stadiums of Super Sluggers are in the mod. Building took 10 minutes on 4 processor cores, with 0.8 GB of memory, and the finished mod has 205 MB. The program looks for enough free space before it starts.
 
 - They get **pages of their own**. On *Select Ball Park*, press **Down** for the next page and **Up** for the one before, six stadiums on each. **B** on a new page goes back to the first page. **R** picks one from the page that you see.
-- **L changes between day and night,** on all pages at once, until you leave the menu. A small label in the picture says if a stadium has both. Mario Stadium, Wario City, Yoshi Park, Peach Ice Garden, DK Jungle and Daisy Cruiser have a night of their own. **Bowser Jr. Playroom and Bowser Castle share one place,** as in Super Sluggers: the playroom in the day, the castle at night. If you build only one of the two, it keeps its place all the time. Luigi's Mansion and Toy Field look the same day and night in Super Sluggers too.
+- **L changes between day and night,** on all pages at once, until you leave the menu. A small label in the picture says if a stadium has both. Mario Stadium, Wario City, Yoshi Park, Peach Ice Garden, DK Jungle and Daisy Cruiser have a night of their own. **Bowser Jr. Playroom and Bowser Castle share one place,** as in Super Sluggers: the playroom in the day, the castle at night. Luigi's Mansion and Toy Field look the same day and night in Super Sluggers too.
 - **On the first page, L gives you the game's own Mario Stadium at night.** It is the one that the game keeps for its minigames, the same as with Rio's option *Nighttime Mario Stadium*. You do not need that option. The other five stadiums of the first page have only a day.
 - At night, the players get the light that the game uses for Mario Stadium at night.
-- Do not want the nights? Switch off *Include night versions*, or add `--no-nights`. Then L does nothing, and the playroom and the castle have a place each. The nights make the mod about 7 MB bigger, and each of the six takes as long to build as another stadium.
 - **Otherwise the first page stays as it is.** All six stadiums of the game, the minigames, challenge mode and the demo are the original ones.
 - The pictures in the menu come from your Super Sluggers disc. That game has none of Toy Field, so the program draws it.
 - **All of them but Mario Stadium and Toy Field have their hazards from Super Sluggers,** with their sounds, places, times and speeds:
@@ -178,47 +177,47 @@ Tick any of the ten stadiums of Super Sluggers under *Stadiums*, above *Build th
   - **DK Jungle:** four to six flowers open when the ball comes near. By day their scent knocks fielders over, at night it makes them fast for three seconds. Cannons beside the outfield sometimes shoot a barrel to where the ball will land; at night it burns and leaves a trail of fire. And at night Donkey Kong stands on the temple. When he beats his drums, the ground shakes in the middle of the outfield.
   - **Luigi's Mansion:** eight graves stand in the outfield. When the ball or a fielder touches one, it falls apart, and sometimes its ghost jumps out in front of the fielder who has the ball or is nearest to it. He falls over from fright. Only Boo and King Boo are not afraid. The graves are back in the next half inning.
   - **Daisy Cruiser:** by day ten tables stand on the deck, in another order each half inning. The ball bounces off them, fielders break them. At night Cheep Cheeps flop about on the deck and knock over who touches them. And Blooper may come up beside the ship, for one batter: he pulls the ship to his side, so that the ball rolls there, and slaps long balls near him back to the infield.
-  - The computer does not know the hazards. Do not want them? Switch off *Hazards of Super Sluggers*, or add `--no-hazards`.
-  - **Without hazards by a Gecko code,** with the same mod: add the line `043C6650 4E4F485A` to a code. It must be on before the match loads. Nights, music and the glowing lines of Luigi's Mansion stay. It changes nothing in the game's own stadiums: for those, use Rio's code for hazardless stadiums as well. In an online game both players need the same codes.
+  - The computer does not know the hazards.
+  - **Do not want the hazards?** Use a Gecko code with the same mod: add the line `043C6650 4E4F485A` to a code. It must be on before the match loads. Nights, music and the glowing lines of Luigi's Mansion stay. It changes nothing in the game's own stadiums: for those, use Rio's code for hazardless stadiums as well. In an online game both players need the same codes.
 - Nothing moves in the other stadiums. There is no crowd that moves and no scoreboard with numbers.
-- **Each has its own music,** as loud as that of Mario Stadium. It repeats for 5 minutes, fades and starts again, as in the older game. For the music of Mario Stadium instead, switch off *With their own music*, or add `--no-music`. The music makes the mod 17 MB bigger for each stadium: 172 of the 205 MB with all ten.
+- **Each has its own music,** as loud as that of Mario Stadium. It repeats for 5 minutes, fades and starts again, as in the older game. The music is 172 MB of the mod.
 - Rio's option for a night in Mario Stadium does nothing on the new pages.
 - For the game, and so for Rio's statistics, a new stadium is Mario Stadium. If Rio starts a match by itself, without the menu, it can only take the original stadiums.
 - The game has little room. The program makes the pictures of most stadiums a little coarser until they fit. Wario City, DK Jungle, Luigi's Mansion and Bowser Jr. Playroom lose the most.
 - In Luigi's Mansion, the drop spot of a fly ball is shown on top of the tall grass. Its foul lines and batter's boxes are blue flames. They move only with the hazards.
 - The field of Toy Field was 15 cm too high in version 2.2.0, and in our tests a ball once stayed there that nobody fetched, so the play did not end. On a page this is repaired. Other things may still be wrong in Toy Field.
-- The stadiums, their nights, their hazards and their music change the match code. Everybody in an online game needs **the same set of stadiums**, not only the one that is played. The order in which they are chosen does not matter. A mod with pages does not play with a mod of version 2.2.0 that has a stadium.
+### The settings: Mods in the main menu
 
-In a terminal there is also the way of version 2.2.0: `--stadium daisy-cruiser` puts one stadium in the place of Mario Stadium in the day. It still makes the same mod as 2.2.0, so Toy Field keeps its old ground there. The menu then still shows Mario Stadium, the night version gets the new music too, and the minigames there lose their water.
+*Mods* is the last row of the main menu. Up and down go from one setting to the other, left and right change it, **B** goes back. What you choose counts for both teams, **does not change the match code**, and stays until the game is closed. Then it is *MSSB* again, and the Yoshis are not variants of captain Yoshi. In an online game the first player chooses, and it should count for both, because both consoles get the same buttons. That was not tried yet, so look at the page together before you play.
 
-### Character Selection Behavior
+**Character Selection Behavior** decides which colours of a character can be picked, by both teams together:
 
-*Character Selection Behavior*, below the characters, decides which colours of a character can be picked, by both teams together. In a terminal: `--picks`.
+| Choice | New characters | Characters of Superstar Baseball |
+|---|---|---|
+| MSSB (at the start) | one colour: one Kritter, one coloured Yoshi | one colour |
+| Hybrid | every colour once | one colour |
+| MSS | every colour once | every colour once: Toads, Bros, Nokis, Piantas, Koopas, Paratroopas, Magikoopas, Shy Guys, Dry Bones |
 
-| Choice | `--picks` | New characters | Characters of Superstar Baseball |
-|---|---|---|---|
-| Hybrid | `mixed` | every colour once | one colour |
-| MSSB | `superstar` | one colour: one Kritter, one coloured Yoshi | one colour |
-| MSS | `sluggers` | every colour once | every colour once: Toads, Bros, Nokis, Piantas, Koopas, Paratroopas, Magikoopas, Shy Guys, Dry Bones |
+**Yoshis are Variants of Captain Yoshi** only counts with *MSSB*. *No* (at the start): captain Yoshi and the coloured Yoshis are two characters, so he and one of them can be picked. *Yes*: only one of them all.
 
-- With *MSSB*, captain Yoshi and the coloured Yoshis are two characters: he and one of them can be picked. Tick *Treat Sluggers' Yoshis as variants of captain Yoshi* below it (`--one-yoshi`), and only one of them all can be picked.
 - With *MSS*, a square stays open until all its colours are taken. Its picture stays the same; the name and the numbers beside it show the colour you get. **L** goes to the next free one, also on a character who is already in the team.
 - *Random* never takes a second colour of a character of the older game. It does not take the new characters, as before.
 - Challenge mode stays as it is.
 - **The same character twice,** such as Mario on both teams: use the Gecko code "All Duplicate Characters". It works with all three choices. While it is on, everybody can be picked as often as you like.
-- All but the first change the match code, if the mod has a character with colours.
-- For the last choice alone you need no new character and no stadium.
 
 ## 6. Play the mod
 
 1. In Rio: *Options, Configuration, Paths, Add*, and choose the folder that the program shows at the end.
 2. The game list has a second *Mario Superstar Baseball*. Its maker says "with ...". Start that one.
 3. On the team screen press **X** for the second page. **L** changes the colour of Kritter and Yoshi.
-4. On *Select Ball Park* press **Down** for the new stadiums, if the mod has some.
+4. On *Select Ball Park* press **Down** for the new stadiums.
+5. **Mods** in the main menu has the settings, see part 5.
 
 The normal entry still starts the normal game.
 
-**With friends:** everybody builds from their own discs, with the same version, the same characters and the same settings (hitboxes, voices, character selection behavior). If somebody uses edited sounds, everybody needs the same ones, see part 4. The program shows a **match code**. It must be the same for everybody. All 17 characters give `854CA51A`. With "New hitboxes" switched off it is `C1DEE283`, with "Their own voices" switched off `4439EE9B`. All 17 characters with all ten stadiums give `930CDEA3`. For *Character Selection Behavior*, all 17 give `371378E4` with *MSSB*, `484BA3F4` with the box for the Yoshis, and `AC572C9D` with *MSS*.
+**With friends:** everybody builds from their own discs with the same version. The mod is always the same then, and so is the **match code** that the program shows: `B8C38D1A` for version 1.7.0. Only edited sounds make another one, and then everybody needs the same ones, see part 4.
+
+**Version 1.7 does not play together with older ones:** it always has everything, and the settings are in the game. Everybody has to build again.
 
 **Version 2.1.0 does not play together with 2.0.2 or older ones,** because the mod has new voices now, and the bats of Tiny Kong and Wiggler are repaired: hers had holes, his had no handle. Everybody has to build again with 2.1.0 or newer.
 
@@ -235,20 +234,19 @@ The folder and the place of the disc may be different on each computer.
 3. **Check it on the team screen.** If X does not open a second page, it is the normal game. Stop and host again.
 4. A new character can only be on one team, like everybody else. Two colours of Kritter or Yoshi can be on different teams.
 
-**Hitboxes:** "New hitboxes" is on at the start. Each new character except the Yoshis then has his own hitbox. Switched off, he has the one of the character he is based on.
+**Hitboxes:** each new character except the Yoshis has his own hitbox.
 
 **Back to normal:** close Rio. The button *Back to normal: remove the mod* deletes exactly the files that the program made, and their folder if nothing else is in it. In a terminal: `sluggers-characters remove FOLDER`. Then take the folder out of Rio's *Paths*. The program never writes into Rio's own folders, and your discs were never changed.
 
-## 7. Change the numbers
+## 7. The numbers
 
-Batting, pitching, speed, chemistry and hitboxes are in one readable file. In a terminal:
+Batting, pitching, speed, chemistry and hitboxes are in one readable file. This writes it out, in a terminal:
 
 ```
 sluggers-characters numbers my_numbers.json
-sluggers-characters build MSSB.iso SLUGGERS.iso --numbers my_numbers.json
 ```
 
-The match code changes with them. Character stats, chemistry and hitboxes by clutch, used with permission. Only the body heights and the numbers for being hit by a pitch are ours. The file says for every character what comes from whom.
+They are the same for everybody. Character stats, chemistry and hitboxes by clutch, used with permission. Only the body heights and the numbers for being hit by a pitch are ours. The file says for every character what comes from whom.
 
 `sluggers-characters --help` lists everything else that works without the window.
 
@@ -261,7 +259,7 @@ The match code changes with them. Character stats, chemistry and hitboxes by clu
 | "This disc image is cut off" | the file is not complete: copy it again. For a split `.wbfs`, put all parts into one folder |
 | "later part of a split disc image" | choose the file that ends in `.wbfs` |
 | "main.dol is missing" | you chose a folder that is not the unpacked disc. Choose the disc image instead |
-| "This folder has no sounds" | the unpacked folder is not complete: `sound_NA/MY2.brsar` is missing. Use the disc image, or unpack the whole disc again. The models are complete and work alone: take the tick off *With the sounds*, and for the mod off *Their own voices* (in a terminal: `--no-sounds`) |
+| "This folder has no sounds" | the unpacked folder is not complete: `sound_NA/MY2.brsar` is missing. Use the disc image, or unpack the whole disc again. The models are complete and work alone: take the tick off *With the sounds* (in a terminal: `export ... --no-sounds`). The mod needs the sounds |
 | "no voice has this name" | a `.wav` file in the folder of your edited sounds has another name than the export gave it. Rename it, or take it out |
 | "these characters share one voice" | you changed the same sound for two colours in different ways. Keep one of them |
 | "Not enough space" | make 1.6 GB free, for a `.wbfs` or `.ciso` about 3.5 GB (up to 6.5 GB if it holds the whole disc), or let the files go to another drive |
