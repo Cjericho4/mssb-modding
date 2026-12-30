@@ -284,8 +284,8 @@ pub struct Pages {
     pub things: Entry,
     /// Where the pictures of the game's own page are on the disc. Those of the new pages follow.
     pictures: u32,
-    /// The sounds of Mario Stadium and of the hazards.
-    pub sounds: Option<Entry>,
+    /// For each of the files, the sounds of Mario Stadium with those of its hazards.
+    pub sounds: Vec<Option<Entry>>,
     /// All music in one piece, in the order of the stadiums, each as long as the game's own.
     pub music: Option<Vec<u8>>,
     /// Checksums of the pictures of all versions.
@@ -340,7 +340,7 @@ impl Pages {
             first.get_or_insert(e[2]);
         }
         let shots = shots.iter().map(digest).collect();
-        Ok(Pages { stadiums: stadiums.to_vec(), files, nights, sounds: None, things, pictures: first.unwrap(), music, shots })
+        Ok(Pages { stadiums: stadiums.to_vec(), files, nights, sounds: vec![], things, pictures: first.unwrap(), music, shots })
     }
     /// The lines of the mod file that put the code into the game.
     pub fn lines(&self, disc: &Disc) -> Vec<String> {
@@ -385,9 +385,20 @@ impl Pages {
         code[fill..].copy_from_slice(&o.0);
         let from = int(&made["at"]);
         let mut lines = vec![crate::pack::memory(disc, from, &code)];
-        if let Some(e) = &self.sounds {
-            lines.push(crate::pack::memory(disc, STADIUM_SOUNDS, &e.iter().flat_map(|w| w.to_be_bytes()).collect::<Vec<_>>()));
+        // the sounds, in a place of their own
+        let noise = &made["noise"];
+        let mut code = STANDARD.decode(noise["code"].as_str().unwrap()).unwrap();
+        let mut o = Out::default();
+        o.w(disc.words(STADIUM_SOUNDS)[2] as usize);
+        for i in 0..FILES {
+            self.sounds.get(i).copied().flatten().unwrap_or_default().iter().for_each(|w| {
+                o.w(*w as usize);
+            });
         }
+        let fill = int(&noise["fill"]) as usize;
+        assert_eq!(code.len(), fill + o.len(), "the code of the sounds and its table");
+        code[fill..].copy_from_slice(&o.0);
+        lines.push(crate::pack::memory(disc, int(&noise["at"]), &code));
         for h in made["hooks"].as_array().unwrap() {
             let (at, original, new) = (int(&h[0]), int(&h[1]), int(&h[2]));
             assert_eq!(u32be(&disc.dol, disc.place(at)), original, "the game's program");

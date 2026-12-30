@@ -32,6 +32,11 @@ use mini::*;
 //@ ballFree 0x80645688
 //@ knockOut 0x80664438
 //@ angleOf 0x806DEC20
+//@ burn 0x806648D8
+//@ sine 0x800A0F2C
+//@ cosine 0x800A0F50
+//@ angle_xy 0x806DEBD4
+//@ checkCollision 0x8063F9A8
 extern "C" {
     fn osAlloc(align: u32, size: u32) -> *mut u8;
     fn memset(p: *mut u8, v: i32, n: u32);
@@ -49,6 +54,11 @@ extern "C" {
     fn ballFree();
     fn knockOut(fielder: i32, angle: i32) -> i32;
     fn angleOf(x: f32, z: f32) -> i32;
+    fn burn(fielder: i32, kind: i32);
+    fn sine(a: f32) -> f32;
+    fn cosine(a: f32) -> f32;
+    fn angle_xy(x: f32, y: f32) -> f32; // from the x axis
+    fn checkCollision(ray: *const Ray, hit: *mut Ray, how: i32, ball: i32) -> i32;
 }
 
 /// One of the game's stadium objects.
@@ -95,6 +105,11 @@ struct Obj {
     _more: [i32; 3],
 }
 #[repr(C)]
+struct Ray {
+    a: V,
+    b: V,
+}
+#[repr(C)]
 struct V {
     x: f32,
     y: f32,
@@ -117,6 +132,8 @@ const STATUS: u32 = LOGIC + 0x11E; // 0 before a play, 1 at bat, 2 the ball is l
 const FIELDERS: u32 = 0x8088_F368;
 const FIELDER: u32 = 0x268;
 const DOWN: u32 = 0x210; // knocked out
+const BURNS: u32 = 0x20F;
+const INNINGS: u32 = 0x800E_8754; // of this game
 const ACTION: u32 = 0x259; // 2 = dive
 const THINGS: u32 = 0x8089_61C4; // the frame of the stadium objects
 const MODELS: u32 = 0x8036_E548 + 0x60 + 12;
@@ -175,6 +192,8 @@ unsafe fn sound(n: u32) {
 /// The kinds of stadium, and how many models of each. The order of the models is that of `app/src/hazards.rs`.
 const PEACH: u32 = 1;
 const WARIO: u32 = 2;
+const PLAYROOM: u32 = 3;
+const CASTLE: u32 = 4;
 const NIGHT: u32 = 0x100;
 
 /// Object 0 of every stadium: it shows nothing and notices when a play, a batter or a half inning begins.
@@ -203,7 +222,15 @@ unsafe fn begin(o: *mut Obj) -> i32 {
 #[no_mangle]
 unsafe extern "C" fn load(file: *mut u32, what: u32) {
     let (kind, night, models) = (what >> 16 & 0xFF, what >> 16 & NIGHT, what & 0xFFFF);
-    let count = if kind == PEACH { if night != 0 { 1 + FREEZIES + PIECES + RINGS + LIGHTS } else { 1 + FREEZIES + PIECES } } else { 24 };
+    let count = if kind == PEACH {
+        if night != 0 { 1 + FREEZIES + PIECES + RINGS + LIGHTS } else { 1 + FREEZIES + PIECES }
+    } else if kind == WARIO {
+        24
+    } else if kind == PLAYROOM {
+        LINK + LINKS
+    } else {
+        FLAME + FLAMES
+    };
     // the entries: our code, the pictures, then the models
     let types = osAlloc(4, 64);
     memset(types, 2, 64);
@@ -249,9 +276,15 @@ unsafe extern "C" fn load(file: *mut u32, what: u32) {
     if kind == PEACH {
         peach_load(night != 0, file);
         (*obj(0)).update = peach as u32;
-    } else {
+    } else if kind == WARIO {
         wario_load();
         (*obj(0)).update = wario as u32;
+    } else if kind == PLAYROOM {
+        playroom_load(file);
+        (*obj(0)).update = playroom as u32;
+    } else {
+        castle_load();
+        (*obj(0)).update = castle as u32;
     }
 }
 trait Add1 { unsafe fn add(self, n: usize) -> Self; }
@@ -757,11 +790,1050 @@ unsafe fn arrows(me: *mut Obj) {
     }
 }
 
-// The sounds in the order of `SOUNDS` in app/src/hazards.rs. They stand behind those of Mario Stadium, in the same sound group.
+// ---- for the last two ----
+const PI: f32 = 3.1415927;
+const DEGREES: f32 = 57.29578;
+/// A whole number below `n`.
+unsafe fn random(n: i32) -> i32 {
+    let r = rng(n);
+    if r < 0 { 0 - r } else { r }
+}
+/// How often `b` is in `a`.
+fn whole(a: i32, b: i32) -> i32 { ((a as f32 + 0.5) / b as f32) as i32 }
+/// The angle whose sine and cosine these are.
+unsafe fn angle(s: f32, c: f32) -> f32 { angle_xy(c, s) }
+/// Turns a thing whose front looks to home base so that it looks along x, z, with its nose up by `up`, all in radians.
+unsafe fn look(o: *mut Obj, x: f32, z: f32, up: f32) {
+    setRotation(o, 0.0 - up * DEGREES, 0.0 - angle(x, 0.0 - z) * DEGREES, 0.0);
+}
+/// Is there a wall between two places? Heights go up.
+unsafe fn wall(ax: f32, ay: f32, az: f32, bx: f32, by: f32, bz: f32) -> bool {
+    let ray = Ray { a: V { x: ax, y: 0.0 - ay, z: az }, b: V { x: bx, y: 0.0 - by, z: bz } };
+    let mut hit = Ray { a: V { x: 0.0, y: 0.0, z: 0.0 }, b: V { x: 0.0, y: 0.0, z: 0.0 } };
+    let kind = checkCollision(&ray, &mut hit, 0, 0) & 0x7F;
+    kind == 2 || kind == 5
+}
+/// The number of a fielder within `reach` of this place, on the ground, or -1. Who is down already does not count.
+unsafe fn near(x: f32, z: f32, reach: f32) -> i32 {
+    let (mut n, mut best, mut least) = (0, 0 - 1, reach);
+    while n < 9 {
+        let f = FIELDERS + n * FIELDER;
+        let d = length(f32at(f) - x, 0.0, f32at(f + 8) - z);
+        if d < least && u8at(f + DOWN) == 0 && u8at(f + BURNS) == 0 {
+            least = d;
+            best = n as i32;
+        }
+        n = n + 1;
+    }
+    best
+}
+unsafe fn knock(n: i32, x: f32, z: f32) {
+    let f = FIELDERS + n as u32 * FIELDER;
+    knockOut(n, angleOf(f32at(f) - x, f32at(f + 8) - z));
+}
+/// A ball that comes near the middle of a round thing bounces off it, as fast as it was, but within limits.
+unsafe fn bounce_ball(x: f32, y: f32, z: f32, reach: f32, share: f32) -> bool {
+    let (dx, dy, dz) = (f32at(BALL) - x, f32at(BALL + 4) - y, f32at(BALL + 8) - z);
+    let d = length(dx, dy, dz);
+    if !ball_is_free() || d > reach || d < 0.01 {
+        return false;
+    }
+    let (vx, vy, vz) = (f32at(BALL_VX), f32at(BALL_VX + 4), f32at(BALL_VX + 8));
+    let (nx, ny, nz) = (dx / d, dy / d, dz / d);
+    let into = vx * nx + vy * ny + vz * nz;
+    let speed = between(length(vx, vy, vz), 0.2, 0.5) * share;
+    // the mirror image of its way; if it was hit from behind, straight away from the thing
+    let (rx, ry, rz) = if into < 0.0 { (vx - 2.0 * into * nx, vy - 2.0 * into * ny, vz - 2.0 * into * nz) } else { (nx, ny, nz) };
+    let l = length(rx, ry, rz);
+    let k = speed / if l > 0.001 { l } else { 0.001 };
+    putf(BALL, x + nx * reach);
+    putf(BALL + 4, y + ny * reach);
+    putf(BALL + 8, z + nz * reach);
+    send_ball(rx * k, ry * k, rz * k);
+    true
+}
+/// Something was hit: it flies off in an arc, turning and flickering, and is gone where it lands. `spin`: how it turned before.
+/// Its way is in high, was and pause (thousandths upwards).
+unsafe fn throw_off(o: *mut Obj, x: f32, z: f32) {
+    let (dx, dz) = ((*o).x - x, (*o).z - z);
+    let d = length(dx, 0.0, dz);
+    let k = 0.2 / if d > 0.01 { d } else { 0.01 };
+    (*o).high = dx * k;
+    (*o).was = dz * k;
+    (*o).pause = 600;
+}
+unsafe fn fly_off(o: *mut Obj) -> bool {
+    (*o).x = (*o).x + (*o).high;
+    (*o).z = (*o).z + (*o).was;
+    (*o).y = (*o).y + (*o).pause as f32 * 0.001;
+    (*o).pause = (*o).pause - 50;
+    (*o).m3 = (*o).m3 + 12;
+    place(o);
+    setRotation(o, (*o).m3 as f32, 0.0 - (*o).turn * DEGREES, 0.0);
+    show(o, (*o).pause & 0x32 != 0x32 && (*o).y > 0.0);
+    if (*o).y <= 0.0 && (*o).pause < 0 {
+        show(o, false);
+        return true;
+    }
+    false
+}
+
+// ---- Bowser Jr. Playroom ----
+// Objects: 1 and 2 the drawings of Chain Chomp, 3 and 4 those of Bullet Bill, 5 to 16 the Thwomps, two in each of six places, then the
+// ten pieces of a broken one, Bullet Bill, Chain Chomp, his chain. Models: the drawings, Thwomp, 10 pieces, Bullet Bill, Chain Chomp, link.
+const DRAWING: u32 = 1;
+const THWOMP: u32 = 5;
+const CRUMBS: u32 = 10;
+const CRUMB: u32 = THWOMP + 12;
+const BILL: u32 = CRUMB + CRUMBS;
+const CHOMP: u32 = BILL + 1;
+const LINK: u32 = CHOMP + 1;
+const LINKS: u32 = 8;
+/// Thwomps are this much bigger than their model: 9 m wide and 10 m high, their feet 6 m up in the wall.
+const BIG: f32 = 9.5;
+/// What rises over a Bullet Bill that comes out of the ground: the loop that he flies.
+const LOOP: f32 = 3.8197186;
+
+/// Where a Thwomp is: x, z, and the angle to which he looks, from the line to home base, in radians.
+fn thwomp_place(i: u32) -> (f32, f32, f32) {
+    let k = if i >= 3 { i - 3 } else { i };
+    let (x, z, a) = if k == 0 { (45.15, 79.2, 0.872665) } else if k == 1 { (50.5, 71.4, 1.029744) } else { (54.5, 63.0, 1.186824) };
+    if i >= 3 { (x, z, 0.0 - a) } else { (0.0 - x, z, a) }
+}
+fn drawing_place(i: u32) -> (f32, f32, f32) {
+    if i == 0 { (0.0 - 23.0, 53.0, 0.2618) } else if i == 1 { (23.0, 72.0, 4.08407) } else if i == 2 { (0.0 - 10.0, 84.0, 6.0912) } else { (26.0, 43.0, 3.80482) }
+}
+unsafe fn playroom_load(file: *mut u32) {
+    let mut i = 0;
+    while i < 4 {
+        let (o, (x, z, a)) = (obj(DRAWING + i), drawing_place(i));
+        model(o, i >> 1);
+        setTranslation(o, x, 0.0 - 0.03, z);
+        setRotation(o, 0.0, 0.0 - a * DEGREES, 0.0);
+        (*o).x = x;
+        (*o).z = z;
+        i = i + 1;
+    }
+    let mut i = 0;
+    while i < 12 {
+        let (o, (x, z, a)) = (obj(THWOMP + i), thwomp_place(i >> 1));
+        model(o, 2);
+        setScale(o, BIG, BIG, BIG);
+        setRotation(o, 0.0, 0.0 - a * DEGREES, 0.0);
+        (*o).x = x;
+        (*o).y = 6.0;
+        (*o).z = z;
+        (*o).turn = a;
+        i = i + 1;
+    }
+    let mut i = 0;
+    while i < CRUMBS {
+        let o = obj(CRUMB + i);
+        model(o, 3 + i);
+        setScale(o, BIG, BIG, BIG);
+        // its middle, seen from the feet of the Thwomp
+        let layout = u32at(file as u32 + 4 * (2 + 2 * (3 + i)));
+        let bone = layout + 0x20 + 0x1C * i16at(layout + 6) as u32;
+        (*o).high = f32at(bone + 32) * BIG;
+        (*o).was = f32at(bone + 36) * BIG;
+        i = i + 1;
+    }
+    model(obj(BILL), 3 + CRUMBS);
+    model(obj(CHOMP), 4 + CRUMBS);
+    (*obj(BILL)).shadow = 1;
+    (*obj(CHOMP)).shadow = 1;
+    let mut i = 0;
+    while i < LINKS {
+        model(obj(LINK + i), 5 + CRUMBS);
+        i = i + 1;
+    }
+    playroom_new(3);
+}
+unsafe fn playroom_new(what: i32) {
+    let me = obj(0);
+    // which drawing the ball has touched, from 1, and the time until something comes out of it
+    (*me).m0 = 0;
+    (*me).m1 = 0;
+    let mut i = 0;
+    while i < 4 {
+        show(obj(DRAWING + i), true);
+        i = i + 1;
+    }
+    let mut i = 0;
+    while i < 1 + 1 + LINKS + CRUMBS {
+        let o = obj(CRUMB + i);
+        (*o).state = 0;
+        show(o, false);
+        i = i + 1;
+    }
+    // the place whose front Thwomp is breaking, from 1, and since when
+    (*me).m2 = 0;
+    (*me).m3 = 0;
+    let mut i = 0;
+    while i < 6 {
+        // all are back with the next half inning
+        let front = obj(THWOMP + 2 * i);
+        if what == 3 {
+            (*front).state = 2;
+        }
+        thwomps(i, 0.0);
+        i = i + 1;
+    }
+}
+/// Shows the Thwomps of a place. The second one stands 5 m behind the first, `way`: how far he has come.
+unsafe fn thwomps(i: u32, way: f32) {
+    let (front, back) = (obj(THWOMP + 2 * i), obj(THWOMP + 2 * i + 1));
+    let left = (*front).state;
+    show(front, left == 2);
+    show(back, left >= 1);
+    place(front);
+    let far = if left == 2 { 5.0 } else { 5.0 * (1.0 - way) };
+    let far = if left == 1 && way == 0.0 { 0.0 } else { far };
+    let a = (*front).turn;
+    setTranslation(back, (*front).x - sine(a) * far, 0.0 - 6.0, (*front).z + cosine(a) * far);
+}
+unsafe extern "C" fn playroom(me: *mut Obj) {
+    let new = begin(me);
+    if new != 0 {
+        playroom_new(new);
+    }
+    drawings(me);
+    thwomp_hit(me);
+    bill();
+    chomp();
+}
+/// A ball on a drawing wakes what is drawn there, once in a play. It comes 12 frames later, if no fielder has the ball by then.
+unsafe fn drawings(me: *mut Obj) {
+    if !live() {
+        return;
+    }
+    let loose = u8at(BALL_STATE) == 0 && i16at(BALL_RESULT) >= 0 && i16at(BALL_RESULT) < 2;
+    let (bx, by, bz) = (f32at(BALL), f32at(BALL + 4), f32at(BALL + 8));
+    if (*me).m0 == 0 {
+        let mut i = 0;
+        while loose && by < 1.0 && i < 4 {
+            let o = obj(DRAWING + i);
+            if length(bx - (*o).x, 0.0, bz - (*o).z) < if i < 2 { 11.0 } else { 10.0 } {
+                (*me).m0 = i as i32 + 1;
+                (*me).m1 = 12;
+                return;
+            }
+            i = i + 1;
+        }
+        return;
+    }
+    if (*me).m1 == 0 {
+        return;
+    }
+    if !loose {
+        (*me).m1 = 0;
+        return;
+    }
+    (*me).m1 = (*me).m1 - 1;
+    if (*me).m1 != 0 {
+        return;
+    }
+    let i = (*me).m0 as u32 - 1;
+    show(obj(DRAWING + i), false);
+    sound(SOUND_WAKE);
+    // the place farthest from the ball
+    let (mut k, mut best, mut x, mut z) = (0, 0.0 - 1.0, 0.0, 0.0);
+    while k < if i < 2 { 2 } else { 3 } {
+        let (px, pz) = if i == 0 {
+            (if k == 0 { 0.0 - 31.0 } else { 0.0 - 15.0 }, 53.0)
+        } else if i == 1 {
+            (if k == 0 { 15.0 } else { 31.0 }, 72.0)
+        } else if i == 2 {
+            if k == 0 { (0.0 - 6.0, 80.0) } else if k == 1 { (0.0 - 10.0, 88.0) } else { (0.0 - 14.0, 80.0) }
+        } else if k == 0 {
+            (30.0, 39.0)
+        } else if k == 1 {
+            (26.0, 47.0)
+        } else {
+            (22.0, 39.0)
+        };
+        let d = length(bx - px, 0.0, bz - pz);
+        if d > best {
+            best = d;
+            x = px;
+            z = pz;
+        }
+        k = k + 1;
+    }
+    let o = obj(if i < 2 { CHOMP } else { BILL });
+    (*o).x = x;
+    (*o).y = 0.0;
+    (*o).z = z;
+    (*o).state = 1;
+    (*o).time = 0;
+    (*o).pause = 0;
+    (*o).spare = 0;
+    (*o).m3 = 0;
+    if i < 2 {
+        // he runs to the fielder who is nearest
+        let n = near(x, z, 1000.0);
+        let f = FIELDERS + if n < 0 { 0 } else { n as u32 } * FIELDER;
+        (*o).turn = angle(f32at(f) - x, z - f32at(f + 8));
+        (*o).high = 0.0;
+        let mut i = 0;
+        while i < LINKS {
+            let l = obj(LINK + i);
+            (*l).x = x;
+            (*l).y = 0.5;
+            (*l).z = z;
+            (*l).high = 0.0;
+            i = i + 1;
+        }
+    } else {
+        // he flies to where the ball is now, but not straight to home base
+        let a = angle(x - bx, bz - z);
+        let (low, high) = if i == 2 { (0.0 - 140.0, 140.0) } else { (0.0 - 120.0, if k == 1 { 80.0 } else { 60.0 }) };
+        (*o).turn = PI + between(a, low / DEGREES, high / DEGREES);
+    }
+}
+unsafe fn thwomp_hit(me: *mut Obj) {
+    if (*me).m2 == 0 {
+        if !ball_is_free() {
+            return;
+        }
+        let (bx, by, bz) = (f32at(BALL), f32at(BALL + 4), f32at(BALL + 8));
+        let (vx, vz) = (f32at(BALL_VX), f32at(BALL_VX + 8));
+        if by < 6.0 || by > 16.0 {
+            return;
+        }
+        let mut i = 0;
+        while i < 6 {
+            let o = obj(THWOMP + 2 * i);
+            let (s, c) = (sine((*o).turn), cosine((*o).turn));
+            let (dx, dz) = (bx - (*o).x, bz - (*o).z);
+            // in front of his face, and beside its middle
+            let (ahead, beside) = (dx * s - dz * c, dx * c + dz * s);
+            let speed = vx * s - vz * c;
+            if (*o).state > 0 && speed < 0.0 && abs(beside) < 4.5 && ahead < 1.6 && ahead - speed > 0.0 - 1.4 {
+                send_ball(0.0 - vx, f32at(BALL_VX + 4), 0.0 - vz);
+                sound(SOUND_CRACK);
+                (*o).state = (*o).state - 1;
+                (*me).m2 = i as i32 + 1;
+                (*me).m3 = 0;
+                show(o, false);
+                show(obj(THWOMP + 2 * i + 1), false);
+                return;
+            }
+            i = i + 1;
+        }
+        return;
+    }
+    // he shakes for a second, falls apart for half a second, and the one behind him takes his place in half a second
+    let t = (*me).m3 + 1;
+    (*me).m3 = t;
+    let i = (*me).m2 as u32 - 1;
+    let o = obj(THWOMP + 2 * i);
+    let left = (*o).state;
+    let (s, c) = (sine((*o).turn), cosine((*o).turn));
+    let mut k = 0;
+    while k < CRUMBS && t <= 90 {
+        let p = obj(CRUMB + k);
+        let f = if t > 60 { (t - 60) as f32 } else { 0.0 };
+        let shake = if t < 60 && t & 4 != 0 { 0.12 } else { 0.0 };
+        let (side, out) = ((*p).high * (1.0 + f * 0.012) + shake, f * 0.09);
+        // the model looks to home base: its left is +x
+        setTranslation(p, (*o).x + side * c + out * s, 0.0 - 6.0 + (*p).was + f * f * 0.012, (*o).z + side * s - out * c);
+        setRotation(p, f * (3.0 + (*p).was * 0.3), 0.0 - (*o).turn * DEGREES, f * (*p).high * 0.8);
+        show(p, t < 90 && (t < 75 || t & 1 == 0));
+        k = k + 1;
+    }
+    if t < 90 {
+        return;
+    }
+    if left == 0 {
+        (*me).m2 = 0;
+        thwomps(i, 0.0);
+        return;
+    }
+    if t == 90 {
+        sound(SOUND_NEXT);
+    }
+    thwomps(i, (t - 89) as f32 / 31.0);
+    if t >= 120 {
+        (*me).m2 = 0;
+    }
+}
+unsafe fn vanish(o: *mut Obj) {
+    show(o, false);
+    (*o).state = 0;
+    sound(SOUND_GONE);
+}
+unsafe fn bill() {
+    let o = obj(BILL);
+    if (*o).state == 0 {
+        return;
+    }
+    let (s, c) = (sine((*o).turn), cosine((*o).turn));
+    let up = 1.5 + LOOP;
+    if (*o).state == 5 {
+        if fly_off(o) {
+            (*o).state = 0;
+        }
+        return;
+    }
+    if !live() {
+        vanish(o);
+        return;
+    }
+    show(o, true);
+    if (*o).pause > 0 {
+        (*o).pause = (*o).pause - 1;
+    }
+    if (*o).state == 1 {
+        // straight up out of the ground
+        if (*o).time == 0 {
+            sound(SOUND_FLY);
+            (*o).time = 1;
+            (*o).high = (*o).x;
+            (*o).was = (*o).z;
+        }
+        (*o).y = (*o).y + 0.3;
+        look(o, s, 0.0 - c, PI * 0.5);
+        if (*o).y >= up {
+            (*o).y = up;
+            (*o).state = 2;
+            (*o).time = 0;
+        }
+    } else if (*o).state == 2 {
+        // a loop backwards in a second
+        (*o).time = (*o).time + 1;
+        let a = PI * (0.5 + 1.5 * (*o).time as f32 * 0.016666668);
+        let far = LOOP * (1.0 - sine(a));
+        (*o).y = up - LOOP * cosine(a);
+        (*o).x = (*o).high - far * s;
+        (*o).z = (*o).was + far * c;
+        look(o, s, 0.0 - c, a);
+        if (*o).time >= 60 {
+            (*o).state = 3;
+        }
+    } else {
+        let (x, z) = ((*o).x + 0.3 * s, (*o).z - 0.3 * c);
+        look(o, s, 0.0 - c, 0.0);
+        if wall((*o).x, 1.5, (*o).z, x + 1.5 * s, 1.5, z - 1.5 * c) || length(x, 0.0, z) > 150.0 {
+            vanish(o);
+            return;
+        }
+        (*o).x = x;
+        (*o).z = z;
+    }
+    place(o);
+    if (*o).pause == 0 && bounce_ball((*o).x, (*o).y, (*o).z, 1.95, 0.95) {
+        (*o).pause = 10;
+        sound(SOUND_IRON);
+    }
+    // whom he hits is thrown over, and he falls down himself
+    let n = near((*o).x, (*o).z, 2.4);
+    if n >= 0 && (*o).y < 3.6 {
+        let f = FIELDERS + n as u32 * FIELDER;
+        knock(n, (*o).x, (*o).z);
+        sound(SOUND_OUT);
+        throw_off(o, f32at(f), f32at(f + 8));
+        (*o).state = 5;
+    }
+}
+unsafe fn chomp() {
+    let o = obj(CHOMP);
+    if (*o).state == 0 {
+        return;
+    }
+    if !live() {
+        chomp_gone();
+        return;
+    }
+    show(o, true);
+    if (*o).pause > 0 {
+        (*o).pause = (*o).pause - 1;
+    }
+    (*o).time = (*o).time + 1;
+    let t = (*o).time;
+    if (*o).state == 1 {
+        // he waits half a second
+        if t >= 30 {
+            (*o).state = 2;
+            (*o).time = 0;
+        }
+        place(o);
+        setRotation(o, 0.0, 90.0 - (*o).turn * DEGREES, 0.0);
+        links(o, (*o).turn);
+        return;
+    }
+    if t - 18 * whole(t, 18) == 1 {
+        sound(SOUND_BARK);
+    }
+    let mut a = (*o).turn;
+    let mut speed = 0.2;
+    if (*o).spare > 0 {
+        // he turns round in 18 frames
+        (*o).spare = (*o).spare - 1;
+        a = a - PI * (*o).spare as f32 / 18.0;
+        speed = 0.0;
+    } else {
+        // to the left and to the right by 5 degrees
+        a = a + if whole(t, 12) & 1 == 0 { 0.087266 } else { 0.0 - 0.087266 };
+    }
+    // he hops
+    let before = (*o).high;
+    (*o).high = before - 0.05;
+    if before > 0.0 && (*o).high <= 0.0 {
+        sound(SOUND_CHAIN);
+    }
+    (*o).y = (*o).y + (*o).high;
+    if (*o).y < 0.0 {
+        (*o).y = 0.0;
+        (*o).high = 0.6;
+        sound(SOUND_HOP);
+    }
+    let (s, c) = (sine(a), cosine(a));
+    let (x, z) = ((*o).x + speed * s, (*o).z - speed * c);
+    // he stays in the outfield, 48 m from home base, and turns at walls
+    let (far, was) = (length(x, 0.0, z), length((*o).x, 0.0, (*o).z));
+    if speed > 0.0 && (far < 48.0 && far < was || wall((*o).x, 1.0, (*o).z, x + 3.0 * s, 1.0, z - 3.0 * c)) {
+        (*o).turn = a + PI;
+        (*o).spare = 18;
+    } else {
+        (*o).x = x;
+        (*o).z = z;
+    }
+    place(o);
+    setRotation(o, 0.0, 90.0 - a * DEGREES, 0.0);
+    links(o, a);
+    if (*o).pause == 0 && bounce_ball((*o).x, (*o).y + 3.0, (*o).z, 3.25, 0.95) {
+        (*o).pause = 10;
+        sound(SOUND_IRON);
+    }
+    let n = near((*o).x, (*o).z, 3.5);
+    if n >= 0 && (*o).y < 2.5 {
+        knock(n, (*o).x, (*o).z);
+    }
+    if t >= 300 {
+        chomp_gone();
+    }
+}
+unsafe fn chomp_gone() {
+    vanish(obj(CHOMP));
+    let mut i = 0;
+    while i < LINKS {
+        show(obj(LINK + i), false);
+        i = i + 1;
+    }
+}
+/// The chain: every link follows the one before it and falls to the ground.
+unsafe fn links(o: *mut Obj, a: f32) {
+    let (mut px, mut py, mut pz) = ((*o).x - 3.0 * sine(a), (*o).y + 3.0, (*o).z + 3.0 * cosine(a));
+    let mut i = 0;
+    while i < LINKS {
+        let l = obj(LINK + i);
+        (*l).high = (*l).high - 0.12;
+        (*l).y = (*l).y + (*l).high;
+        if (*l).y < 0.5 {
+            (*l).y = 0.5;
+            (*l).high = 0.0;
+        }
+        let (dx, dy, dz) = ((*l).x - px, (*l).y - py, (*l).z - pz);
+        let d = length(dx, dy, dz);
+        if d > 1.78 {
+            let k = 1.78 / d;
+            (*l).x = px + dx * k;
+            (*l).y = py + dy * k;
+            (*l).z = pz + dz * k;
+            (*l).high = 0.0;
+        }
+        place(l);
+        let flat = length(dx, 0.0, dz);
+        setRotation(l, angle(dy, flat) * DEGREES, 0.0 - angle(dx, 0.0 - dz) * DEGREES, if i & 1 == 0 { 0.0 } else { 90.0 });
+        show(l, true);
+        px = (*l).x;
+        py = (*l).y;
+        pz = (*l).z;
+        i = i + 1;
+    }
+}
+
+// ---- Bowser Castle ----
+// Objects: 1 King Bob-omb in his flying cup, 2 its propeller, 3 his Bob-omb, 4 its explosion, 5 to 8 Podoboos that jump onto the field, 9 to 12
+// the fire where they land, 13 to 16 those behind the wall, then the breath of the statue. Models: King Bob-omb, the same with his arm
+// back, the same after the throw, propeller, Bob-omb, the same without its spark, lava.
+const KING: u32 = 1;
+const PROPELLER: u32 = 2;
+const BOMB: u32 = 3;
+const BLAST: u32 = 4;
+const PODOBOO: u32 = 5;
+const FIRE: u32 = 9;
+const BEHIND: u32 = 13;
+const FLAME: u32 = 17;
+const FLAMES: u32 = 8;
+const LAVA: u32 = 6;
+
+unsafe fn castle_load() {
+    model(obj(KING), 0);
+    model(obj(PROPELLER), 3);
+    setScale(obj(KING), 2.0, 2.0, 2.0);
+    setScale(obj(PROPELLER), 2.0, 2.0, 2.0);
+    model(obj(BOMB), 4);
+    (*obj(KING)).shadow = 1;
+    (*obj(BOMB)).shadow = 1;
+    let mut i = BLAST;
+    while i < FLAME + FLAMES {
+        model(obj(i), LAVA);
+        i = i + 1;
+    }
+    let mut i = 0;
+    while i < 4 {
+        (*obj(PODOBOO + i)).shadow = 1;
+        (*obj(BEHIND + i)).time = 20 + random(41);
+        i = i + 1;
+    }
+    castle_new(3);
+}
+unsafe fn castle_new(what: i32) {
+    let me = obj(0);
+    if what >= 2 {
+        // does the statue breathe fire at this batter? The later in the game the more often, from 15 to 40 in 100
+        let left = u8at(INNINGS) as i32 - i32at(LOGIC);
+        let left = if left < 0 { 0 } else if left > 5 { 5 } else { left };
+        (*me).m1 = if random(100) < 40 - 5 * left { 1 } else { 0 };
+        (*me).m2 = 0;
+    }
+    let king = obj(KING);
+    (*king).state = 0;
+    (*king).pause = 0;
+    if what == 3 {
+        // he flies his round to the left or to the right
+        (*king).spare = if random(2) == 0 { 1 } else { 0 - 1 };
+    }
+    model(king, 0);
+    let mut i = BOMB;
+    while i < BEHIND {
+        let o = obj(i);
+        (*o).state = 0;
+        show(o, false);
+        i = i + 1;
+    }
+    if (*me).m1 != 0 && (*me).m2 > 0 {
+        (*me).m1 = 0; // it has breathed at this batter already
+    }
+    (*me).m2 = 0;
+}
+unsafe extern "C" fn castle(me: *mut Obj) {
+    let new = begin(me);
+    if new != 0 {
+        castle_new(new);
+    }
+    king();
+    bomb();
+    let mut i = 0;
+    while i < 4 {
+        podoboo(i);
+        behind(i);
+        i = i + 1;
+    }
+    breath(me);
+}
+unsafe fn king() {
+    let (o, p) = (obj(KING), obj(PROPELLER));
+    // the clock of his bobbing: a second
+    (*o).m0 = if (*o).m0 >= 59 { 0 } else { (*o).m0 + 1 };
+    (*o).y = 5.5 + 0.5 * sine(2.0 * PI * (*o).m0 as f32 * 0.016666668);
+    let throwing = (*o).state == 3;
+    let wish;
+    if throwing {
+        wish = angle((*o).high - (*o).x, (*o).z - (*o).was);
+    } else {
+        // his round takes 15 seconds: 40 m to each side
+        (*o).m1 = if (*o).m1 >= 899 { 0 } else { (*o).m1 + 1 };
+        let t = (*o).m1 as f32;
+        let s = sine(2.0 * PI * t * 0.0011111111) * (*o).spare as f32;
+        let (x, z) = (40.0 * s, 75.0 - 6.0 * cosine(2.0 * PI * t * 0.0033333334) - 20.0 * s * s);
+        wish = angle(x - (*o).x, (*o).z - z);
+        (*o).x = x;
+        (*o).z = z;
+    }
+    // he turns by 5 degrees a frame at most
+    let mut d = wish - (*o).turn;
+    if d > PI {
+        d = d - 2.0 * PI;
+    }
+    if d < 0.0 - PI {
+        d = d + 2.0 * PI;
+    }
+    (*o).turn = (*o).turn + between(d, 0.0 - 0.087266, 0.087266);
+    if (*o).turn > PI {
+        (*o).turn = (*o).turn - 2.0 * PI;
+    }
+    if (*o).turn < 0.0 - PI {
+        (*o).turn = (*o).turn + 2.0 * PI;
+    }
+    place(o);
+    setRotation(o, 0.0, 0.0 - (*o).turn * DEGREES, 0.0);
+    show(o, true);
+    (*p).turn = (*p).turn + 25.0;
+    if (*p).turn > 360.0 {
+        (*p).turn = (*p).turn - 360.0;
+    }
+    setTranslation(p, (*o).x, 0.0 - (*o).y, (*o).z);
+    setRotation(p, 0.0, (*p).turn, 0.0);
+    show(p, true);
+    if (*o).pause > 0 {
+        (*o).pause = (*o).pause - 1;
+    }
+    if !live() {
+        return;
+    }
+    if (*o).pause == 0 && bounce_ball((*o).x, (*o).y + 1.8, (*o).z, 3.0, 0.6) {
+        (*o).pause = 10;
+        sound(SOUND_KING);
+    }
+    let b = obj(BOMB);
+    (*o).time = (*o).time + 1;
+    if (*o).state == 0 || (*o).state == 4 {
+        // a hit ball within 20 m wakes him. After a throw he waits 4 seconds
+        let close = length(f32at(BALL) - (*o).x, f32at(BALL + 4) - (*o).y, f32at(BALL + 8) - (*o).z) < 20.0;
+        if u8at(BALL_STATE) == 2 || !close || (*o).state == 4 && (*o).time < 240 {
+            return;
+        }
+        let n = near((*o).x, (*o).z, 15.0);
+        if n < 0 || (*b).state != 0 {
+            return;
+        }
+        // he aims at the fielder, up to 2 m beside him, and never into the infield or over the wall
+        let f = FIELDERS + n as u32 * FIELDER;
+        let (r, a) = (random(200) as f32 * 0.01, random(628) as f32 * 0.01);
+        let (x, z) = (f32at(f) + r * sine(a), f32at(f + 8) + r * cosine(a));
+        let d = length(x, 0.0, z);
+        let k = between(d, 48.0, 90.0) / if d > 1.0 { d } else { 1.0 };
+        (*o).high = x * k;
+        (*o).was = z * k;
+        (*o).state = 3;
+        (*o).time = 0;
+        model(o, 1);
+        return;
+    }
+    let (s, c) = (sine((*o).turn), cosine((*o).turn));
+    if (*o).time < 60 {
+        // the Bob-omb in his hand
+        let up = (*o).time as f32 * 0.016666668;
+        (*b).x = (*o).x + 3.0 * c + 0.8 * s;
+        (*b).y = (*o).y + 2.4 + 1.6 * up;
+        (*b).z = (*o).z + 3.0 * s - 0.8 * c;
+        (*b).turn = (*o).turn;
+        place(b);
+        setRotation(b, 0.0, 0.0 - (*b).turn * DEGREES, 0.0);
+        model(b, 4);
+        show(b, true);
+        return;
+    }
+    if (*o).time == 60 {
+        // 45 frames in the air, and down where he aimed
+        (*b).high = ((*o).high - (*b).x) / 45.0;
+        (*b).was = ((*o).was - (*b).z) / 45.0;
+        (*b).m0 = ((0.006 * 0.5 * 45.0 - (*b).y / 45.0) * 100000.0) as i32;
+        (*b).state = 1;
+        (*b).time = 0;
+        (*b).pause = 0;
+        (*b).turn = angle((*b).high, 0.0 - (*b).was);
+        model(o, 2);
+        sound(SOUND_THROW);
+        return;
+    }
+    if (*o).time >= 90 {
+        model(o, 0);
+        (*o).state = 4;
+        (*o).time = 0;
+    }
+}
+unsafe fn bomb() {
+    let (o, e) = (obj(BOMB), obj(BLAST));
+    let state = (*o).state;
+    if state == 0 {
+        return;
+    }
+    if !live() {
+        show(o, false);
+        show(e, false);
+        (*o).state = 0;
+        return;
+    }
+    if state == 5 {
+        if fly_off(o) {
+            (*o).state = 0;
+        }
+        return;
+    }
+    (*o).time = (*o).time + 1;
+    let t = (*o).time;
+    if state == 3 {
+        // the explosion: 6 m, and half a second
+        let k = if t < 8 { t as f32 * 0.125 } else { 1.0 };
+        let size = 6.0 * k / 1.6 * if t & 2 == 0 { 1.0 } else { 0.93 };
+        setScale(e, size, size, size);
+        (*e).alpha = if t > 18 { ((30 - t) * 20) as u8 } else { 240 };
+        setTranslation(e, (*o).x, 0.0 - 2.5, (*o).z);
+        setRotation(e, 0.0 - 25.0, 0.0, 0.0);
+        show(e, true);
+        let n = near((*o).x, (*o).z, 6.0);
+        if n >= 0 {
+            knock(n, (*o).x, (*o).z);
+        }
+        if t >= 30 {
+            show(e, false);
+            (*o).state = 0;
+        }
+        return;
+    }
+    show(o, true);
+    if state == 1 {
+        // in the air. It bounces off walls
+        (*o).m0 = (*o).m0 - 600;
+        let (x, z) = ((*o).x + (*o).high, (*o).z + (*o).was);
+        if wall((*o).x, (*o).y, (*o).z, x + (*o).high, (*o).y, z + (*o).was) {
+            (*o).high = 0.0 - (*o).high;
+            (*o).was = 0.0 - (*o).was;
+        } else {
+            (*o).x = x;
+            (*o).z = z;
+        }
+        (*o).y = (*o).y + (*o).m0 as f32 * 0.00001;
+        if (*o).y <= 0.0 {
+            (*o).y = 0.0;
+            (*o).state = 2;
+            (*o).time = 0;
+        }
+    } else {
+        // on the ground: 45 frames. Who runs against it pushes it along
+        let n = near((*o).x, (*o).z, 1.6);
+        if n >= 0 {
+            let f = FIELDERS + n as u32 * FIELDER;
+            let (dx, dz) = ((*o).x - f32at(f), (*o).z - f32at(f + 8));
+            let d = length(dx, 0.0, dz);
+            let k = 1.6 / if d > 0.05 { d } else { 0.05 };
+            let (x, z) = (f32at(f) + dx * k, f32at(f + 8) + dz * k);
+            if !wall((*o).x, 0.5, (*o).z, x, 0.5, z) {
+                (*o).x = x;
+                (*o).z = z;
+            }
+        }
+        model(o, if t & 4 == 0 { 4 } else { 5 });
+        if t >= 45 {
+            show(o, false);
+            (*o).state = 3;
+            (*o).time = 0;
+            sound(SOUND_BOOM);
+            return;
+        }
+    }
+    place(o);
+    setRotation(o, 0.0, 0.0 - (*o).turn * DEGREES, 0.0);
+    // the ball knocks it away, and so does fire
+    let (bx, by, bz) = (f32at(BALL), f32at(BALL + 4), f32at(BALL + 8));
+    if ball_is_free() && length(bx - (*o).x, by - (*o).y - 0.6, bz - (*o).z) < 1.15 {
+        sound(SOUND_THROWN_OFF);
+        throw_off(o, bx, bz);
+        (*o).state = 5;
+        return;
+    }
+    let mut i = 0;
+    while i < 4 {
+        let p = obj(PODOBOO + i);
+        if (*p).state == 3 && (*o).y < 1.0 && length((*p).x - (*o).x, 0.0, (*p).z - (*o).z) < (*p).high + 1.0 {
+            throw_off(o, (*p).x, (*p).z);
+            (*o).state = 5;
+        }
+        i = i + 1;
+    }
+}
+/// Where a Podoboo starts, where the fielder must be, the way it jumps.
+fn podoboo_place(i: u32) -> (f32, f32, f32, f32, f32) {
+    let side = if i < 2 { 0.0 - 1.0 } else { 1.0 };
+    if i & 1 == 0 { (62.0 * side, 82.0, 40.0 * side, 60.0, 0.0 - 0.785398 * side) } else { (40.0 * side, 105.0, 29.0 * side, 76.0, 0.0 - 0.349066 * side) }
+}
+/// A flat piece of lava as it hangs in the air: it looks to home base and a little up.
+unsafe fn hang(o: *mut Obj, x: f32, y: f32, z: f32, size: f32) {
+    setTranslation(o, x, 0.0 - y, z);
+    setRotation(o, 0.0 - 25.0, 0.0, 0.0);
+    setScale(o, size, size, size);
+    show(o, true);
+}
+unsafe fn podoboo(i: u32) {
+    let (o, fire) = (obj(PODOBOO + i), obj(FIRE + i));
+    if !live() {
+        if (*o).state != 0 {
+            (*o).state = 0;
+            show(o, false);
+            show(fire, false);
+        }
+        return;
+    }
+    let (x, z, tx, tz, a) = podoboo_place(i);
+    let state = (*o).state;
+    if state == 0 || state == 4 {
+        // the first time the ball must be within 30 m, and a fielder within 5. Then it comes again and again, after a second each
+        if state == 0 {
+            if length(f32at(BALL) - tx, 0.0, f32at(BALL + 8) - tz) > 30.0 || near(tx, tz, 5.0) < 0 {
+                return;
+            }
+        } else {
+            (*o).time = (*o).time - 1;
+            if (*o).time > 0 {
+                return;
+            }
+        }
+        let speed = 0.2 + random(1000) as f32 * 0.0001;
+        (*o).x = x;
+        (*o).y = 0.0;
+        (*o).z = z;
+        (*o).high = speed * sine(a);
+        (*o).was = speed * cosine(a);
+        (*o).m0 = 9500; // upwards, in 1/10000
+        (*o).state = 2;
+        return;
+    }
+    if state == 2 {
+        (*o).m0 = (*o).m0 - 200;
+        (*o).x = (*o).x + (*o).high;
+        (*o).y = (*o).y + (*o).m0 as f32 * 0.0001;
+        (*o).z = (*o).z - (*o).was;
+        hang(o, (*o).x, (*o).y, (*o).z, 1.0);
+        if (*o).y <= 0.0 {
+            show(o, false);
+            (*o).state = 3;
+            (*o).time = 0;
+            sound(SOUND_LAVA);
+        }
+        return;
+    }
+    // where it lands there is fire for a second, up to 5 m wide
+    (*o).time = (*o).time + 1;
+    let t = (*o).time;
+    let r = if t < 30 { 5.0 * t as f32 / 30.0 } else { 5.0 };
+    (*o).high = r;
+    let size = r / 1.6;
+    setTranslation(fire, (*o).x, 0.0 - 0.12, (*o).z);
+    setRotation(fire, 0.0 - 90.0, 0.0, 0.0);
+    setScale(fire, size, size, size);
+    (*fire).alpha = if t > 45 { ((60 - t) * 14) as u8 } else if t & 4 == 0 { 230 } else { 190 };
+    show(fire, true);
+    let n = near((*o).x, (*o).z, r);
+    if n >= 0 {
+        burn(n, 1);
+    }
+    if t >= 60 {
+        show(fire, false);
+        (*o).state = 4;
+        (*o).time = 60;
+    }
+}
+/// Those behind the wall only jump out of the lava and back. Nobody comes near them.
+unsafe fn behind(i: u32) {
+    let o = obj(BEHIND + i);
+    let side = if i < 2 { 0.0 - 1.0 } else { 1.0 };
+    let (x, z, a) = if i & 1 == 0 { (65.0 * side, 80.0, 0.0 - 0.785398 * side) } else { (30.0 * side, 110.0, 0.0 - 0.349066 * side) };
+    if (*o).time > 0 {
+        (*o).time = (*o).time - 1;
+        if (*o).time == 0 {
+            (*o).m0 = 9500;
+            (*o).x = x;
+            (*o).y = 0.0 - 2.0;
+            (*o).z = z;
+        }
+        return;
+    }
+    (*o).m0 = (*o).m0 - 200;
+    (*o).x = (*o).x - 0.05 * sine(a);
+    (*o).y = (*o).y + (*o).m0 as f32 * 0.0001;
+    (*o).z = (*o).z + 0.05 * cosine(a);
+    hang(o, (*o).x, (*o).y, (*o).z, 1.0);
+    if (*o).y < 0.0 - 2.0 {
+        show(o, false);
+        (*o).time = 20 + random(41);
+    }
+}
+/// The statue above the middle of the wall. If it is awake, a fielder below it gets its fire: it grows, stays and goes, half a second each.
+unsafe fn breath(me: *mut Obj) {
+    let t = (*me).m2;
+    if (*me).m1 == 0 || !live() {
+        if t != 0 {
+            (*me).m1 = 0;
+            (*me).m2 = 0;
+        }
+        let mut i = 0;
+        while i < FLAMES {
+            show(obj(FLAME + i), false);
+            i = i + 1;
+        }
+        return;
+    }
+    if t == 0 {
+        // a glow in its mouth warns the fielders
+        let glow = (*me).m3 + 1;
+        (*me).m3 = if glow > 59 { 0 } else { glow };
+        hang(obj(FLAME), 0.0, 12.0, 98.5, 0.45 + 0.1 * sine(2.0 * PI * glow as f32 * 0.016666668));
+        let mut n = 0;
+        while n < 9 {
+            let f = FIELDERS + n * FIELDER;
+            if abs(f32at(f)) < 16.0 && f32at(f + 8) > 84.0 {
+                (*me).m2 = 1;
+                sound(SOUND_BREATH);
+                return;
+            }
+            n = n + 1;
+        }
+        return;
+    }
+    (*me).m2 = t + 1;
+    let k = if t < 30 { t as f32 / 30.0 } else if t < 60 { 1.0 } else { (90 - t) as f32 / 30.0 };
+    // it blows down and to home base
+    let mut i = 0;
+    while i < FLAMES {
+        let o = obj(FLAME + i);
+        let move_ = (t * 3 + i as i32 * 12 - 96 * whole(t * 3 + i as i32 * 12, 96)) as f32 / 96.0 * k;
+        hang(o, 3.0 * sine((t + 40 * i as i32) as f32 * 0.2) * move_, 12.0 - 12.0 * move_, 98.5 - 5.5 * move_, 0.35 + 2.1 * move_);
+        (*o).alpha = (230.0 - 120.0 * move_) as u8;
+        i = i + 1;
+    }
+    let mut n = 0;
+    while n < 9 {
+        let f = FIELDERS + n * FIELDER;
+        if abs(f32at(f)) < 10.0 * k && f32at(f + 8) > 100.0 - 11.6 * k && f32at(f + 8) < 101.0 && u8at(f + BURNS) == 0 && u8at(f + DOWN) == 0 {
+            burn(n as i32, 1);
+        }
+        n = n + 1;
+    }
+    if t >= 90 {
+        (*me).m1 = 0;
+        (*me).m2 = 0;
+    }
+}
+
+// The sounds in the order of `sounds_of` in app/src/hazards.rs. Every stadium has a sound file of its own, in which its own come behind those of
+// Mario Stadium, in the same group.
 const SOUND_BOUNCE: u32 = 0x3000;
 const SOUND_SHATTER: u32 = 0x3001;
 const SOUND_RING: u32 = 0x3002;
 const SOUND_LIGHTS: u32 = 0x3003;
-const SOUND_WATER: u32 = 0x3004;
-const SOUND_SPLASH: u32 = 0x3005;
-const SOUND_ARROW: u32 = 0x3006;
+
+const SOUND_WATER: u32 = 0x3000;
+const SOUND_SPLASH: u32 = 0x3001;
+const SOUND_ARROW: u32 = 0x3002;
+
+const SOUND_CRACK: u32 = 0x3000;
+const SOUND_NEXT: u32 = 0x3001;
+const SOUND_BARK: u32 = 0x3002;
+const SOUND_CHAIN: u32 = 0x3003;
+const SOUND_HOP: u32 = 0x3004;
+const SOUND_FLY: u32 = 0x3005;
+const SOUND_OUT: u32 = 0x3006;
+const SOUND_WAKE: u32 = 0x3007;
+const SOUND_GONE: u32 = 0x3008;
+const SOUND_IRON: u32 = 0x3009;
+
+const SOUND_THROWN_OFF: u32 = 0x3000;
+const SOUND_BREATH: u32 = 0x3001;
+const SOUND_THROW: u32 = 0x3002;
+const SOUND_KING: u32 = 0x3003;
+const SOUND_LAVA: u32 = 0x3004;
+const SOUND_BOOM: u32 = 0x3005;

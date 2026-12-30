@@ -592,7 +592,7 @@ impl Picture {
                     }
                 }
             }
-            9 => {
+            8 | 9 => {
                 let (from, n, kind) = palette;
                 let one = |v: u16| {
                     if kind == 2 {
@@ -603,11 +603,15 @@ impl Picture {
                     }
                 };
                 let pal: Vec<[u8; 4]> = (0..n).map(|i| one(u16be(b, from + 2 * i))).collect();
-                for (ty, tx) in tiles(w, h, 8, 4) {
-                    for i in 0..32 {
-                        p.put(tx + i % 8, ty + i / 8, pal[b[o] as usize]);
-                        o += 1;
+                // 8: two dots in a byte
+                let (high, dots) = if format == 8 { (8, 2) } else { (4, 1) };
+                for (ty, tx) in tiles(w, h, 8, high) {
+                    for i in 0..8 * high {
+                        let v = b[o + i / dots] as usize;
+                        let v = if dots == 1 { v } else { v >> (4 * (1 - i % 2)) & 15 };
+                        p.put(tx + i % 8, ty + i / 8, *pal.get(v).unwrap_or(&[0; 4]));
                     }
+                    o += 32;
                 }
             }
             _ => return fault(format!("picture format {format}")),

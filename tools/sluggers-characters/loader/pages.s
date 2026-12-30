@@ -11,7 +11,7 @@
 # Seven places of main.dol are hooked. None of them is used by the loader or by Rio's own codes:
 #   on_code   every step of the menu goes through here: chosen, cursor moved
 #   on_frame  once per frame, between reading the controllers and the game's tasks: up, down and L, and the pictures of a page
-#   on_file   every file that the game loads: other entries for the stadium and its moving things. on_things sets up its hazards
+#   on_file   every file that the game loads: other entries for the stadium, its moving things and its sounds. on_things sets up its hazards
 #   on_music  every stream that the game opens: the right part of the music file of Mario Stadium
 #   on_play   the game starts a stream that it has opened: the same once more
 #   on_lights a match gets its lights: at night those of Mario Stadium in the minigames
@@ -137,7 +137,7 @@ on_file:
 	b 9f
 1:	lwz 10,things-tables(12)
 	cmpw 10,11
-	bne 9f
+	bne on_noise                    # things.s: perhaps its sounds
 	mr 24,12                        # entry 0
 	lis 11,LOADS@ha
 	lis 10,on_mario@ha              # what the game does with the things of Mario Stadium

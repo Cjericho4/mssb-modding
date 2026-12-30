@@ -1,5 +1,5 @@
 //! Builds the mod: every character in his own thread, then the pack. Also checks and removes finished mods.
-use crate::baseball;
+use crate::baseball::{self, Entry};
 use crate::body::Builder;
 use crate::bytes::sha;
 use crate::convert::Converter;
@@ -333,9 +333,18 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     let dangers: Vec<&str> =
         if o.hazards && matches!(o.stadiums, Stadiums::Pages(_)) { o.stadiums.list().iter().filter(|s| hazards::has(s)).map(|s| s.name).collect() } else { vec![] };
     space(&o.out, size(versions.len(), if o.music { count } else { 0 }))?;
-    // the sounds of the hazards, together with those of Mario Stadium
-    let noise = if dangers.is_empty() { None } else { Some(sounds::stadium(&b.stadium_sounds()?, &hazards::sounds(&s.archive()?)?)?) };
-    let more = if let Some(n) = &noise { n.len() - b.stadium_sounds()?.len() } else { 0 };
+    // for each stadium the sounds of its hazards, together with those of Mario Stadium. Only one of these files is in memory at a time
+    let mut noise: BTreeMap<&str, Vec<u8>> = BTreeMap::new();
+    if !dangers.is_empty() {
+        let (own, archive) = (b.stadium_sounds()?, s.archive()?);
+        for p in o.stadiums.list().iter().filter(|p| hazards::has(p)) {
+            noise.insert(p.id, sounds::stadium(&own, &hazards::sounds(p, &archive)?)?);
+        }
+    }
+    let more = match noise.values().map(Vec::len).max() {
+        Some(most) => most - b.stadium_sounds()?.len(),
+        None => 0,
+    };
     let Speech { voices, family, edited, changed } = speech(o, &b, &s, more)?;
     let (mut parks, mut music) = (vec![], Vec::with_capacity(if o.music { count * music::SIZE } else { 0 }));
     for (p, night) in &versions {
@@ -459,7 +468,8 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
                 files.push((*file, hazards.map(|h| store.add(&h, &lzss::pack(&h)))));
             }
             let mut p = Pages::new(l, nights, files, things, music, &mut store, (&b, &s))?;
-            p.sounds = noise.as_ref().map(|n| store.raw(n));
+            let noise: BTreeMap<&str, Entry> = noise.iter().map(|(id, n)| (*id, store.raw(n))).collect();
+            p.sounds = versions.iter().map(|v| noise.get(v.0.id).copied()).collect();
             Some(Parks::Pages(p))
         }
     };

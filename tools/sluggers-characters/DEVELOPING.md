@@ -166,7 +166,23 @@ The game has a frame for such things (`stadium_framework.c` in mssb-dtk): a list
 | A fielder in the water | is thrown over | the same |
 | The water | drawn with particles | a column with the picture of the ponds in the adventure |
 
-Sounds: `sounds::stadium` adds them to the sound file of Mario Stadium, with numbers from 0x3000 on.
+Bowser Jr. Playroom (`...KoopaJr`, 0x802F46E4 to 0x802F8558, places 0x802F8598) and Bowser Castle (`...Koopa`, 0x802ED8E0 to 0x802F44F0, places 0x802F4530):
+
+| What | Super Sluggers | Here |
+|---|---|---|
+| Drawings on the floor | a batted ball within 11 m (Chain Chomp) or 10 m (Bullet Bill) and below 1 m, once in a play. 12 frames later it comes, if no fielder has the ball, at the place farthest from the ball | the same |
+| Bullet Bill | rises by 0.3 per frame, a loop of 3.8 m in 60 frames, then 0.3 per frame to where the ball was, but never within 40 degrees of the line to home base | the same |
+| Chain Chomp | waits 30 frames, then 300 frames with 0.2 per frame towards the nearest fielder, 5 degrees to and fro every 12 frames. Turns round in 18 frames at walls and 48 m from home base. Hops with 0.6, gravity 0.05 | the same, with a chain of 8 links |
+| Both | throw fielders over; the ball bounces off with 0.95 of its speed, 0.2 to 0.5. Bullet Bill flies off when he has hit a fielder | the same |
+| Thwomps | six places with two each. The ball goes back; 60 frames cracked, 30 falling apart, 30 until the second one is in front. One at a time. All are back in the next half inning | the same times. How the ten pieces fall is ours |
+| King Bob-omb | his round: 900 frames, 40 m to both sides. If the ball is within 20 m and a fielder within 15 m, he throws after 60 frames: 45 frames of flight, up to 2 m beside the fielder, 48 to 90 m from home base. 240 frames until the next | the same. Of his animations there are three poses |
+| Bob-omb | bounces off walls, lies for 45 frames, explodes for 30 frames, 6 m wide. Fielders push it along; the ball and fire knock it away | the same. The explosion is the picture of the lava |
+| Podoboos | four, if the ball is within 30 m and a fielder within 5 m of where they land. Speed 0.2 to 0.3, upwards 0.95, gravity 0.02. A fire of 5 m for 60 frames, 60 frames until the next | the same, the fire as a flat piece of lava |
+| The statue | awake for 40 of 100 batters in the last inning, 5 less for each inning that is left, at least 15. Who comes within 16 m to both sides and 16 m in front starts it: 30 frames growing, 30 full, 30 less. 24 degrees off the vertical, 20 to both sides, 40 across | the same. The flames are pieces of lava; a glow in the mouth instead of the eyes |
+
+Some models have joints, or no shades of their own because Super Sluggers lights them while it draws. `hazards::posed` puts them into one pose of their animation and gives them their light.
+
+Sounds: `sounds::stadium` adds them to the sound file of Mario Stadium, with numbers from 0x3000 on. Each stadium with hazards has a file of its own, so that only its sounds need sound memory. `loader/things.s` hands it over; it stands at 0x8003AFB8 because `pages.s` has no room left.
 
 ## Holes
 

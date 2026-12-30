@@ -1,9 +1,11 @@
 //! The moving things of Super Sluggers' stadiums that get in the way: Freezies, manholes and so on. A stadium with hazards gets a file of its
 //! own for them: the code, the pictures, and the models. The code is in `loader/hazards`, and knows the models by their order here.
 use crate::bytes::*;
+use crate::clips;
 use crate::fail::*;
-use crate::num::{PI, cos, sin};
+use crate::num::{PI, add, cos, cross, dot, norm, round, scale, sin, sub, unit};
 use crate::park::{self, Object, Tri};
+use crate::rig::{self, Rig};
 use crate::sluggers;
 use crate::sounds::{Archive, Wave};
 use crate::stadium::Stadium;
@@ -18,6 +20,8 @@ enum Model {
     File(usize),
     /// The same, but every object in it is a model of its own.
     Pieces(usize, usize),
+    /// A thing with joints or without shades of its own, at this time of its animation. Only these of its objects.
+    Posed(usize, f64, &'static [usize]),
     /// A column of water, 1 m high. Super Sluggers draws it with particles.
     Water,
 }
@@ -28,6 +32,12 @@ fn models(s: &Stadium, night: bool) -> Option<(usize, Vec<Model>)> {
         "peach-ice-garden" if night => Some((1, vec![File(97), Pieces(99, 14), File(98), File(100)])),
         "peach-ice-garden" => Some((1, vec![File(97), Pieces(99, 14)])),
         "wario-city" => Some((2, vec![File(66), File(70), File(71), Water, File(67), File(72)])),
+        "bowser-jr-playroom" => Some((3, vec![File(160), File(161), File(164), Pieces(165, 10), Posed(162, 0.0, &[0]), File(163), File(167)])),
+        // King Bob-omb: as he flies, before and after a throw. His cup has its propeller for itself
+        "bowser-castle" => {
+            const KING: &[usize] = &[0, 2];
+            Some((4, vec![Posed(59, 0.0, KING), Posed(60, 45.0, KING), Posed(60, 62.0, KING), Posed(59, 0.0, &[1]), Posed(58, 0.0, &[0, 1]), Posed(61, 0.0, &[0]), File(62)]))
+        }
         _ => None,
     }
 }
@@ -35,12 +45,68 @@ pub fn has(s: &Stadium) -> bool {
     models(s, false).is_some()
 }
 
-/// The sounds, in the order of their numbers in the code.
-const SOUNDS: [&str; 7] = ["stpc_bnd_freez", "stpc_br_freez", "stpc_ring", "stpc_switch", "stwa_water", "stwa_manhall_hit", "stwa_ball_accel"];
-pub fn sounds(a: &Archive) -> Res<Vec<Wave>> {
-    SOUNDS.iter().map(|n| a.find(n)).collect()
+/// The sounds of a stadium, in the order of their numbers in the code.
+fn sounds_of(s: &Stadium) -> &'static [&'static str] {
+    match s.id {
+        "peach-ice-garden" => &["stpc_bnd_freez", "stpc_br_freez", "stpc_ring", "stpc_switch"],
+        "wario-city" => &["stwa_water", "stwa_manhall_hit", "stwa_ball_accel"],
+        "bowser-jr-playroom" => {
+            &["stjr_cokkie1", "stjr_cokkie2", "stjr_wan_bark01", "stjr_wan_chainb", "stjr_move", "stjr_killer_fly", "stjr_killer_out", "stjr_solid", "stjr_dis", "bnd_iron_obj"]
+        }
+        "bowser-castle" => &["stkp_bom_out", "stkp_kpfire", "stkp_bomk_fall", "stkp_kpcrown_hit", "stkp_bubble_exp", "bb_bom_exp"],
+        _ => &[],
+    }
+}
+pub fn sounds(s: &Stadium, a: &Archive) -> Res<Vec<Wave>> {
+    sounds_of(s).iter().map(|n| a.find(n)).collect()
 }
 
+/// Super Sluggers lights some things while it draws them, the older game does not. So they get their light here, from above and in front.
+fn lit(objects: &mut [Object]) {
+    // a thing with its own shades has more than one colour besides white
+    for o in objects.iter_mut().filter(|o| o.colours.len() <= 2) {
+        let mut normals = vec![[0.0; 3]; o.points.len()];
+        let corners = |t: &Tri| t.map(|c| c[0] as usize);
+        for p in o.parts.iter().flat_map(|p| &p.tris).map(corners) {
+            let [a, b, c] = p.map(|i| o.points[i]);
+            let n = cross(sub(b, a), sub(c, a));
+            p.iter().for_each(|i| normals[*i] = add(normals[*i], n));
+        }
+        o.colour_format = 0;
+        o.colours = normals
+            .iter()
+            .map(|n| {
+                // up is -y
+                let light = 0.62 + 0.38 * dot(*n, unit([0.3, -0.8, -0.5])) / norm(*n).max(1e-9);
+                let k = |most: f64| round(light.clamp(0.0, 1.0) * most) as u16;
+                (k(31.0) << 11 | k(63.0) << 5 | k(31.0)).to_be_bytes()
+            })
+            .collect();
+        o.parts.iter_mut().flat_map(|p| &mut p.tris).flatten().for_each(|c| c[1] = c[0]);
+    }
+}
+/// A thing with joints, as it stands at a time of its own animation.
+pub fn posed(d: &[u8], time: f64) -> Res<(Vec<Object>, Vec<u8>)> {
+    let m = sluggers::Model::read(d.to_vec())?;
+    let mut rig = Rig::sluggers(&m);
+    // its animation counts the joints as they come in the file
+    rig.joints.iter_mut().enumerate().for_each(|(i, j)| j.id = i as u16);
+    let clip = if at(d, 20) != 0 { clips::read(&d[at(d, 20)..], clips::Game::Sluggers)?.into_iter().next() } else { None };
+    let now = rig.pose(&clip.map(|c| rig::poses(c.at(time))).unwrap_or_default());
+    let moved: Vec<_> = now.iter().zip(&rig.rest).map(|(n, r)| n.then(&r.inverse())).collect();
+    let skins: Vec<usize> = (0..m.meshes.len()).filter(|i| m.meshes[*i].skinned && m.bones.iter().all(|b| b.mesh as usize != *i)).collect();
+    let (mut objects, textures) = park::read_posed(d, false, &skins, |bone, mesh| {
+        let mesh = &m.meshes[mesh];
+        Some(match mesh.skinned {
+            false => mesh.points.iter().map(|p| now[bone].point(*p)).collect(),
+            true => mesh.points.iter().zip(&m.skin).map(|(p, s)| s.iter().fold([0.0; 3], |sum, (b, w)| add(sum, scale(moved[*b].point(*p), *w as f64 / 256.0)))).collect(),
+        })
+    })?;
+    // a highlight comes on top of the picture. As the pictures have no clear parts, the layer would hide what is below
+    objects.iter_mut().flat_map(|o| &mut o.parts).flat_map(|p| p.ops.iter_mut().skip(1)).filter(|op| **op == 1).for_each(|op| *op = 5);
+    lit(&mut objects);
+    Ok((objects, textures))
+}
 /// The picture of the water: that of the ponds in Super Sluggers' adventure.
 const POND: (usize, usize) = (127, 24);
 fn water(disc: &sluggers::Disc) -> Res<(Vec<Object>, Vec<u8>)> {
@@ -92,6 +158,12 @@ pub fn file(s: &Stadium, night: bool, disc: &sluggers::Disc) -> Res<Option<Vec<u
     for m in &list {
         let one = match m {
             File(n) | Pieces(n, _) => park::read(&disc.file(THINGS, *n)?, false)?,
+            Posed(n, time, some) => {
+                let (objects, textures) = posed(&disc.file(THINGS, *n)?, *time)?;
+                // a mark on the ground without a picture is left out
+                let seen = objects.into_iter().filter(|o| o.parts.iter().any(|p| !p.ops.is_empty()));
+                (seen.enumerate().filter(|(i, _)| some.contains(i)).map(|x| x.1).collect(), textures)
+            }
             Water => water(disc)?,
         };
         let sum = match all {
@@ -152,6 +224,6 @@ mod tests {
     #[test]
     fn only_some_stadiums_have_hazards() {
         let with: Vec<&str> = crate::stadium::ALL.iter().filter(|s| has(s)).map(|s| s.id).collect();
-        assert_eq!(with, ["wario-city", "peach-ice-garden"]);
+        assert_eq!(with, ["bowser-castle", "wario-city", "peach-ice-garden", "bowser-jr-playroom"]);
     }
 }
