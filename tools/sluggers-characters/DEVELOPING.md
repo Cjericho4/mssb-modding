@@ -2,7 +2,7 @@
 
 For people who want to change or check the program. How to use it is in `GUIDE.md` and `AGENTS.md`.
 
-**Contents:** [Overview](#overview) · [The code](#the-code) · [File formats](#file-formats) · [Voices](#voices) · [Holes](#holes) · [Recipes](#recipes) · [The same result everywhere](#the-same-result-everywhere) · [Opening discs](#opening-discs) · [The window](#the-window) · [Build and release](#build-and-release) · [What is not our own work](#what-is-not-our-own-work) · [Tests so far](#tests-so-far) · [Open points](#open-points)
+**Contents:** [Overview](#overview) · [The code](#the-code) · [File formats](#file-formats) · [Voices](#voices) · [Holes](#holes) · [Recipes](#recipes) · [The same result everywhere](#the-same-result-everywhere) · [Opening discs](#opening-discs) · [The window](#the-window) · [Other versions](#other-versions) · [Build and release](#build-and-release) · [What is not our own work](#what-is-not-our-own-work) · [Tests so far](#tests-so-far) · [Open points](#open-points)
 
 ## Overview
 
@@ -35,6 +35,7 @@ All in `app/src`.
 |---|---|
 | `main` | command line, help, exit codes |
 | `server`, `app/ui` | the window |
+| `update` | other versions of the program: the list on GitHub, the download, the change. The only part that goes online |
 | `fail` | the four kinds of errors and their exit codes |
 | `image` | reads disc images and Dolphin's RVZ |
 | `dolphin` | finds and runs the person's DolphinTool, owns the temporary folder |
@@ -253,6 +254,18 @@ The program serves one page on `127.0.0.1`, on a free port, and opens the browse
 Long work runs in a thread; the page asks `/api/job` five times a second. The program ends with *Quit*, or after two hours without use.
 
 The idea comes from Park Editor in the same repository.
+
+## Other versions
+
+`update.rs` reads the list of releases of this repository with the `curl` of the system, so there is no network library in the program. It takes only what fits all of this:
+
+- the tag is `sluggers-characters-VERSION`, with three numbers;
+- the file is `MSSB-Sluggers-DLC-VERSION-Windows.zip`, `-Mac.tar.gz` or `-Linux.tar.gz`. The versions 2 and 3 have other names, on purpose: they are older than 1.0.0;
+- GitHub gives a SHA-256 for it.
+
+**So a release must keep these names, and its number must be higher than all before.** The tick *pre-release* on GitHub makes it a "test build" in the window; without it, it is a "finished release".
+
+The archive is checked, only known names are taken out of it, and the new program has to say its version before it takes the place of the old one. The old one becomes `NAME~old` and is deleted by the next start. The texts beside the program are replaced only if `AGENTS.md` there is that of the running version.
 
 ## Build and release
 

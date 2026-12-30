@@ -43,5 +43,6 @@ pub mod stadium;
 pub mod strips;
 pub mod table;
 pub mod thin;
+pub mod update;
 pub mod view;
 pub mod workers;

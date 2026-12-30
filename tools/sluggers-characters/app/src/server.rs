@@ -1,6 +1,6 @@
 //! The window: a page in the browser, served by this program to this computer only.
 use crate::fail::*;
-use crate::{dolphin, edited, export, make, names, picks, sluggers, stadium, workers};
+use crate::{dolphin, edited, export, make, names, picks, sluggers, stadium, update, workers};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -41,6 +41,13 @@ struct Server {
     key: String,
     job: Arc<Mutex<Job>>,
     called: Mutex<Instant>,
+    /// Where this program is. After an update, the system may give another answer.
+    program: Option<PathBuf>,
+    /// The versions that GitHub has, as the window has seen them.
+    versions: Mutex<Vec<update::Release>>,
+    /// Look for a newer version at the start?
+    updates: bool,
+    show: bool,
 }
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -49,8 +56,8 @@ fn text<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("").trim()
 }
 
-/// Opens the window and stays until nobody has used it for two hours.
-pub fn open(port: u16, show: bool) -> Res<()> {
+/// Opens the window and stays until nobody has used it for two hours. `show`: in the browser. `updates`: the window looks for a newer version.
+pub fn open(port: u16, show: bool, updates: bool) -> Res<()> {
     let cannot = |e: std::io::Error| Fail::Write(format!("Cannot open the window: {e}"));
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(cannot)?;
     let host = listener.local_addr().map_err(cannot)?.to_string();
@@ -61,7 +68,11 @@ pub fn open(port: u16, show: bool) -> Res<()> {
     if show {
         start(&url);
     }
-    let server = Arc::new(Server { host, key, job: Arc::default(), called: Mutex::new(Instant::now()) });
+    let program = std::env::current_exe().ok();
+    if let Some(p) = &program {
+        update::tidy(p);
+    }
+    let server = Arc::new(Server { host, key, job: Arc::default(), called: Mutex::new(Instant::now()), program, versions: Mutex::default(), updates, show });
     let watch = server.clone();
     std::thread::spawn(move || {
         loop {
@@ -290,9 +301,47 @@ impl Server {
             Ok(r)
         })
     }
+    /// Puts another version in the place of this one. Which file that is, the window does not say: it stands in the list.
+    fn update(&self, version: &str) -> Res<Value> {
+        let Some(r) = lock(&self.versions).iter().find(|r| r.name() == version).cloned() else { return input("Look for the versions again, please.") };
+        let Some(program) = self.program.clone() else { return fault("the program does not know where it is") };
+        self.work(move |say| {
+            let archive = update::download(&r, say)?;
+            if !say(1, 1, "Putting it in place") {
+                return Err(Fail::Stopped);
+            }
+            update::put(&program, &archive, &r.name())?;
+            Ok(json!({"kind": "update", "version": r.name()}))
+        })
+    }
+    fn restart(&self) -> Res<Value> {
+        let want = lock(&self.job).result.as_ref().filter(|r| r["kind"] == "update").map(|r| text(r, "version").to_owned());
+        let (Some(want), Some(program)) = (want, self.program.clone()) else { return input("There is no new version in place.") };
+        let (args, more): (&[&str], &[&str]) = (if self.show { &[] } else { &["--no-open"] }, if self.updates { &[] } else { &["--no-updates"] });
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            if let Err(e) = update::restart(&program, &want, args, more) {
+                eprintln!("STOP: {e}");
+                std::process::exit(e.code());
+            }
+        });
+        Ok(Value::Null)
+    }
     fn call(&self, url: &str, v: &Value) -> Res<Value> {
         Ok(match url {
-            "/api/begin" => begin(),
+            "/api/begin" => {
+                let mut b = begin();
+                b["updates"] = self.updates.into();
+                b
+            }
+            "/api/versions" => {
+                let all = update::list()?;
+                let answer = json!({"page": update::PAGE, "versions": all.iter().map(update::Release::json).collect::<Vec<_>>()});
+                *lock(&self.versions) = all;
+                answer
+            }
+            "/api/update" => self.update(text(v, "version"))?,
+            "/api/restart" => self.restart()?,
             "/api/browse" => browse(text(v, "path"))?,
             "/api/check" => check(v),
             "/api/export" => self.export(v)?,

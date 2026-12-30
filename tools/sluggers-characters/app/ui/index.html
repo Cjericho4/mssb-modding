@@ -12,8 +12,15 @@
 <header>
   <h1>MSSB + Sluggers DLC</h1>
   <span id="version"></span>
+  <button id="versions">Versions</button>
   <button id="quit">Quit</button>
 </header>
+<div id="update" role="status" hidden>
+  <p id="update-text"></p>
+  <button id="update-go" class="main small">Update</button>
+  <a id="update-page" target="_blank" rel="noopener noreferrer">What is new</a>
+  <button id="update-later" class="small">Later</button>
+</div>
 <main>
   <section aria-labelledby="h1">
     <h2 id="h1">Your discs</h2>
@@ -128,6 +135,7 @@
 </div>
 <p id="message" role="alert" hidden></p>
 <dialog id="result" aria-labelledby="result-title"></dialog>
+<dialog id="others" aria-labelledby="others-title"></dialog>
 <dialog id="chooser" aria-labelledby="chooser-title">
   <h2 id="chooser-title"></h2>
   <form id="go"><input id="where" type="text" aria-label="Folder" autocomplete="off" spellcheck="false"><button>Open</button></form>

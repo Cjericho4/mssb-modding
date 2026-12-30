@@ -7,7 +7,7 @@ One program for the characters of Mario Super Sluggers (Wii, USA), from your own
 
 Until version 3.1.0 it was called Sluggers Characters. Version 1.0 is newer than those. The file was called `sluggers-characters` up to 1.0, and is `MSSB + Sluggers DLC` now.
 
-It is one file for Windows, macOS or Linux. Start it, and its window opens in your browser. Choose your two disc images and the characters. It works without internet, and nothing leaves your computer.
+It is one file for Windows, macOS or Linux. Start it, and its window opens in your browser. Choose your two disc images and the characters. It works without internet, and nothing about you or your discs leaves your computer. At the start it asks GitHub if there is a newer version; `--no-updates` switches that off.
 
 A Wii disc is encrypted. The program does not contain what unlocks it: your own Dolphin does that part, or you convert the image to `.rvz` in Dolphin first. See part 3 of the guide.
 

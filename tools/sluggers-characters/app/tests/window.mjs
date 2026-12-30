@@ -42,7 +42,7 @@ const printed = (stream, pattern) => new Promise((yes, no) => {
 
 const errors = [];
 try {
-  const app = start(program, ['--no-open'], { env: { ...process.env, HOME: home, USERPROFILE: home } });
+  const app = start(program, ['--no-open', '--no-updates'], { env: { ...process.env, HOME: home, USERPROFILE: home } });
   const url = await printed(app.stdout, /http:\/\/\S+/);
   const browser = start(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${join(folder, 'profile')}`, '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--no-sandbox', 'about:blank']);
   const debug = new URL(await printed(browser.stderr, /ws:\/\/\S+/));
@@ -101,6 +101,8 @@ try {
   assert.equal(seen.ticked, true, 'clips, sounds, hitboxes and voices are not left out unless somebody says so');
   assert.equal(seen.edited, false, 'edited sounds are used only if somebody says so');
 
+  // started like this, it does not look for a newer version
+  assert.deepEqual(await run(() => [document.getElementById('update').hidden, document.getElementById('versions').disabled]), [true, false]);
   // the buttons for the list
   for (const [id, text] of [['pick-all', '77 chosen'], ['pick-none', 'Nobody chosen'], ['pick-mod', '17 chosen']]) {
     assert.equal(await run(`() => { document.getElementById('${id}').click(); return document.getElementById('count').textContent; }`), text);

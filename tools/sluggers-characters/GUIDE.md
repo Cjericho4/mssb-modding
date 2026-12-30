@@ -35,6 +35,15 @@ Windows and macOS may warn that they do not know the program, because it is not 
 
 It takes seconds, not minutes. The sounds always come along; *With the sounds* is ticked at the start. Take the tick away if you want the models alone.
 
+**Newer versions:** at each start, the program asks GitHub if there is a newer version. If so, a line at the top says it: *Update* puts the new version in the place of the old one and opens it, *Later* leaves everything as it is. Nothing is downloaded without your click. *Versions*, at the top right, lists all versions since 1.0, also to go back to an earlier one.
+
+- A **test build** is an early version that few people have tried. A **finished release** is one that the creator recommends to everybody.
+- Another version can have another match code. For a game online, all of you need the same version, and build the mod again.
+- Your discs, mods, exported files and edited sounds stay as they are.
+- Version 1.0 has neither the line nor the list. If you go back to it, you get newer versions only by hand, from https://github.com/Cjericho4/mssb-modding/releases . The version that you had stays beside it, as a file with `~old` in its name.
+- The download has to come from there and must have the checksum that GitHub shows for it. Otherwise nothing is changed.
+- To keep the program offline, start it with `--no-updates`.
+
 ## 3. The Wii disc is locked
 
 The data on a Wii disc is encrypted, and this program does not contain what unlocks it. Your own Dolphin does. There are two ways:
@@ -274,6 +283,7 @@ How the mod works inside: https://mssb.coltonjbradshaw.com/custom-characters/tec
 
 ## 9. What stays on your computer
 
+- Everything about you, your discs and your mods. The program only asks GitHub for the list of its own versions, see part 2. GitHub sees your IP address then, as every website does.
 - The exports and the mod, in the folders that you chose. At the start these are `Blender files` and `Custom characters` in `MSSB + Sluggers DLC` in your home folder. Up to version 1.0 that folder was called `Sluggers Characters`. The program leaves it as it is.
 - While the Wii disc is open: a folder `sluggers-characters-temporary` in the same place. It is deleted at the end, also after an error, after *Stop* and after Ctrl+C. Only a crash or a power failure can leave it there. The next run in that folder deletes it, and you may delete it yourself.
 - No settings, no lists of your files, nothing in the browser, nothing in the system.
