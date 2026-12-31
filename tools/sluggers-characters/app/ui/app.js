@@ -7,7 +7,7 @@ const good = { sluggers: false, baseball: false };
 // what is still in the folder that the program used up to version 1.0
 const old = { mod: '', exports: '' };
 let usual = '';
-let all = [], busy = false, gone = false;
+let all = [], busy = false, gone = false, byHand = false;
 
 async function call(what, input = {}) {
   let r;
@@ -246,22 +246,81 @@ const kind = v => v.test ? 'test build' : 'finished release';
 const outside = (text, href) => make('a', text, { href, target: '_blank', rel: 'noopener noreferrer' });
 async function change(v) {
   if (busy) throw new Error('Something is running.');
-  const warn = [`Put version ${v.version} (${kind(v)}, ${v.date}) in the place of this one? ${(v.size / 1e6).toFixed(1)} MB from GitHub.`,
+  const warn = [`${byHand ? `Get version ${v.version}` : `Put version ${v.version}`} (${kind(v)}, ${v.date})${byHand ? ' with your browser' : ' in the place of this one'}? ${(v.size / 1e6).toFixed(1)} MB from GitHub.`,
     'Another version can have another match code. Everybody in an online game needs the same version, and builds the mod again.'];
-  if (!v.updater) warn.push(`Version ${v.version} cannot look for other versions. From there, you get a newer one only by hand, from GitHub. The version that you have now stays beside it, as a file with ~old in its name.`);
-  warn.push('Your discs, mods and exported files stay as they are.');
+  if (!v.updater) warn.push(`Version ${v.version} cannot look for other versions. From there, you get a newer one only by hand, from GitHub. The version that you have now stays${byHand ? ' where it is' : ' beside it, as a file with ~old in its name'}.`);
+  warn.push(byHand ? 'This program closes, and your browser downloads the new version. You unpack it and start it. This version stays as it is until you delete it. Your discs, mods and exported files stay too.' : 'The program closes, changes itself and starts again. This page shows how it goes. If something is in the way, you get your version back. Your discs, mods and exported files stay as they are.');
   if (!confirm(warn.join('\n\n'))) return;
   $('others').close();
   try {
-    await call('update', { version: v.version });
-    await follow(`Getting version ${v.version}`);
+    const r = await call('update', { version: v.version });
+    if (byHand) return fetched(v, r);
   } catch (e) {
-    if (e.message !== 'Stopped.') result('Nothing was changed', [make('p', e.message), outside('Download it yourself from GitHub', v.page)]);
+    result('Nothing was changed', [make('p', e.message), outside('Download it yourself from GitHub', v.page)]);
     return;
   }
-  await call('restart');
+  await changing(v.version);
+}
+/** On Windows: the program is closed, the browser has the new version. */
+function fetched(v, r) {
   gone = true;
-  document.body.replaceChildren(make('main', `Version ${v.version} opens in a new tab. You can close this one.`));
+  const card = make('section', '', { className: 'card changing' }), page = make('main'), list = make('ol'), links = make('p');
+  for (const s of ['Wait until the download is finished.', 'Right-click the .zip file, choose "Extract All", and pick a folder of your own.', 'Start "MSSB + Sluggers DLC" in the new folder.', 'Build the mod again if the new version has another match code. The release page says so.', 'When all of it works, you can delete the folder of the old version.']) list.append(make('li', s));
+  links.append(outside('Download again', r.url), ' \u00b7 ', outside('Release page', r.page));
+  card.append(make('h2', `Your browser downloads version ${v.version}`), make('p', 'This program is closed. It stays where it is, so nothing is lost.', { className: 'state good' }), list, links,
+    make('strong', 'If Windows warns you'), make('p', 'The program has no signature yet, so Windows may say "Windows protected your PC" or call the file unknown. Look at the release page first. If you trust it, "More info" and "Run anyway" start it. If Windows calls it a virus, or if you are not sure, keep the version that you have and ask on the release page.'));
+  page.append(card);
+  document.body.replaceChildren(page);
+}
+/** Shows the change to another version. Meanwhile a helper answers at this address, see change.rs. */
+async function changing(version) {
+  gone = true;
+  const steps = { close: 'The program closes', get: 'Download', place: 'Put it in place', watch: 'Start it, and see if your system lets it run' };
+  const card = make('section', '', { className: 'card changing' }), page = make('main');
+  page.append(card);
+  document.body.replaceChildren(page);
+  const end = (...what) => card.replaceChildren(...what);
+  let shown = '', silent = 0;
+  for (;; await new Promise(r => setTimeout(r, 400))) {
+    let j;
+    try {
+      j = await call('step');
+      silent = 0;
+    } catch (e) {
+      // while one program ends and the other begins, nobody answers
+      if (++silent < 60) continue;
+      return end(make('h2', 'The program does not answer'), make('p', 'Please start it yourself, from the folder where it was. If it is not there, a virus scanner may have taken it.'), make('p', e.message, { className: 'bad' }));
+    }
+    if (j.finished) {
+      return end(make('h2', j.kept ? 'Your version is running again' : `Version ${version} is running`), make('p', 'It opened in a new tab. You can close this one.'));
+    }
+    if (j.snag) {
+      if (shown === 'snag') continue;
+      shown = 'snag';
+      const row = make('div', '', { className: 'end' }), press = what => run(async e => {
+        if (what !== 'settings') row.querySelectorAll('button').forEach(b => { b.disabled = true; });
+        await call(what);
+        if (what === 'again') shown = '';
+      });
+      if (j.snag.settings) row.append(make('button', j.snag.settings, { onclick: press('settings') }));
+      row.append(make('button', 'Try again', { onclick: press('again') }), make('button', 'Keep my version', { className: 'main', onclick: press('keep') }));
+      const list = make('ol');
+      j.snag.steps.forEach(s => list.append(make('li', s)));
+      end(make('h2', j.snag.title), make('p', j.snag.text), make('p', 'Your version is in its place again. Nothing is lost.', { className: 'state good' }), ...j.snag.steps.length ? [make('strong', 'What you can do'), list] : [], outside(`Release page of version ${version}`, j.page), row);
+      continue;
+    }
+    if (shown !== 'steps') {
+      shown = 'steps';
+      const list = make('ol', '', { className: 'steps' });
+      for (const k in steps) list.append(make('li', steps[k], { id: 'step-' + k }));
+      end(make('h2', `Changing to version ${version}`), list, make('progress', '', { id: 'step-bar' }), make('p', '', { id: 'step-note' }), make('button', 'Stop', { id: 'step-stop', className: 'small', onclick: run(() => call('stop')) }));
+    }
+    const names = Object.keys(steps), at = names.indexOf(j.step);
+    names.forEach((k, i) => { $('step-' + k).className = i < at ? 'done' : i === at ? 'now' : ''; });
+    if (j.of) { $('step-bar').max = j.of; $('step-bar').value = j.done; } else $('step-bar').removeAttribute('value');
+    $('step-note').textContent = j.step === 'get' && j.of ? `${(j.done / 1e6).toFixed(1)} of ${(j.of / 1e6).toFixed(1)} MB` : j.step === 'watch' ? `It opens in a new tab, and you can use it there. This page checks ${j.of} seconds long that nothing takes it away: ${j.done} of ${j.of}.` : 'Please leave this page open.';
+    $('step-stop').hidden = j.step === 'watch';
+  }
 }
 $('versions').onclick = run(async () => {
   $('versions').disabled = true;
@@ -298,6 +357,9 @@ $('pick-none').onclick = () => choose(() => false);
 window.addEventListener('beforeunload', e => { if (busy && !gone) e.preventDefault(); });
 run(async () => {
   const v = await call('begin');
+  // loaded again during a change
+  if (v.changing) return changing(v.changing);
+  byHand = v.by_hand;
   $('version').textContent = 'version ' + v.version;
   const lists = ['list-mod', 'list-rest', 'list-unused'].map($);
   all = v.characters;

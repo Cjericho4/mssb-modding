@@ -7,6 +7,9 @@ pub mod adpcm;
 pub mod baseball;
 pub mod body;
 pub mod bytes;
+// only for Mac and Linux: on Windows the browser gets another version, see update.rs
+#[cfg(unix)]
+pub mod change;
 pub mod clips;
 pub mod codes;
 pub mod container;

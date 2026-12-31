@@ -121,7 +121,7 @@ The two discs may be given in either order. Options: `--edited-sounds FOLDER` (s
 {"ok": true, "folder": "MOD", "match_code": "0DDE480C", "characters": [...], "new_hitboxes": true, "own_voices": true, "edited_sounds": [], "notes": [], "differs_from_reference": [], "warnings": [], "exit_code": 0}
 ```
 
-Version 2.1.0 gives `0DDE480C`, unless edited sounds are used. Mods of older versions do not play together with it: everybody has to build again. `warnings` names a Gecko code in Rio that would stop the game: tell your human.
+The versions 2.1.0 and 2.1.1 give `0DDE480C`, unless edited sounds are used. Mods of older versions do not play together with it: everybody has to build again. `warnings` names a Gecko code in Rio that would stop the game: tell your human.
 
 If `differs_from_reference` is not empty, this computer got other results than the makers of the program. Playing alone is fine. Report it, and do not use it online unless the match codes are equal.
 

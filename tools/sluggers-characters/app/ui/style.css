@@ -92,3 +92,9 @@ a { color: var(--ice); }
 .versions > div > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .mark { font-size: 13px; border-radius: 4px; padding: 1px 8px; background: var(--rule); }
 .mark.done { background: var(--good); color: #fff; }
+.changing { max-width: 640px; width: 100%; margin: 24px auto; }
+.changing li { margin: 6px 0; }
+.changing .end { width: 100%; }
+.steps li { color: var(--ink-2); }
+.steps .now { color: var(--ink); font-weight: 600; }
+.steps .done { color: var(--good); }

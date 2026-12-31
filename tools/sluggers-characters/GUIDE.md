@@ -35,13 +35,18 @@ Windows and macOS may warn that they do not know the program, because it is not 
 
 The exports take seconds, the mod a few minutes. The sounds always come along; *With the sounds* is ticked at the start. Take the tick away if you want the models alone.
 
-**Newer versions:** at each start, the program asks GitHub if there is a newer version. If so, a line at the top says it: *Update* puts the new version in the place of the old one and opens it, *Later* leaves everything as it is. Nothing is downloaded without your click. *Versions*, at the top right, lists all versions since 1.0, also to go back to an earlier one.
+**Newer versions:** at each start, the program asks GitHub if there is a newer version. If so, a line at the top says it: *Update* gets it, *Later* leaves everything as it is. Nothing is downloaded without your click. *Versions*, at the top right, lists all versions since 1.0, also to go back to an earlier one.
 
 - A **test build** is an early version that few people have tried. A **finished release** is one that the creator recommends to everybody.
 - Another version can have another match code. For a game online, all of you need the same version, and build the mod again.
 - Your discs, mods, exported files and edited sounds stay as they are.
-- Version 1.0 has neither the line nor the list. If you go back to it, you get newer versions only by hand, from https://github.com/Cjericho4/mssb-modding/releases . The version that you had stays beside it, as a file with `~old` in its name.
-- The download has to come from there and must have the checksum that GitHub shows for it. Otherwise nothing is changed.
+- **On Windows,** *Update* closes the program, and your browser downloads the new version. Unpack it into a folder of your own and start it there. The version that you had stays where it is until you delete it.
+- **Why not by itself on Windows?** The program has no signature yet. When 2.0.0 put 2.1.0 in place by itself, Windows Defender called it `Bearfoos.A!ml`, a guess and not a known virus, and deleted it. If your program is gone after such an update, download it again from the release page.
+- **Windows may warn you at the first start.** Look at the release page first. If Windows calls the file a virus, or if you are not sure, keep the version that you have and ask there.
+- **On a Mac and on Linux,** the program closes, the page shows each step, and the new version starts by itself. A small helper does the work: a copy of your version, with `~update` in its name. For 30 seconds it watches whether your system lets the new version run. If something is in the way, you get your version back, and the page says what you can do.
+- Version 1.0 has neither the line nor the list. If you go back to it, you get newer versions only by hand, from https://github.com/Cjericho4/mssb-modding/releases . On a Mac and on Linux, the version that you had stays beside it, with `~old` in its name.
+- **Windows, 2.0.0 and 2.1.0:** they do not show versions after 2.1.0, on purpose, because they would put them in place by themselves.
+- The address of a download is always that of our releases. On a Mac and on Linux, the program also compares the checksum with the one that GitHub shows; otherwise nothing is changed.
 - To keep the program offline, start it with `--no-updates`.
 
 ## 3. The Wii disc is locked
@@ -226,7 +231,7 @@ All ten stadiums of Super Sluggers are in the mod. Building took a minute and a 
 
 The normal entry still starts the normal game.
 
-**With friends:** everybody builds from their own discs with the same version. The mod is always the same then, and so is the **match code** that the program shows: `0DDE480C` for version 2.1.0. Only edited sounds make another one, and then everybody needs the same ones, see part 4.
+**With friends:** everybody builds from their own discs with the same version. The mod is always the same then, and so is the **match code** that the program shows: `0DDE480C` for the versions 2.1.0 and 2.1.1. Only edited sounds make another one, and then everybody needs the same ones, see part 4.
 
 **Version 2.1 does not play together with 2.0,** because *Random* and several hazards work in another way. Everybody has to build again.
 
@@ -302,6 +307,8 @@ How the mod works inside: https://mssb.coltonjbradshaw.com/custom-characters/tec
 - Rio itself remembers the folder that you add to its *Paths*, until you remove it there.
 
 ## 10. What was tested
+
+**Version 2.1.1:** on Windows 11, another version by the browser. On Linux (Ubuntu in Windows), the change from 2.1.1 to 2.0.0 from GitHub, with the page asked by a script. On a Mac, only the automatic tests on GitHub's computers. The mod is the one of 2.1.0.
 
 **Version 2.1.0, on Windows 11 with real discs,** in Project Rio, offline: the mod was built with everything and has the match code `0DDE480C`. Mostly in plays that a script set up: *Random* for teams and stadiums with all settings, the three settings on the page *Mods*, the changed hazards, home runs into the train, and Donkey Kong's drums, also in recordings of the sound. The score no longer flickers. Some of it was also played by clutch. Not tested: online games, whole games, split screen, a replay while the ship leans, and real discs on a Mac or on Linux with this version. The window for choosing files was only tried on Windows.
 
