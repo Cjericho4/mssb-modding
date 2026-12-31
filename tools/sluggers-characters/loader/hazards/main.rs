@@ -157,7 +157,8 @@ const PARK_FILE: u32 = 0x8036_E54C;
 const CAMERAS: u32 = 0x803C_639C;
 const LOGIC: u32 = 0x8089_298C;
 const AT_BAT: u32 = LOGIC + 4; // the team
-const BATTER: u32 = LOGIC + 0xDC; // per team
+const SIDE: u32 = LOGIC + 0xC; // 0 the away team is at bat, 1 the home team
+const BATTER: u32 = LOGIC + 0xDC; // away, home
 const STATUS: u32 = LOGIC + 0x11E; // 0 before a play, 1 at bat, 2 the ball is live
 const FIELDERS: u32 = 0x8088_F368;
 const FIELDER: u32 = 0x268;
@@ -259,7 +260,8 @@ const NIGHT: u32 = 0x100;
 /// Object 0 of every stadium: it shows nothing and notices when a play, a batter or a half inning begins.
 unsafe fn begin(o: *mut Obj) -> i32 {
     let (status, team) = (u8at(STATUS) as i32, i32at(AT_BAT));
-    let batter = i32at(BATTER + 4 * team as u32) + 1;
+    // the batters stand in the order away, home, but the teams in the order of the players
+    let batter = i32at(BATTER + 4 * u32at(SIDE)) + 1;
     let before = (*o).state;
     (*o).state = status + 1;
     if status != 0 || before == 1 {
