@@ -31,6 +31,13 @@ use texts::*;
 //@ DCStoreRange 0x8006E8C4
 //@ ICInvalidateRange 0x8006E94C
 //@ mainMenu 0x80640FC4
+//@ randRangeInclusive 0x80042BF0
+//@ isCharacterUnlocked 0x80024C04
+//@ setVariantsSelected 0x80067B40
+//@ charGrid_setSlotTeam 0x800506E8
+//@ fillByClass 0x8064E294
+//@ fillAny 0x8064EB34
+//@ fillByChemistry 0x8064ED48
 extern "C" {
     fn drawTextGroup(group: u32);
     fn DrawText(block: u32);
@@ -43,7 +50,16 @@ extern "C" {
     fn DCStoreRange(at: u32, size: u32);
     fn ICInvalidateRange(at: u32, size: u32);
     fn mainMenu();
-    /// Written by pack.rs: how many characters have colours, then the address of each one's rule.
+    fn randRangeInclusive(from: i32, to: i32) -> i32;
+    fn isCharacterUnlocked(id: u32) -> u32;
+    fn setVariantsSelected(side: u32, id: u32, on: u32);
+    fn charGrid_setSlotTeam(player: u32, id: u32, on: u32);
+    fn fillByClass(side: u32);
+    fn fillAny(side: u32);
+    fn fillByChemistry(side: u32);
+    /// Written by pack.rs, at the same place as `behind`: a jump to `page` in page.c. 2, 4, 5 = put the stand-ins in place, 3 = take them out.
+    fn loader(what: u32, registers: u32, table: u32);
+    /// Written by pack.rs: that jump, the loader's table, its state, how many characters have colours, then the address of each one's rule.
     static behind: u32;
 }
 
@@ -535,6 +551,342 @@ unsafe fn no_hazards() {
         i = i + 1;
     }
 }
+// ---- R on Select Ball Park ----
+/// The game lets its cursor jump a few times, over the six places that are shown. When that starts, we choose the page, day or night, and
+/// with or without hazards. pages.s then loads the pictures, and keeps the cursor off the empty places of a page.
+const ROLLING: u32 = 0x803C_BCD8;
+const ROLLED: u32 = RULE + 5; // 1 = we have chosen for this one
+const READER: u32 = 0x803C_66B0; // +0xD5D 1 = nothing is being read, +0xD64 what was read last
+const WANTED: u32 = WHICH + 1; // 1 + the page that pages.s shall show, those at night behind those in the day
+const COUNT: u32 = TABLES + 4; // places with a stadium on the new pages, and behind it: the number of these pages
+unsafe fn random_park() {
+    if r8(ROLLING) == 0 {
+        w8(ROLLED, 0);
+        return;
+    }
+    if r8(ROLLED) != 0 || r32(PARK) != 0x06CF_D000 || r8(READER + 0xD5D) != 1 {
+        return;
+    }
+    w8(ROLLED, 1);
+    // every stadium is as likely as the others
+    let place = randRangeInclusive(0, 5 + r8(COUNT) as i32) as u32;
+    let mut page = 0;
+    let mut end = 6;
+    while place >= end {
+        page = page + 1;
+        end = end + 6;
+    }
+    let dark = if r8(NIGHTS) == 0 { 0 } else { randRangeInclusive(0, 1) as u32 };
+    w32(SWITCH, if randRangeInclusive(0, 1) == 0 { 0 } else { OFF });
+    if page != r8(WHICH) || dark != r8(DARK) {
+        w32(READER + 0xD64, 0); // so it does not take the last pictures for the new ones
+        w8(WANTED, 1 + page + if dark != 0 { r8(COUNT + 1) + 1 } else { 0 });
+    }
+}
+
+// ---- a random team ----
+// The game knows three ways, one of them each time: by chemistry with the captain, anybody, or two of each class. They stay, but we choose who:
+// the new characters too, and what the page "Mods" allows. First a character, then one of his colours that may be picked, so somebody
+// with five colours is not more likely.
+const STATIC: u32 = 0x8034_E9A0;
+const PICKS_AT: u32 = 0x803C_6726; // 9 for each side
+const MARKS: u32 = 0x803C_675C; // the number of the new character, or 0
+const WITH_CAPTAIN: u32 = 0x803C_674A; // the chemistry
+const TAKEN: u32 = STATIC + 0x4757;
+const COLOURS: u32 = 0x800F_E93C; // nine groups of five, 255 = none
+const NONE: u32 = 255;
+const DUPLICATES: u32 = 0x8006_7BAC; // the Gecko code for duplicates changes this instruction
+/// Who may be picked: his character, his ID or 64 + the number of a new one, his class, his chemistry with the captain.
+const WHO: u32 = 80;
+#[inline(always)]
+unsafe fn tab() -> u32 { r32(&raw const behind as u32 + 4) }
+#[inline(always)]
+unsafe fn state() -> u32 { r32(&raw const behind as u32 + 8) }
+unsafe fn new_one(k: u32) -> u32 { tab() + r32(tab() + 20) + 0xC0 * (k - 1) }
+unsafe fn row(id: u32) -> u32 { STATIC + 0xA0 * id }
+/// The first colour of a character of the older game, or himself.
+#[inline(never)]
+unsafe fn first(id: u32) -> u32 {
+    let mut i = 0;
+    while i < 45 {
+        if r8(COLOURS + i) == id {
+            let mut g = 0;
+            while g + 5 <= i {
+                g = g + 5;
+            }
+            return r8(COLOURS + g);
+        }
+        i = i + 1;
+    }
+    id
+}
+/// The same number for all colours of a character.
+#[inline(never)]
+unsafe fn character(who: u32) -> u32 {
+    if who < 64 {
+        return first(who);
+    }
+    let d = new_one(who - 64);
+    let group = r8(d + 5);
+    if group == 0 {
+        who
+    } else if r8(d) == 6 && r8(RULE) == 0 && r8(ONE_YOSHI) != 0 {
+        6
+    } else {
+        128 + group
+    }
+}
+/// Who stands there, as above, or NONE.
+#[inline(never)]
+unsafe fn picked(side: u32, i: u32) -> u32 {
+    let (id, mark) = (r8(PICKS_AT + 9 * side + i), r8(MARKS + 9 * side + i));
+    if id >= 54 {
+        NONE
+    } else if mark != 0 && mark <= r32(tab() + 4) && r8(new_one(mark)) == id {
+        64 + mark
+    } else {
+        id
+    }
+}
+/// Under the cursor of the other side.
+unsafe fn under(side: u32) -> u32 {
+    let work = (r16(0x8064_F6C6) << 16) + r16(0x8064_F6CA) - ((r16(0x8064_F6CA) & 0x8000) << 1);
+    let cursors = (r16(0x8064_D44A) << 16) + r16(0x8064_D452) - ((r16(0x8064_D452) & 0x8000) << 1);
+    if r8(work + 0x41 + side) == 0 {
+        return NONE;
+    }
+    let mark = r8(state() + 8 + side);
+    if mark != 0 { 64 + mark } else { r32(cursors + 0x20 + 4 * side) }
+}
+#[inline(never)]
+unsafe fn allowed(who: u32, side: u32, other: u32) -> bool {
+    if who < 64 && isCharacterUnlocked(who) == 0 || who == other {
+        return false;
+    }
+    let free = r32(DUPLICATES) != 0x98A3_4757; // then only nobody twice in this team
+    let one = if r8(RULE) == 0 { true } else { r8(RULE) == 1 && who < 64 }; // only one colour
+    let mine = character(who);
+    let mut i = 0;
+    while i < 18 {
+        let (s, k) = if i < 9 { (0, i) } else { (1, i - 9) };
+        if s == side || !free {
+            let p = picked(s, k);
+            if p == who || p != NONE && one && !free && character(p) == mine {
+                return false;
+            }
+        }
+        i = i + 1;
+    }
+    !one || free || other == NONE || other >= 54 && other < 64 || character(other) != mine
+}
+#[inline(never)]
+unsafe fn class(who: u32) -> u32 {
+    if who < 64 {
+        return r8(row(who) + 0x31);
+    }
+    let d = new_one(who - 64);
+    let mut i = 0;
+    while i < r8(d + 3) {
+        if r8(d + 32 + 2 * i) == 0x31 {
+            return r8(d + 33 + 2 * i);
+        }
+        i = i + 1;
+    }
+    r8(row(r8(d)) + 0x31)
+}
+#[inline(never)]
+unsafe fn chemistry(who: u32, captain: u32) -> u32 {
+    if who < 64 {
+        return r8(row(who) + 0x3B + captain);
+    }
+    let d = new_one(who - 64);
+    let v = r8(d + 112 + captain);
+    if v != NONE {
+        return v;
+    }
+    let (v, most) = (r8(row(r8(d)) + 0x3B + captain), r8(d + 4));
+    if v > most { most } else { v }
+}
+const ANYBODY: u32 = 0;
+const BY_CLASS: u32 = 1;
+const BY_CHEMISTRY: u32 = 2;
+/// Chooses one of those in the list (`n` times 4 bytes), or NONE. `want`: only this class, 4 = all.
+#[inline(never)]
+unsafe fn choose(list: u32, n: u32, want: u32, close: bool) -> u32 {
+    // the characters, each once, with the place of the first of his colours
+    let mut each: [u8; 80] = [0; 80];
+    let e = &raw mut each as u32;
+    let (mut m, mut i) = (0, 0);
+    while i < n {
+        let p = list + 4 * i;
+        if want == 4 || r8(p + 2) == want {
+            let mut k = 0;
+            while k < m && r8(list + 4 * r8(e + k)) != r8(p) {
+                k = k + 1;
+            }
+            if k == m {
+                w8(e + m, i);
+                m = m + 1;
+            }
+        }
+        i = i + 1;
+    }
+    if m == 0 {
+        return NONE;
+    }
+    if close {
+        // the better two thirds come first
+        let mut a = 0;
+        while a < m {
+            let mut b = a + 1;
+            while b < m {
+                let (x, y) = (r8(e + a), r8(e + b));
+                if r8(list + 4 * y + 3) > r8(list + 4 * x + 3) {
+                    w8(e + a, y);
+                    w8(e + b, x);
+                }
+                b = b + 1;
+            }
+            a = a + 1;
+        }
+        let mut third = 0;
+        while 3 * third + 3 <= m {
+            third = third + 1;
+        }
+        m = m - third;
+    }
+    let who = r8(list + 4 * r8(e + randRangeInclusive(0, m as i32 - 1) as u32));
+    // and one of his colours
+    let (mut colours, mut i) = (0, 0);
+    while i < n {
+        if r8(list + 4 * i) == who {
+            colours = colours + 1;
+        }
+        i = i + 1;
+    }
+    let mut left = randRangeInclusive(0, colours as i32 - 1);
+    let mut i = 0;
+    loop {
+        if r8(list + 4 * i) == who {
+            if left == 0 {
+                return r8(list + 4 * i + 1);
+            }
+            left = left - 1;
+        }
+        i = i + 1;
+    }
+}
+#[inline(never)]
+unsafe fn fill(side: u32, how: u32) {
+    // page.c has given the new ones the IDs of others for this moment. Take that back, choose, and let it do so again
+    let s = state();
+    let (depth, kind) = (r8(s + 1), r8(s + 5));
+    if depth != 0 {
+        w8(s + 1, 1);
+        loader(3, 0, tab());
+    }
+    let mut list: [u32; 80] = [0; 80];
+    let list = &raw mut list as u32;
+    let captain = r32(STATIC + 0x46E0 + 4 * side);
+    let other = under(side ^ 1);
+    let mut i = 0;
+    while i < 9 {
+        if picked(side, i) == NONE {
+            let all = 64 + r32(tab() + 4);
+            let (mut n, mut who) = (0, 0);
+            while who <= all {
+                if (who < 54 || who > 64) && allowed(who, side, other) {
+                    let p = list + 4 * n;
+                    w8(p, character(who));
+                    w8(p + 1, who);
+                    w8(p + 2, class(who));
+                    w8(p + 3, chemistry(who, captain));
+                    n = n + 1;
+                }
+                who = who + 1;
+            }
+            let mut want = 4;
+            if how == BY_CLASS {
+                // the first class of which there are fewer than two
+                let mut c = 4;
+                while c > 0 {
+                    c = c - 1;
+                    let (mut has, mut k) = (0, 0);
+                    while k < 9 {
+                        let p = picked(side, k);
+                        if p != NONE && class(p) == c {
+                            has = has + 1;
+                        }
+                        k = k + 1;
+                    }
+                    if has < 2 {
+                        want = c;
+                    }
+                }
+            }
+            let mut who = choose(list, n, want, how == BY_CHEMISTRY);
+            if who == NONE {
+                who = choose(list, n, 4, false);
+            }
+            if who != NONE {
+                put(side, i, who, chemistry(who, captain));
+            }
+        }
+        i = i + 1;
+    }
+    if depth != 0 {
+        loader(if kind == 0 { 2 } else { kind + 3 }, 0, tab());
+        w8(s + 1, depth);
+        // what page.c gives back when the game's function ends: whether each of these IDs is taken
+        let mut k = 1;
+        while k <= r32(tab() + 4) {
+            let id = r8(s + 104 + k);
+            if id != NONE {
+                w8(s + 184 + k, r8(TAKEN + id));
+            }
+            k = k + 1;
+        }
+    }
+}
+unsafe fn put(side: u32, i: u32, who: u32, chemistry: u32) {
+    let id = if who < 64 { who } else { r8(new_one(who - 64)) };
+    w8(PICKS_AT + 9 * side + i, id);
+    w8(MARKS + 9 * side + i, if who < 64 { 0 } else { who - 64 });
+    w8(WITH_CAPTAIN + 9 * side + i, chemistry);
+    if who >= 64 {
+        return; // page.c does the rest
+    }
+    let player = if side != 0 && r8(SETTINGS + 0x10) == 0 { (r8(STATIC + 0x46F8) == 0) as u32 } else { r8(STATIC + 0x46F8 + side) };
+    charGrid_setSlotTeam(player, id, 1);
+    if r32(DUPLICATES) == 0x98A3_4757 {
+        w8(TAKEN + id, 1);
+        if r8(RULE) != 2 {
+            setVariantsSelected(side, id, 1);
+        }
+    }
+}
+unsafe extern "C" fn on_class(side: u32) {
+    if r8(SETTINGS + 7) == 5 { fillByClass(side) } else { fill(side, BY_CLASS) }
+}
+unsafe extern "C" fn on_any(side: u32) {
+    if r8(SETTINGS + 7) == 5 { fillAny(side) } else { fill(side, ANYBODY) }
+}
+unsafe extern "C" fn on_chemistry(side: u32) {
+    if r8(SETTINGS + 7) == 5 { fillByChemistry(side) } else { fill(side, BY_CHEMISTRY) }
+}
+/// The game's three calls, in the part of it that has the team screen. {where, original}
+unsafe fn random_places() {
+    redirect(0x8064_F4D4, 0x4BFF_EDC1, on_class as u32);
+    redirect(0x8064_F4C8, 0x4BFF_F66D, on_any as u32);
+    redirect(0x8064_F4BC, 0x4BFF_F88D, on_chemistry as u32);
+}
+unsafe fn redirect(at: u32, was: u32, to: u32) {
+    if r32(at) == was {
+        w32(at, 0x4800_0001 | (to - at) & 0x03FF_FFFC);
+        DCStoreRange(at, 4);
+        ICInvalidateRange(at, 4);
+    }
+}
 /// The layer for us: lower ones lie on top. The main menu has 7 and more.
 const LAYER: u32 = 3;
 /// In place of the game's call that draws the texts of a layer, 1 to 8.
@@ -547,17 +899,14 @@ unsafe extern "C" fn on_text(group: u32) {
     }
     let menus = r32(MENUS) == 2 && linked;
     if group == 1 && menus {
-        if r32(CALL) == WAS {
-            w32(CALL, 0x4800_0001 | (on_menu as u32 - CALL) & 0x03FF_FFFC);
-            DCStoreRange(CALL, 4);
-            ICInvalidateRange(CALL, 4);
-        }
+        redirect(CALL, WAS, on_menu as u32);
+        random_places();
         // the loader's own mark for each character with colours: can each colour be selected once?
         let each = (r8(RULE) != 0) as u32;
         let t = &raw const behind as u32;
-        let (n, mut i) = (r32(t), 0);
+        let (n, mut i) = (r32(t + 12), 0);
         while i < n {
-            w8(r32(t + 4 + 4 * i), each);
+            w8(r32(t + 16 + 4 * i), each);
             i = i + 1;
         }
     }
@@ -567,6 +916,7 @@ unsafe extern "C" fn on_text(group: u32) {
     let task = r32(TASK);
     if task >= 0x8000_3100 && task < 0x8180_0000 && r16(task + 2) == PARKS && r16(task + 4) == 2 && r8(SETTINGS + 7) == 0 {
         hazards_button();
+        random_park();
         setTextRenderingMode(1);
         draw_corners();
         return;

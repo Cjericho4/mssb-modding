@@ -325,7 +325,7 @@ fn loader(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc) -> Res<Ve
     }
     t.bytes(&defs);
     t.bytes(&art);
-    let (code, state) = (block.len() + code, block.len() + s);
+    let (tab, code, state) = (block.len(), block.len() + code, block.len() + s);
     rules.iter_mut().for_each(|r| *r += block.len() + e);
     let mut o = Out(block);
     o.bytes(&t.0);
@@ -362,7 +362,8 @@ fn loader(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc) -> Res<Ve
     let (mods, places, start) = settings();
     let p_menu = o.align(32);
     o.bytes(&mods);
-    o.w(rules.len()).zeros(4 * rules.len());
+    let p_behind = o.len();
+    o.zeros(16 + 4 * rules.len());
     let p_picks = o.zeros(picks::size());
     let size = o.align(32);
     let root = int(&l["root"]);
@@ -425,8 +426,13 @@ fn loader(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc) -> Res<Ve
             _ => o.0[o_..o_ + 2].copy_from_slice(&((a.wrapping_add(0x8000) >> 16) as u16).to_be_bytes()),
         }
     }
+    // for the random team: a jump to the loader's page.c, its table, what it keeps; then the rules
+    let page = there(code + int(&l["page_entry"]) as usize);
+    for (i, w) in [jump(there(p_behind), page), there(tab), there(state), rules.len() as u32].into_iter().enumerate() {
+        o.put32(p_behind + 4 * i, w as usize);
+    }
     for (i, r) in rules.iter().enumerate() {
-        o.put32(p_menu + mods.len() + 4 + 4 * i, there(*r) as usize);
+        o.put32(p_behind + 16 + 4 * i, there(*r) as usize);
     }
     // the number of the page is the 4th byte of the loader's state, see `State` in page.c
     let square = yoshi.map_or(picks::Square { page: 254, cell: 0, shown: there(state) + 3 }, |(page, cell)| picks::Square { page, cell, shown: there(state) + 3 });

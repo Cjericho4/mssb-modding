@@ -52,6 +52,10 @@ impl Stadium {
     pub fn glowing_lines(&self) -> bool {
         self.directory == 13
     }
+    /// How many of its objects, from the first, do not lean with the ship: the sky and the sea of Daisy Cruiser at night.
+    fn level(&self, night: bool) -> usize {
+        (night && self.directory == 14) as usize
+    }
     /// Its model: the objects and their pictures.
     pub fn model(&self, disc: &sluggers::Disc, night: bool) -> Res<(Vec<Object>, Vec<u8>)> {
         let (objects, textures) = park::read(&disc.file(self.directory, night as usize)?, false)?;
@@ -126,11 +130,8 @@ impl Made {
     }
 }
 
-/// Makes the park, in the day or at night. `as_before`: with the ground as in version 2.2.0, see `ground::convert`. Toy Field differs, and
-/// the stadiums with a `smooth_fence`.
-pub fn make(s: &Stadium, night: bool, new: &sluggers::Disc, old: &Disc, as_before: bool, say: Say) -> Res<Made> {
-    let tell = |m: &str| if say(0, 1, m) { Ok(()) } else { Err(Fail::Stopped) };
-    tell("reading the stadium")?;
+/// The stadium of Super Sluggers with everything that belongs to it.
+fn laid_out(s: &Stadium, night: bool, new: &sluggers::Disc, as_before: bool) -> Res<(Vec<Object>, Vec<u8>)> {
     let (mut objects, mut textures) = s.model(new, night)?;
     if s.glowing_lines() && !as_before {
         // the last object: light on top of the finished field. `hazards::file` looks for it there
@@ -140,17 +141,33 @@ pub fn make(s: &Stadium, night: bool, new: &sluggers::Disc, old: &Disc, as_befor
     if s.tall_grass {
         sight::skip_clear(&mut objects, &textures)?;
     }
+    Ok((objects, textures))
+}
+/// The entry of a stadium for `data/seen.json`, see `sight::find`.
+pub fn looked_at(s: &Stadium, night: bool, new: &sluggers::Disc, old: &Disc) -> Res<serde_json::Value> {
+    let (objects, textures) = laid_out(s, night, new, false)?;
+    let solids = sight::solids(&objects, &textures)?;
+    Ok(sight::find(&objects, &solids, &sight::eyes(&old.cameras()?), true, &|_, _| true)?.1)
+}
+/// Makes the park, in the day or at night. `as_before`: with the ground as in version 2.2.0, see `ground::convert`. Toy Field differs, and
+/// the stadiums with a `smooth_fence`.
+pub fn make(s: &Stadium, night: bool, new: &sluggers::Disc, old: &Disc, as_before: bool, say: Say) -> Res<Made> {
+    let tell = |m: &str| if say(0, 1, m) { Ok(()) } else { Err(Fail::Stopped) };
+    tell("reading the stadium")?;
+    let (objects, textures) = laid_out(s, night, new, as_before)?;
     let (ground, faces) = ground::convert(&new.file(s.directory, s.ground)?, as_before, s.smooth_fence() && !as_before)?;
     let solids = sight::solids(&objects, &textures)?;
     let eyes = sight::eyes(&old.cameras()?);
-    let pixels = sight::pixels(&solids, &eyes, &|i, n| say(1000 * i / n, 1000, "looking for what no camera sees"))?;
-    let seen = sight::seen(&objects, &solids, &pixels);
+    let (mut seen, _) = sight::find(&objects, &solids, &eyes, false, &|i, n| say(1000 * i / n, 1000, "looking for what no camera sees"))?;
+    // the ship leans, and then there is more to see of what stays level
+    let level = s.level(night);
+    seen.hidden.retain(|p| p.0 >= level);
     let bare = bare(&solids, &faces, &seen.hidden);
     if bare > 3 {
         return fault(format!("{bare} places of the field of {} would be black", s.name));
     }
     tell("writing the stadium")?;
-    let shell = Shell::new(&objects, &seen, ground, &old.park()?, s.sun && !night, as_before)?;
+    let shell = Shell::new(&objects, &seen, ground, &old.park()?, s.sun && !night, as_before, level)?;
     let mut made = fit(&shell, &textures, &seen, say)?;
     tell("checking the stadium")?;
     check(&objects, &seen.hidden, &made.file)?;
@@ -165,7 +182,7 @@ struct Shell {
     kept: usize,
 }
 impl Shell {
-    fn new(objects: &[Object], seen: &Seen, ground: Vec<u8>, old: &[u8], sun: bool, as_before: bool) -> Res<Shell> {
+    fn new(objects: &[Object], seen: &Seen, ground: Vec<u8>, old: &[u8], sun: bool, as_before: bool, level: usize) -> Res<Shell> {
         // first the skies, then all else in the order of Super Sluggers
         let mut groups: Vec<((bool, usize, bool, bool), Vec<(&Part, Vec<Tri>)>)> = vec![];
         let (mut used, mut kept) = (BTreeSet::new(), 0);
@@ -190,17 +207,26 @@ impl Shell {
         // the game also wants a set of far objects. One triangle, which no bone shows, is enough
         let empty = park::convert(&objects[*oi], &[(parts[0].0, parts[0].1[..1].to_vec())], 200, as_before)?;
         let Some(empty) = empty.first() else { return fault("the first triangle of a stadium has no size") };
-        let (mut names, mut made) = (vec![], vec![]);
+        let (mut names, mut made, mut flat) = (vec![], vec![], vec![]);
         for ((_, oi, ..), parts) in &groups {
             for m in park::convert(&objects[*oi], parts, 200, as_before)? {
                 names.push(format!("o{oi}c{}", made.len()));
+                flat.push(*oi < level);
                 made.push(m);
             }
         }
         let bones: Vec<_> = made.iter().enumerate().map(|(i, m)| (i, m.shadow, m.place)).collect();
         let items: Vec<_> = names.into_iter().zip(&made).map(|(n, m)| (n, &m.data[..])).collect();
+        let mut layout = park::actor(&bones, "stadium0.gpc");
+        for (i, m) in made.iter().enumerate().filter(|(i, _)| flat[*i]) {
+            // a mark for `lean` in loader/hazards, in the eight bytes at the end of the control that the game leaves alone: where it is,
+            // first x, then 1000 more than y
+            let end = 0x20 + 0x1C * made.len() + 0x34 * (i + 1);
+            layout[end - 8..end - 4].copy_from_slice(&(m.place[0] as f32).to_be_bytes());
+            layout[end - 4..end].copy_from_slice(&(m.place[1] as f32 + 1000.0).to_be_bytes());
+        }
         let mut sections = BTreeMap::from([
-            (0, park::actor(&bones, "stadium0.gpc")),
+            (0, layout),
             (1, park::actor(&[(0xFFFF, false, [0.0; 3])], "enkei.gpc")),
             (2, ground),
             (3, park::geometry(&items)),

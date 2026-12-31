@@ -54,9 +54,8 @@ const INVALIDATE: u32 = 0x8006E94C;
 /// (address, original instruction). In the drawing of the grid, and in the moving of its cursor, both behind the loader's own hooks.
 const DRAW: (u32, u32) = (0x800513B8, 0x836D8A78);
 const MOVE: (u32, u32) = (0x80050784, 0x7C7E1B78);
-/// In menus.rel, so they are changed when the team screen is there: L on a picked character, the same while changing positions, and the random team.
+/// In menus.rel, so they are changed when the team screen is there: L on a picked character and the same while changing positions.
 const CYCLE: [(u32, u32); 2] = [(0x8064F954, 0x1CA9000A), (0x8064357C, 0x1CA9000A)];
-const RANDOM: (u32, u32) = (0x8064F378, 0x7C7D1B78);
 
 /// A small assembler. Registers are numbers; labels are words.
 struct Code {
@@ -193,15 +192,15 @@ fn draw(c: &mut Code, yoshi: &Square, own_yoshi: i32) {
 fn each_colour(c: &mut Code, grid: u32, table: u32) {
     let (group, row, square, free, n) = (26, 27, 25, 24, 23);
     // the places in menus.rel, once after it was loaded
-    for (i, (at, old)) in CYCLE.into_iter().chain([RANDOM]).enumerate() {
-        let skip = ["placed 0", "placed 1", "placed 2"][i];
+    for (i, (at, old)) in CYCLE.into_iter().enumerate() {
+        let skip = ["placed 0", "placed 1"][i];
         c.address(row, at);
         c.lwz(4, 0, row);
         c.word(5, old);
         c.cmp(4, 5);
         c.go_if(If::Not, skip);
         // the distance of the call: not known yet, see `code`
-        c.label(["new 0", "new 1", "new 2"][i]);
+        c.label(["new 0", "new 1"][i]);
         c.word(5, 0);
         c.stw(5, 0, row);
         for f in [STORE, INVALIDATE] {
@@ -324,7 +323,7 @@ fn one_yoshi(c: &mut Code, y: &Square, own: i32, (link, settings, grid, table): 
     c.addi(link, 3, 1);
     c.li(7, 1);
     c.label("mark");
-    c.stb(7, TAKEN + YOSHI, table); // a random team looks here
+    c.stb(7, TAKEN + YOSHI, table);
     c.addi(8, link, -1);
     c.lis(3, high(SQUARES));
     c.lbz(3, low(SQUARES) + own, 3);
@@ -415,58 +414,6 @@ fn cycle(c: &mut Code) {
     c.w(CYCLE[0].1);
     c.back();
 }
-/// Before the game fills a team by chance: it always takes the first colour of a group. So groups of which somebody has a colour are out,
-/// as in the older game. r0, r5 and r6 must stay.
-fn random(c: &mut Code) {
-    c.label("random");
-    c.w(RANDOM.1); // r29 = r3
-    c.unless(RULE, MSS, 3, "random end");
-    c.lis(3, high(SETTINGS + 7));
-    c.lbz(3, low(SETTINGS + 7), 3);
-    c.cmpi(3, 5);
-    c.go_if(If::Equal, "random end");
-    c.if_duplicates(3, 4, "random end");
-    c.address(3, TABLE);
-    c.li(4, 1);
-    c.address(12, GRID + PICKS as u32);
-    c.li(11, 18);
-    c.label("one pick");
-    c.lbz(10, 0, 12);
-    c.addi(12, 12, 1);
-    c.cmpi(10, 255);
-    c.go_if(If::Equal, "no colours");
-    c.address(9, COLOURS);
-    c.li(8, 0);
-    c.label("find");
-    c.lbzx(7, 9, 8);
-    c.cmp(7, 10);
-    c.go_if(If::Equal, "found");
-    c.addi(8, 8, 1);
-    c.cmpi(8, 45);
-    c.go_if(If::Less, "find");
-    c.go("no colours");
-    c.label("found");
-    c.li(7, 5);
-    c.x(459, 8, 8, 7); // divwu
-    c.mulli(8, 8, 5);
-    c.add(9, 9, 8);
-    c.li(8, 0);
-    c.label("whole group");
-    c.lbzx(7, 9, 8);
-    c.cmpi(7, 255);
-    c.go_if(If::Equal, "no colours");
-    c.add(7, 7, 3);
-    c.stb(4, TAKEN, 7);
-    c.addi(8, 8, 1);
-    c.cmpi(8, 5);
-    c.go_if(If::Less, "whole group");
-    c.label("no colours");
-    c.addi(11, 11, -1);
-    c.cmpi(11, 0);
-    c.go_if(If::Not, "one pick");
-    c.label("random end");
-    c.back();
-}
 /// A place in the program that calls the code: (address, original instruction, new one).
 type Site = (u32, u32, u32);
 /// The code for this address, and what calls it. `own_yoshi`: the square of the game's own Yoshi.
@@ -475,10 +422,9 @@ fn code(at: u32, yoshi: &Square, own_yoshi: i32) -> (Vec<u32>, [Site; 2]) {
     draw(&mut c, yoshi, own_yoshi);
     moving(&mut c, yoshi);
     cycle(&mut c);
-    random(&mut c);
     let (mut words, labels) = c.finish();
-    for (i, ((from, _), to)) in CYCLE.into_iter().chain([RANDOM]).zip(["cycle 0", "cycle 1", "random"]).enumerate() {
-        let (k, new) = ((labels[["new 0", "new 1", "new 2"][i]] - at) as usize / 4, call(from, labels[to]));
+    for (i, ((from, _), to)) in CYCLE.into_iter().zip(["cycle 0", "cycle 1"]).enumerate() {
+        let (k, new) = ((labels[["new 0", "new 1"][i]] - at) as usize / 4, call(from, labels[to]));
         words[k] |= new >> 16;
         words[k + 1] |= new & 0xFFFF;
     }
@@ -512,7 +458,7 @@ mod tests {
         assert_eq!(4 * w.len(), size());
         let end = AT + size() as u32;
         let all: Vec<(u32, u32)> = (0u32..).zip(&w).filter(|(_, w)| *w >> 26 == 18).map(|(i, w)| (*w & 1, to(AT + 4 * i, *w))).collect();
-        assert_eq!(all.iter().filter(|x| x.0 == 1).map(|x| x.1).collect::<Vec<_>>(), [STORE, INVALIDATE, STORE, INVALIDATE, STORE, INVALIDATE, UNLOCKED]);
+        assert_eq!(all.iter().filter(|x| x.0 == 1).map(|x| x.1).collect::<Vec<_>>(), [STORE, INVALIDATE, STORE, INVALIDATE, UNLOCKED]);
         assert!(all.iter().filter(|x| x.0 == 0).all(|x| (AT..end).contains(&x.1)));
         assert!(places.iter().all(|p| p.2 >> 26 == 18 && p.2 & 1 == 1 && (AT..end).contains(&to(p.0, p.2))));
     }
@@ -528,7 +474,7 @@ mod tests {
     fn the_codes_for_duplicates_keep_their_places() {
         let theirs =
             [0x80067BAC, 0x80067BC8, 0x80067BE4, 0x80067C00, 0x80067C1C, 0x8064ECE8, 0x8064EC38, 0x8064EC28, 0x8064F394, 0x8004E548, 0x806553F8, 0x8004E6B0, 0x806553D4u32];
-        assert!([DRAW, MOVE, CYCLE[0], CYCLE[1], RANDOM].iter().all(|p| !theirs.contains(&p.0)));
+        assert!([DRAW, MOVE, CYCLE[0], CYCLE[1]].iter().all(|p| !theirs.contains(&p.0)));
         assert!(theirs.contains(&DUPLICATES.0), "this is how we see that the code is on");
     }
 }

@@ -5,6 +5,7 @@ use crate::fail::*;
 use crate::num::V3;
 use crate::park::{Object, Picture, SKIP_CLEAR, size};
 use crate::workers;
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Pixels along the side of a view of 90 degrees: finer than the game.
@@ -220,7 +221,62 @@ fn draw(q: &[P; 3], mut put: impl FnMut(usize, f32)) {
     }
 }
 
+/// What a program before this one has found out: `data/seen.json`, made by `examples/seen.rs`. To look from everywhere takes more than half of
+/// the time of a stadium, and the discs are the same for everybody, so the answer is too. Only numbers of ours, nothing of the game. One entry
+/// per stadium: `from`, a checksum of what it was calculated from; `triangles`, how many there are; `hidden`, those that nobody sees, always the
+/// first number of a row and how many follow; `pixels`, for each picture its number and how many pixels it fills.
+static KNOWN: &str = include_str!("../data/seen.json");
+/// The checksum of everything that the answer depends on. Raise the first number if the way of looking changes.
+fn question(objects: &[Object], solids: &[Solid], eyes: &[P]) -> String {
+    let mut b: Vec<u8> = vec![1];
+    let point = |b: &mut Vec<u8>, p: &P| p.iter().for_each(|x| b.extend(x.to_be_bytes()));
+    eyes.iter().for_each(|e| point(&mut b, e));
+    for s in solids {
+        s.points.iter().for_each(|p| point(&mut b, p));
+        let (o, p, _) = s.place;
+        b.extend([s.clear as u8, s.two_sided as u8, objects[o].parts[p].ordered() as u8]);
+        objects[o].parts[p].pictures().for_each(|i| b.extend((i as u16).to_be_bytes()));
+    }
+    sha(&b)[..16].into()
+}
+/// Pairs of numbers.
+fn pairs(v: &Value) -> Option<Vec<(u64, u64)>> {
+    let v: Vec<u64> = v.as_array()?.iter().map(Value::as_u64).collect::<Option<_>>()?;
+    Some(v.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).collect())
+}
+fn find_in(file: &str, solids: &[Solid], question: &str) -> Option<Seen> {
+    let all: Value = serde_json::from_str(file).ok()?;
+    let e = all.as_object()?.values().find(|e| e["from"] == question && e["triangles"] == solids.len())?;
+    let mut hidden = BTreeSet::new();
+    for (from, n) in pairs(&e["hidden"])? {
+        hidden.extend(solids.get(from as usize..(from + n) as usize)?.iter().map(|s| s.place));
+    }
+    Some(Seen { hidden, share: pairs(&e["pixels"])?.into_iter().map(|(i, n)| (i as usize, n)).collect() })
+}
+/// An entry for the file.
+fn entry(seen: &Seen, solids: &[Solid], question: &str) -> Value {
+    let mut hidden: Vec<[usize; 2]> = vec![];
+    for (i, _) in solids.iter().enumerate().filter(|(_, s)| seen.hidden.contains(&s.place)) {
+        match hidden.last_mut() {
+            Some(l) if l[0] + l[1] == i => l[1] += 1,
+            _ => hidden.push([i, 1]),
+        }
+    }
+    json!({"from": question, "triangles": solids.len(), "hidden": hidden.concat(), "pixels": seen.share.iter().flat_map(|(i, n)| [*i as u64, *n]).collect::<Vec<_>>()})
+}
+/// What nobody sees. From the file if it is known there, else by looking. `new`: look in every case, and give the entry for the file.
+pub fn find(objects: &[Object], solids: &[Solid], eyes: &[P], new: bool, go_on: &(dyn Fn(usize, usize) -> bool + Sync)) -> Res<(Seen, Value)> {
+    let question = question(objects, solids, eyes);
+    if let Some(s) = find_in(KNOWN, solids, &question).filter(|_| !new) {
+        return Ok((s, Value::Null));
+    }
+    let s = seen(objects, solids, &pixels(solids, eyes, go_on)?);
+    let e = if new { entry(&s, solids, &question) } else { Value::Null };
+    Ok((s, e))
+}
+
 /// What the views say about a park.
+#[derive(PartialEq)]
 pub struct Seen {
     /// Triangles that nobody sees, except in parts whose order counts.
     pub hidden: BTreeSet<Place>,
@@ -237,4 +293,23 @@ pub fn seen(objects: &[Object], solids: &[Solid], pixels: &[u64]) -> Seen {
         p.pictures().for_each(|i| *s.share.entry(i).or_default() += n);
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// The file is complete, and an entry comes back as it was. That it fits the discs is seen in the checksums of a build, which is fast only then.
+    #[test]
+    fn what_is_known() {
+        let all: Value = serde_json::from_str(KNOWN).unwrap();
+        let versions = crate::pages::versions(&crate::stadium::ALL.iter().collect::<Vec<_>>(), true);
+        assert_eq!(all.as_object().unwrap().len(), versions.len());
+        assert!(all.as_object().unwrap().values().all(|e| pairs(&e["hidden"]).unwrap().iter().all(|(a, n)| a + n <= e["triangles"].as_u64().unwrap())));
+        let solids: Vec<Solid> = (0..19).map(|i| Solid { points: [[i as f32; 3]; 3], clear: false, two_sided: false, place: (0, i / 7, i % 7) }).collect();
+        let s = Seen { hidden: [2, 3, 4, 9, 18].iter().map(|i| solids[*i].place).collect(), share: [(0, 5), (300, 1 << 40)].into() };
+        let e = entry(&s, &solids, "7");
+        assert_eq!(e["hidden"], json!([2, 3, 9, 1, 18, 1]));
+        let f = json!({"a": e}).to_string();
+        assert!(find_in(&f, &solids, "7") == Some(s) && find_in(&f, &solids, "8").is_none() && find_in(&f, &solids[1..], "7").is_none());
+    }
 }

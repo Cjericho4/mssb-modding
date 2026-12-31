@@ -12,7 +12,7 @@ use crate::pages::{self, Pages};
 use crate::skeleton::Skeleton;
 use crate::sounds::Voices;
 use crate::stadium::{self, Stadium};
-use crate::{edited, faces, hands, hazards, lzss, music, pictures, sluggers, sounds};
+use crate::{edited, faces, hands, hazards, lzss, music, pictures, sluggers, sounds, workers};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -199,6 +199,7 @@ fn judge(d: &sluggers::Disc, path: &Path) -> Res<(bool, Value)> {
 }
 /// Is this the right disc? An image that needs DolphinTool is only looked at from outside: `complete` is false then.
 pub fn check_sluggers(path: &Path) -> Res<(bool, Value)> {
+    sluggers::only_image(path)?;
     if sluggers::look(path)? {
         return Ok((true, json!({"ok": true, "complete": false, "path": path, "game": sluggers::ID, "files": []})));
     }
@@ -227,6 +228,7 @@ impl Opener<'_> {
     }
     /// Checked completely. A changed disc would give files that fit nobody else's.
     pub fn sluggers(&self, path: &Path) -> Res<sluggers::Disc> {
+        sluggers::only_image(path)?;
         let d = if sluggers::look(path)? { sluggers::Disc::from(self.image(path, sluggers::ID)?)? } else { sluggers::Disc::open(path)? };
         let (ok, v) = judge(&d, path)?;
         if ok {
@@ -234,10 +236,7 @@ impl Opener<'_> {
         }
         let bad: Vec<String> =
             v["files"].as_array().unwrap().iter().filter(|f| f["known"] == false).map(|f| format!("{}: {}", f["name"].as_str().unwrap(), f["problem"].as_str().unwrap())).collect();
-        input(format!(
-            "Mario Super Sluggers: this is not the clean USA disc (RMBE01, revision 0). {}. It may be another version, a changed copy, or not unpacked completely.",
-            bad.join(". ")
-        ))
+        input(format!("Mario Super Sluggers: this is not the clean USA disc (RMBE01, revision 0). {}. It may be another version or a changed copy.", bad.join(". ")))
     }
     pub fn baseball(&self, path: &Path) -> Res<baseball::Disc> {
         let d = if baseball::look(path)? { baseball::Disc::from(path, self.image(path, "GYQE01")?)? } else { baseball::Disc::open(path)? };
@@ -332,6 +331,10 @@ fn speech(o: &Order, b: &baseball::Disc, s: &sluggers::Disc, more: usize) -> Res
     Ok(v)
 }
 
+/// How many stadiums at a time. Four of them need up to 0.9 GB of memory. Each starts threads of its own for some of the work.
+fn at_a_time(threads: usize) -> usize {
+    (threads / 2).clamp(1, 4)
+}
 pub fn build(o: &Order, say: Say) -> Res<Value> {
     let start = std::time::Instant::now();
     if o.characters.is_empty() && o.stadiums.list().is_empty() {
@@ -363,17 +366,33 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
     };
     let Speech { voices, family, edited, changed } = speech(o, &b, &s, more)?;
     let (mut parks, mut music) = (vec![], Vec::with_capacity(if o.music { count * music::SIZE } else { 0 }));
-    for (p, night) in &versions {
+    // several at a time: much of the work on a stadium is one long calculation after another, so one alone leaves most of the processor idle
+    let (ready, one) = (AtomicUsize::new(0), Mutex::new(()));
+    let note = |name: &str, text: &str| {
+        let _one_after_another = one.lock().unwrap();
+        let n = ready.load(Ordering::Relaxed);
+        say(n, versions.len(), &format!("{n} of {} stadiums are ready. {name}: {text}", versions.len()))
+    };
+    let stadium = |(p, night): &pages::Version| {
         let name = format!("{}{}", p.name, if *night { " at night" } else { "" });
         // in the place of Mario Stadium it stays the mod of 2.2.0, which others already have
-        parks.push(stadium::make(p, *night, &s, &b, matches!(o.stadiums, Stadiums::Instead(_)), &|n, of, text| say(n, of, &format!("{name}: {text}")))?);
-        if o.music && !night {
-            if !say(0, 1, &format!("{}: writing the music", p.name)) {
+        let made = stadium::make(p, *night, &s, &b, matches!(o.stadiums, Stadiums::Instead(_)), &|_, _, text| note(&name, text))?;
+        let song = if o.music && !night {
+            if !note(p.name, "writing the music") {
                 return Err(Fail::Stopped);
             }
-            music.extend(music::stream(&music::read(&s.music(p.music)?)?, music::SIZE)?);
-        }
-    }
+            music::stream(&music::read(&s.music(p.music)?)?, music::SIZE)?
+        } else {
+            vec![]
+        };
+        ready.fetch_add(1, Ordering::Relaxed);
+        Ok((made, song))
+    };
+    workers::in_order(at_a_time(o.threads), &versions, stadium, |_, (made, song)| {
+        parks.push(made);
+        music.extend(song);
+        Ok(())
+    })?;
     let songs: Vec<String> = music.chunks(music::SIZE).map(|m| sha(m)[..16].into()).collect();
     let music = (!music.is_empty()).then_some(music);
     // the coloured Kritters need the green one

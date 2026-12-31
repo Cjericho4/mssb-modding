@@ -80,9 +80,9 @@ async function check(which) {
   show();
 }
 
-// ---- choosing folders and files ----
+// ---- choosing folders and files: in the system's own window. If there is none, in the list below ----
 const titles = {
-  sluggers: ['Mario Super Sluggers: disc image or unpacked folder', 'Use this folder'],
+  sluggers: ['Disc image of Mario Super Sluggers', ''],
   tool: ["DolphinTool (Windows: beside Dolphin.exe or Rio's program. Mac: the Dolphin app, 2612 or newer)", ''],
   baseball: ['Disc image of Mario Superstar Baseball', ''],
   exports: ['Folder for the Blender files', 'Use this folder'],
@@ -109,6 +109,13 @@ async function browse(path) {
   for (const n of here.folders) add(n + here.separator, () => browse(here.path + sep + n));
   list.scrollTop = 0;
 }
+let open = false;
+/** Only one window at a time, also if somebody clicks twice. */
+async function asking(what) {
+  if (open) return { path: null };
+  open = true;
+  try { return await call('choose', what); } finally { open = false; }
+}
 async function finish(path) {
   $('chooser').close();
   setPath(choosing, path);
@@ -125,6 +132,13 @@ document.querySelectorAll('[data-choose]').forEach(b => {
     $('chooser-ok').hidden = !ok;
     $('chooser-new').hidden = !out;
     let from = paths[choosing] || (choosing === 'edited' ? paths.exports : '');
+    const was = choosing, v = await asking({ what: choosing, from });
+    if (!v.list) {
+      choosing = was;
+      if (v.path) await finish(v.path); else if (was === 'edited' && !paths.edited) $('edited').checked = false;
+      show();
+      return;
+    }
     if (out) from = from.replace(/[\\/][^\\/]*$/, '');
     await browse(from);
     if (choosing === 'edited' && old.exports && $('chooser-note').textContent) await browse(old.exports);

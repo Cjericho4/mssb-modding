@@ -1,7 +1,7 @@
 // Opens the window in a real browser without a screen and uses it: node tests/window.mjs PROGRAM
-// Needs Node 22 or newer and Chrome, Chromium or Edge; nothing is installed. No disc is needed.
+// It uses the page's own list for choosing files: nobody could click in the window of the system. Needs Node 22 or newer and Chrome, Chromium or Edge; nothing is installed. No disc is needed.
 // CHROME names the browser if it is not at one of the usual places.
-// With SLUGGERS = your own disc (unpacked folder, or image if DolphinTool is in the PATH) it also exports one character, his sounds alone, and leaves the sounds out.
+// With SLUGGERS = your own disc (an image; DolphinTool has to be in the PATH if it needs that) it also exports one character, his sounds alone, and leaves the sounds out.
 // With MSSB = the image of the other game as well, it builds the mod for him with a changed sound.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -42,7 +42,7 @@ const printed = (stream, pattern) => new Promise((yes, no) => {
 
 const errors = [];
 try {
-  const app = start(program, ['--no-open', '--no-updates'], { env: { ...process.env, HOME: home, USERPROFILE: home } });
+  const app = start(program, ['--no-open', '--no-updates', '--own-list'], { env: { ...process.env, HOME: home, USERPROFILE: home } });
   const url = await printed(app.stdout, /http:\/\/\S+/);
   const browser = start(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${join(folder, 'profile')}`, '--no-first-run', '--no-default-browser-check', '--disable-gpu', '--no-sandbox', 'about:blank']);
   const debug = new URL(await printed(browser.stderr, /ws:\/\/\S+/));
@@ -138,11 +138,6 @@ try {
     await run(() => document.querySelector('[data-choose=sluggers]').click());
     await until('The folder list does not open', () => document.getElementById('chooser').open);
     await run(path => { document.getElementById('where').value = path; document.getElementById('go').requestSubmit(); }, resolve(process.env.SLUGGERS));
-    if (!/\.(iso|rvz|wbfs|ciso)$/i.test(process.env.SLUGGERS)) {
-      await until('The folder of the disc does not open', () => document.getElementById('files').children.length > 1 || document.getElementById('files').textContent.includes('DATA'));
-      await wait(300);
-      await run(() => document.getElementById('chooser-ok').click());
-    }
     await until('The disc is not accepted', () => document.getElementById('sluggers-state').classList.contains('good'), 600);
     assert.match(await run(() => document.getElementById('sluggers-state').textContent), /Models complete, sounds complete|Looks right/);
     await run(() => { document.getElementById('pick-none').click(); [...document.querySelectorAll('.list label')].find(l => l.textContent === 'Kritter').click(); });

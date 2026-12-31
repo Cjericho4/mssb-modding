@@ -26,7 +26,7 @@
     <h2 id="h1">Your discs</h2>
     <p class="lead">Your own discs, only read. Nothing leaves this computer.</p>
     <div class="disc">
-      <div><strong>Mario Super Sluggers</strong><small>Wii, USA: your disc image (.iso, .rvz, .wbfs, .ciso), or the folder of the unpacked disc</small></div>
+      <div><strong>Mario Super Sluggers</strong><small>Wii, USA: your disc image (.iso, .rvz, .wbfs, .ciso)</small></div>
       <button data-choose="sluggers">Choose</button>
       <p class="path" id="sluggers-path">Not chosen yet</p>
       <p class="state" id="sluggers-state" role="status"></p>
@@ -47,37 +47,10 @@
     </details>
   </section>
 
-  <section aria-labelledby="h2">
-    <h2 id="h2">Characters for Blender</h2>
-    <p class="lead">Only for the export. The mod always has all 17 new characters.</p>
-    <div class="bar">
-      <button id="pick-mod">The 17 of the mod</button>
-      <button id="pick-all">All 77</button>
-      <button id="pick-none">None</button>
-      <span id="count" role="status"></span>
-    </div>
-    <h3>Not in Superstar Baseball</h3>
-    <div class="list" id="list-mod"></div>
-    <details><summary>Already in Superstar Baseball</summary><div class="list" id="list-rest"></div></details>
-    <details><summary>Left unused by the game</summary><div class="list" id="list-unused"></div></details>
-  </section>
-
-  <section class="two" aria-label="What to make">
-    <div class="card">
-      <h2>Export for Blender</h2>
-      <p>Each character as a .glb file with bones, textures and animations, and the sounds as .wav files.</p>
-      <label class="tick"><input type="checkbox" id="clips" checked> With all 145 animation clips</label>
-      <label class="tick"><input type="checkbox" id="with-sounds" checked> With the sounds: voice, and iron bat if there is one</label>
-      <p class="where"><span>Goes to</span> <span class="path" id="exports-path"></span> <button data-choose="exports" class="small">Change</button></p>
-      <div class="bar">
-        <button class="main" id="export">Export for Blender</button>
-        <button id="sounds">Only the sounds</button>
-      </div>
-      <p class="why" id="export-why"></p>
-    </div>
+  <section aria-label="Build the mod">
     <div class="card">
       <h2>Build the mod</h2>
-      <p>All 17 new characters with their own voices, on a second page of the team screen, and all ten stadiums of Super Sluggers with their music, on pages of their own. Nobody and nothing is replaced. It takes about ten minutes.</p>
+      <p>All 17 new characters with their own voices, on a second page of the team screen, and all ten stadiums of Super Sluggers with their music, on pages of their own. Nobody and nothing is replaced. It takes a few minutes.</p>
       <p>Everybody with this version gets the same match code, so you can play online together. The settings are in the game: <b>Mods</b> in the main menu.</p>
       <label class="tick"><input type="checkbox" id="edited"> Use my edited sounds</label>
       <div id="edited-more" hidden>
@@ -105,6 +78,36 @@
         </ul>
       </details>
       <button class="small" id="remove">Back to normal: remove the mod</button>
+    </div>
+  </section>
+
+  <section aria-labelledby="h2">
+    <h2 id="h2">Export for Blender</h2>
+    <p class="lead">Only for people who want to use the characters in Blender. The mod does not need it, and always has all 17 new characters.</p>
+    <div class="bar">
+      <button id="pick-mod">The 17 of the mod</button>
+      <button id="pick-all">All 77</button>
+      <button id="pick-none">None</button>
+      <span id="count" role="status"></span>
+    </div>
+    <h3>Not in Superstar Baseball</h3>
+    <div class="list" id="list-mod"></div>
+    <details><summary>Already in Superstar Baseball</summary><div class="list" id="list-rest"></div></details>
+    <details><summary>Left unused by the game</summary><div class="list" id="list-unused"></div></details>
+  </section>
+
+  <section aria-label="What to export">
+    <div class="card">
+      <h3>What to export</h3>
+      <p>Each character as a .glb file with bones, textures and animations, and the sounds as .wav files.</p>
+      <label class="tick"><input type="checkbox" id="clips" checked> With all 145 animation clips</label>
+      <label class="tick"><input type="checkbox" id="with-sounds" checked> With the sounds: voice, and iron bat if there is one</label>
+      <p class="where"><span>Goes to</span> <span class="path" id="exports-path"></span> <button data-choose="exports" class="small">Change</button></p>
+      <div class="bar">
+        <button class="main" id="export">Export for Blender</button>
+        <button id="sounds">Only the sounds</button>
+      </div>
+      <p class="why" id="export-why"></p>
     </div>
   </section>
 </main>

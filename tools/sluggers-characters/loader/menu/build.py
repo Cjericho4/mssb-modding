@@ -33,7 +33,7 @@ def main():
         (folder / "menu/main.rs").write_text(source, encoding="utf8")
         (folder / "menu/texts.rs").write_text(texts(source), encoding="utf8")
         (folder / "hazards/mini.rs").write_text((HERE.parent / "hazards/mini.rs").read_text(encoding="utf8"), encoding="utf8")
-        code, start, places = tools.unpack(tools.compile(folder, folder / "menu/main.rs", "on_text", "behind = .;"))
+        code, start, places = tools.unpack(tools.compile(folder, folder / "menu/main.rs", "on_text", "loader = .; behind = .;"))
     text = lambda b: base64.b64encode(b).decode()
     made = json.dumps(dict(format=1, start=start, places=text(b"".join(struct.pack(">2I", k << 28 | at, v) for k, at, v in places)), code=text(code)), separators=(",", ":"))
     same = DATA.exists() and DATA.read_text() == made

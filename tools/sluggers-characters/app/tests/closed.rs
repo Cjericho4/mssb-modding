@@ -1,5 +1,5 @@
 //! Holes: are the finished meshes as closed as those of Super Sluggers? With real discs:
-//! MSSB=.../baseball.iso SLUGGERS_FOLDER=.../unpacked cargo test --release --test closed -- --ignored --nocapture
+//! MSSB=.../baseball.iso SLUGGERS=.../sluggers.rvz cargo test --release --test closed -- --ignored --nocapture
 //! Every build also checks that the console draws each triangle, see rig::complete.
 use sluggers::rig::drawn;
 use sluggers::{baseball, gpc, job::recipe, make, sluggers as wii};
@@ -48,7 +48,7 @@ fn at(v: &[f64], size: f64) -> Point {
 #[ignore = "needs your own discs"]
 fn as_closed_as_the_original() {
     let own = |v: &str| std::env::var(v).unwrap_or_else(|_| panic!("{v} is not set"));
-    let (b, s) = (baseball::Disc::open(own("MSSB").as_ref()).unwrap(), wii::Disc::open(own("SLUGGERS_FOLDER").as_ref()).unwrap());
+    let (b, s) = (baseball::Disc::open(own("MSSB").as_ref()).unwrap(), wii::Disc::open(own("SLUGGERS").as_ref()).unwrap());
     for (key, name) in make::names() {
         let r = recipe(key);
         if r["route"] != "full" {

@@ -1,6 +1,7 @@
 //! Exports characters of Mario Super Sluggers and builds the mod for Mario Superstar Baseball. Everything taken from a game is read from
 //! the player's own discs while the program runs.
-#![forbid(unsafe_code)]
+// only dialog.rs has some, for the window of Windows
+#![deny(unsafe_code)]
 #![allow(clippy::type_complexity, clippy::needless_range_loop)]
 pub mod adpcm;
 pub mod baseball;
@@ -10,6 +11,7 @@ pub mod clips;
 pub mod codes;
 pub mod container;
 pub mod convert;
+pub mod dialog;
 pub mod dolphin;
 pub mod edited;
 pub mod export;

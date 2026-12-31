@@ -8,7 +8,7 @@ For people who want to change or check the program. How to use it is in `GUIDE.m
 
 ```
  Mario Super Sluggers                      Mario Superstar Baseball
- image or unpacked folder                  image
+ image                                     image
         |                                         |
    dolphin, image                               image
         |                                         |
@@ -25,7 +25,7 @@ For people who want to change or check the program. How to use it is in `GUIDE.m
 - **The mod** converts each character into the files that Superstar Baseball expects, and packs them. Rio adds `custom.bin` to the end of the game's archive `ZZZZ.dat` and puts the loader from `customs.xml` into memory, while the new entry runs. The disc image stays as it is.
 - Nothing from a game is in this repository. Whatever is needed is read from the two discs at run time. A test looks for hidden data, see [Tests so far](#tests-so-far).
 
-It is one Rust crate without `unsafe` code of its own: a library, `sluggers`, and a program, `sluggers-characters`, that is the command line and the window.
+It is one Rust crate, with `unsafe` code only in `dialog.rs`, for the window of Windows for choosing files: a library, `sluggers`, and a program, `sluggers-characters`, that is the command line and the window.
 
 ## The code
 
@@ -201,9 +201,11 @@ Luigi's Mansion (`...Luigi`, 0x802F8804 to 0x802FA518) and Daisy Cruiser (`...Da
 | Graves | eight. Ball or fielder: 30 frames flickering, then gone; 60 frames later the ghost waits until the ball is within 10 m. All are back in the next half inning | the same |
 | Ghosts | in 66 of 100 cases, after 12 to 30 frames, 2 m in front of the fielder with the ball, else of the nearest one. He is frightened for 90 frames and loses the ball; the ghost goes up. Three kinds, each once at a time. Not for Boo and King Boo | the same, but this game has no frightened players: he falls over. Four poses for each ghost |
 | Tables (day) | ten, in one of five orders for each half inning. From above the ball goes up again, with at most 0.5; from the side it bounces off. Fielders break them | the same, with four poses |
-| Cheep Cheeps (night) | four, 70 m from home base within 30 degrees, free of the fielders. Each hops in a circle of 3 to 6 m, gravity 0.015, up 0.2 to 0.6 | the same, one in each quarter of that arc, circles of 3 m, up 0.2 to 0.4 |
-| Blooper (night) | after 50 of 100 batters, left or right, for one batter. 120 frames to come up, 180 until the ship leans by 5 degrees | the same, but only the ball notices that the ship leans: on the ground it rolls to his side. The ship is not drawn askew |
+| Cheep Cheeps (night) | four, with new places in each half inning, 70 m from home base within 30 degrees, free of the fielders. Each hops in a circle of 3 to 6 m, gravity 0.015, up 0.2 to 0.6 | the same, one in each quarter of that arc, circles of 3 m, up 0.2 to 0.4 |
+| Blooper (night) | when the sides change, but not before the first half inning: comes in 50 of 100 cases, left or right, or goes if he is there. So he stays for one half inning. 120 frames to come up, 180 until the ship leans by 5 degrees. The stadium is turned, and players and ball are lifted by x * tan(angle) | the same, but the field stays flat: the cameras lean, see below. On the ground the ball rolls to his side. In 2.0.0 he came and went with the batters |
 | His long arm | hits a batted ball in the air, 45 m or more from home base, within 38 m of his place, once in a play: towards (0, 40) with 0.8 of its speed, 0.2 to 0.5 | the same after 30 frames. Where the arm stands while it hits is ours |
+
+**The ship leans** (`lean` in `loader/hazards`): the field of this game is flat in too many places to turn it. So the cameras stand on the ship and lean with it: the up vector of the two cameras (0x803C639C, + 0x88) is turned about the z axis. The game sets it only in `resetCameras`, when a match begins, and in no other place. Where the cameras are and what they look at does not change. The sky and the sea are turned back, so that they stay level: `stadium.rs` leaves a mark in the last eight bytes of the controls of these parts, and keeps their triangles that no level camera sees. Blooper and his arms are moved with the sea. The only difference to Super Sluggers: the players lean with the ship.
 
 Some models have joints, or no shades of their own because Super Sluggers lights them while it draws. `hazards::posed` puts them into one pose of their animation and gives them their light. A second layer with an opaque picture is a highlight and is added to the first (`shine`).
 
@@ -228,6 +230,10 @@ Everybody gets the same mod, so that everybody has the same match code. What peo
 There is no picture of ours in it. `part` calls the game's own `drawUIElement` with the graphics of the main menu and of the options, which are both in memory there: the row is element 59 of set 2 and the orange mark element 55, the page is made of the background, bars, panel and buttons of the options. A button of the options has its word as its first part, so `blank` leaves that part out. The places and times were read from the running game. The words are drawn with `DrawText`, in the last of the game's 30 texts, which gets its old content back.
 
 For *MSSB* the loader's own mark "every colour once" of each character is switched off, for *MSS* `picks` counts the colours of the older characters too.
+
+**R on *Select Ball Park*.** The game lets its cursor jump six times among the six places that are shown. When that starts, `random_park` chooses a page, so that every stadium is as likely as the others, day or night, and the switch for the hazards. It asks `pages.s` for the pictures of that page (`WANTED`); that also keeps the cursor off empty places.
+
+**A random team.** The game fills it in one of three ways: by chemistry with the captain, anybody, or two of each class. It always took the first colour, and knows only its own characters. `random_places` sends its three calls in `cssRandomFillRoster` to `fill`, which keeps the three ways but chooses from everybody whom the page "Mods" allows: first a character, then one of his colours that is still free. While a function of the menu runs, `page.c` lets the new characters wear the IDs of others. `fill` has `page.c` take that back, writes base ID and number, and has it put in place again: `loader` is a jump to `page` in `page.c`, which `pack.rs` writes behind the code together with the addresses of the loader's table and state. Challenge mode keeps the game's own way. The random numbers are the game's, so both sides of an online game get the same.
 
 A new setting: a byte in memory, a row in `draw_page` and `page`, and the code that asks for it.
 
@@ -307,7 +313,7 @@ How it is checked:
 After a change that is meant to alter the result:
 
 ```
-cargo run --release --example parts all MSSB.iso SLUGGERS_FOLDER_OR_RVZ OUT > new.json   # then: data/expected.json
+cargo run --release --example parts all MSSB.iso SLUGGERS_OR_RVZ OUT > new.json   # then: data/expected.json
 sluggers-characters build ... --out MOD        # then: checksums/mod.sha256, and the match code in GUIDE.md and AGENTS.md
 sluggers-characters export ... all --out OUT   # then: checksums/exports.sha256
 ```
@@ -326,7 +332,7 @@ A Wii disc is encrypted. The key for that is Nintendo's and is not in this progr
 
 We chose `convert` and not `extract` for two reasons: `extract` cannot take out `main.dol` alone, only the whole disc, and the DolphinTool that comes with Project Rio 2.3.0 for Windows is reported to have `convert` but no `extract`.
 
-- Read directly: `.iso`, `.gcm` and `.ciso` of GameCube discs, `.rvz` without compression or with Zstandard, folders of unpacked Wii discs.
+- Read directly: `.iso`, `.gcm` and `.ciso` of GameCube discs, `.rvz` without compression or with Zstandard, and, only for our own tests, folders of unpacked Wii discs.
 - Through DolphinTool: Wii `.iso`, `.gcz`, `.wia`, `.rvz` with another compression.
 - Through a copy and then DolphinTool: Wii `.wbfs` (also split) and `.ciso`, see below.
 - Dolphin's Mac app contains the tool since release 2612. Rio's Mac app does not.
@@ -345,6 +351,10 @@ The program serves one page on `127.0.0.1`, on a free port, and opens the browse
 `export` and `sounds` work on several characters at a time, like `build`. `workers::in_order` gives out the characters in order and hands back the results in order, so text, progress and errors look as if one thread had done it. If one character fails, all before it are finished. Some after it may be there too.
 
 Long work runs in a thread; the page asks `/api/job` five times a second. The program ends with *Quit*, or after two hours without use.
+
+*Choose* and *Change* open the window of the system (`dialog.rs`): the COM object `IFileOpenDialog` on Windows, `osascript` on a Mac, `zenity` or `kdialog` on Linux. No library is used for it. If there is none, or with `--own-list`, the page shows a list of its own. `tests/window.mjs` uses that, because nobody could click in the other one.
+
+`build` works on up to four stadiums at a time. The longest part of a stadium was to find out which triangles no camera ever sees. The discs are the same for everybody, so the answer is too: it is in `data/seen.json`, with nothing of the game in it, only a yes or no for each triangle and how many pixels each picture fills. `sight::find` takes it if the checksum of everything that it depends on is the same, and looks for itself if not. After a change to that part: `cargo run --release --example seen MSSB.iso SLUGGERS.rvz data/seen.json`.
 
 The idea comes from Park Editor in the same repository.
 
@@ -378,7 +388,7 @@ python3 third_party.py           # after a change to Cargo.toml: writes THIRD-PA
 Eight tests need your own discs. They are left out unless you ask for them, and write only into a temporary folder:
 
 ```
-export MSSB=.../baseball.iso  SLUGGERS=.../sluggers.rvz  SLUGGERS_FOLDER=.../unpacked  BRSAR=.../unpacked/DATA/files/sound_NA/MY2.brsar
+export MSSB=.../baseball.iso  SLUGGERS=.../sluggers.rvz  BRSAR=.../unpacked/DATA/files/sound_NA/MY2.brsar
 cargo test --release -- --ignored
 ```
 
@@ -508,6 +518,9 @@ The window of 2.0.0 and 2.0.1 did not work: a typing mistake in `app.js`, made a
 | Windows 11, version 1.1.0, Project Rio 2.3.0, hidden, offline | L on every page; what is chosen in every kind of place, by day and night; matches of a minute in all six nights, in the game's own Mario Stadium at night, in Bowser Castle and Bowser Jr. Playroom from their shared place, and in the day after a night | the right stadium, music and lights each time. The files of the ten days are those of 1.0.0. `pages.json` was written by a small assembler of our own: run `build.py --check` | once each |
 | Windows 11, real discs, MSSB + Sluggers DLC 2.0.0, built by hand | The mod; the export of all 77; the disc tests `edited_sounds` and `a_stadium`; the window by hand in a browser, with the list of versions | B51C09AC, `custom.bin`, `customs.xml` and `music.adp` the same as from the last test build. Exports: models, pictures and sounds as before; in 21 `.json` files `joints_moved` is one lower, because the fading of a colour no longer counts as a joint. The window: right | 30 Dec 2026, once each |
 | | Project Rio 2.3.0, hidden, offline: the page *Mods*, the choice of characters with all rules, thousands of random presses in the main menu, X and Y on *Select Ball Park*, matches without hazards in eight stadiums, the chemistry on the team screen | right. No whole game, nothing online | 30 Dec 2026 |
+| Windows 11, 6 cores, real discs, MSSB + Sluggers DLC 2.1.0, built by hand | The mod, with several stadiums at a time and `seen.json` | FBCBB005, before the ship leaned (6282693E since then). `custom.bin` and `music.adp` as in 2.0.0. 92 seconds, 2.0.0 needed 461; 0.8 GB of memory at most | 30 Dec 2026, twice |
+| | Project Rio 2.3.0, hidden, offline: 57 random teams with all three rules, one Yoshi, and the code for duplicates; 28 times R on *Select Ball Park*; two matches with random teams in a random stadium | nobody twice, no colour too many; every place came up, and the game loads what is shown; the rosters in the match are those of the team screen | 30 Dec 2026 |
+| | The window of Windows for choosing a disc and a folder: chosen, cancelled | right. On a Mac and on Linux it was not tried | once |
 
 The older Python export (1.0) was used with real discs on a Mac with Apple's chip and on Windows 11, by others. The content was the same as on Linux, but the files were not: other last digits. That is why the rules above exist.
 

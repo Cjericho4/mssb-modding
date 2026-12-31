@@ -143,6 +143,7 @@ const BALL_DEAD: u32 = BALL + 0x1BD1;
 const BALL_ROLLS: u32 = BALL + 0x1BE4;
 const BALL_TOUCHED: u32 = BALL + 0x1BF1; // the ball has hit something of the stadium in this play
 const PARK_FILE: u32 = 0x8036_E54C;
+const CAMERAS: u32 = 0x803C_639C;
 const LOGIC: u32 = 0x8089_298C;
 const AT_BAT: u32 = LOGIC + 4; // the team
 const BATTER: u32 = LOGIC + 0xDC; // per team
@@ -853,6 +854,8 @@ unsafe fn random(n: i32) -> i32 {
     let r = rng(n);
     if r < 0 { 0 - r } else { r }
 }
+/// Heads or tails. Not `random(2)`: the game's numbers are even and odd in turns, so that would follow from the ones before.
+unsafe fn coin() -> bool { random(32767) < 16384 }
 /// How often `b` is in `a`.
 fn whole(a: i32, b: i32) -> i32 { ((a as f32 + 0.5) / b as f32) as i32 }
 /// The angle whose sine and cosine these are.
@@ -1461,7 +1464,7 @@ unsafe fn castle_new(what: i32) {
     (*king).pause = 0;
     if what == 3 {
         // he flies his round to the left or to the right
-        (*king).spare = if random(2) == 0 { 1 } else { 0 - 1 };
+        (*king).spare = if coin() { 1 } else { 0 - 1 };
     }
     model(king, 0);
     let mut i = BOMB;
@@ -2485,7 +2488,7 @@ unsafe fn cannon(me: *mut Obj) {
             (*me).m0 = 0;
             return;
         }
-        let side = if abs(x) < far * 0.0872 { random(2) as u32 } else if x < 0.0 { 0 } else { 1 };
+        let side = if abs(x) < far * 0.0872 { if coin() { 0 } else { 1 } } else if x < 0.0 { 0 } else { 1 };
         (*me).m0 = 2 + side as i32;
         (*me).m2 = 0;
     }
@@ -2947,7 +2950,7 @@ fn table_place(way: i32, i: u32) -> (f32, f32) {
 unsafe fn ship_load() {
     let me = obj(0);
     if (*me).spare == 0 {
-        ship_new(3);
+        ship_new(3, true);
         return;
     }
     let mut i = 0;
@@ -2959,9 +2962,10 @@ unsafe fn ship_load() {
     setScale(b, 1.8, 1.8, 1.8);
     model(obj(WAVES), 10);
     setScale(obj(WAVES), 1.3, 1.3, 1.3);
-    ship_new(3);
+    ship_new(3, true);
 }
-unsafe fn ship_new(what: i32) {
+/// `what`: see `begin`. `first`: the first half inning of the match.
+unsafe fn ship_new(what: i32, first: bool) {
     let me = obj(0);
     // 1: the long arm has hit in this play
     (*me).m2 = 0;
@@ -2984,7 +2988,7 @@ unsafe fn ship_new(what: i32) {
         }
         return;
     }
-    if what < 2 {
+    if what < 3 {
         return;
     }
     let mut i = 0;
@@ -3008,20 +3012,21 @@ unsafe fn ship_new(what: i32) {
         setScale(o, 1.0, 1.0, 1.0);
         i = i + 1;
     }
-    // Blooper stays for one batter
-    if (*me).m0 == 0 && random(100) < 50 {
+    // when the sides change, Blooper may come, or he goes. So he stays for one half inning
+    if (*me).m0 == 0 && !first && random(100) < 50 {
         (*me).m0 = 1;
         (*me).m1 = 0;
-        (*me).high = if random(2) == 0 { 1.0 } else { 0.0 - 1.0 };
+        (*me).high = if coin() { 1.0 } else { 0.0 - 1.0 };
     } else if (*me).m0 == 3 {
         (*me).m0 = 4;
         (*me).m1 = 0;
     }
 }
 unsafe extern "C" fn ship(me: *mut Obj) {
+    let first = (*me).time == 0;
     let new = begin(me);
     if new != 0 {
-        ship_new(new);
+        ship_new(new, first);
     }
     let mut i = 0;
     if (*me).spare == 0 {
@@ -3036,6 +3041,41 @@ unsafe extern "C" fn ship(me: *mut Obj) {
         i = i + 1;
     }
     blooper(me);
+    lean(me);
+}
+/// How far the ship leans to the side with the larger x, in radians.
+unsafe fn askew(me: *mut Obj) -> f32 { (*me).high * (*me).was * 5.0 / DEGREES }
+/// Turns the control of something that does not lean with the ship. x, y and z: its place while the ship is level, y downwards.
+unsafe fn afloat(me: *mut Obj, o: *mut Obj, x: f32, y: f32, z: f32) {
+    let a = askew(me);
+    let (s, c) = (sine(a), cosine(a));
+    setTranslation(o, x * c + y * s, y * c - x * s, z);
+}
+/// Shows the ship askew. The field of this game is flat and stays so: the cameras stand on the ship and lean with it, and what `stadium.rs` has
+/// marked, the sky and the sea, keeps level. Every match begins with level cameras (`resetCameras`), and nothing else of the game sets this value.
+unsafe fn lean(me: *mut Obj) {
+    let a = askew(me);
+    let mut i = 0;
+    while i < 2 {
+        let up = CAMERAS + 0xA8 * i + 0x88;
+        putf(up, sine(a));
+        putf(up + 4, cosine(a));
+        i = i + 1;
+    }
+    let park = u32at(PARK_FILE);
+    let layout = park + u32at(park);
+    let bones = u32at(layout + 4) & 0xFFFF;
+    i = 0;
+    while i < bones {
+        let control = u32at(layout + 0x20 + 0x1C * i);
+        let height = f32at(control + 0x30);
+        if height != 0.0 {
+            let o = control as *mut Obj;
+            afloat(me, o, f32at(control + 0x2C), height - 1000.0, f32at(control + 0x28));
+            setRotation(o, 0.0, 0.0, 0.0 - a * DEGREES);
+        }
+        i = i + 1;
+    }
 }
 /// Tables: 0 stands, 1 breaks, 2 gone.
 unsafe fn table(o: *mut Obj) {
@@ -3192,17 +3232,17 @@ unsafe fn blooper(me: *mut Obj) {
     let clock = (*me)._more0;
     let sway = sine(clock as f32 * 0.05);
     model(b, 2 + (clock as u32 >> 5 & 1));
-    setTranslation(b, 85.0 * side, 0.0 - y - sway, 132.0);
+    afloat(me, b, 85.0 * side, 0.0 - y - sway, 132.0);
     look(b, 0.0 - side * 0.541, 0.0 - 0.841, 0.0);
     show(b, true);
-    setTranslation(obj(WAVES), 85.0 * side, 7.5, 132.0);
+    afloat(me, obj(WAVES), 85.0 * side, 7.5, 132.0);
     setRotation(obj(WAVES), 0.0, clock as f32 * 0.5, 0.0);
     show(obj(WAVES), true);
     let mut i = 0;
     while i < 2 {
         let o = obj(BLOOPER + 1 + i);
         model(o, 4 + (clock as u32 + 20 * i >> 5 & 1));
-        setTranslation(o, 85.0 * side, 0.0 - arms, if i == 0 { 110.0 } else { 154.0 });
+        afloat(me, o, 85.0 * side, 0.0 - arms, if i == 0 { 110.0 } else { 154.0 });
         look(o, 0.0 - side, 0.0, 3.0 * sway);
         show(o, arms > 0.0 - 79.0);
         i = i + 1;
@@ -3229,7 +3269,7 @@ unsafe fn long_arm(me: *mut Obj, height: f32) {
     let far = if far > 0.1 { far } else { 0.1 };
     if (*me).m3 == 0 {
         model(o, 6);
-        setTranslation(o, x, 0.0 - height + 9.0, z);
+        afloat(me, o, x, 0.0 - height + 9.0, z);
         look(o, 0.0 - side, 0.0, 0.0);
         show(o, height > 0.0 - 79.0);
         if (*me).m0 == 3 && flies && (*me).m2 == 0 && length(bx, 0.0, bz) > 45.0 && by > 0.0 && by < 50.0 && far < 38.0 {
