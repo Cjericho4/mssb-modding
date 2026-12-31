@@ -153,7 +153,7 @@ pub fn convert(c: &[u8], as_before: bool, open_fence: bool) -> Res<(Vec<u8>, Vec
     for (q, t) in read(c)? {
         match t & !FOUL {
             13 => faces.extend(by_foul_line(&q, STRUCTURE)), // outside the fence, with no fair and foul halves
-            12 => faces.push((q, 1 | t & FOUL)),             // DK Jungle's river: grass
+            12 => faces.push((q, 1 | t & FOUL)),             // the roots in DK Jungle: ground to run on
             SMOOTH if open_fence && t & FOUL == 0 => faces.push((q, WALL)),
             1..=11 => faces.push((q, t)),
             s => return fault(format!("surface {s} in a stadium")),

@@ -17,6 +17,7 @@ const HELP: &str = "MSSB + Sluggers DLC
 Takes characters out of your own Mario Super Sluggers disc (Wii, USA), as files for Blender with their sounds,
 and adds 17 of them to your own Mario Superstar Baseball (GameCube, USA) for Project Rio, with a stadium if you like.
 Both discs are only read. Only the window goes online, to ask GitHub for other versions of this program. With --no-updates it does not.
+With --own-list the window shows a list of its own for choosing files, not the one of the system.
 
 In the commands, \"sluggers-characters\" stands for this program file, which you may name as you like. A name with spaces needs quotes.
 
@@ -46,7 +47,7 @@ In the commands, \"sluggers-characters\" stands for this program file, which you
   numbers FILE                              write the built-in character numbers into a file, to read them
   agent-guide                               instructions for an AI agent
 
-MSSB, SLUGGERS = your disc images (.iso, .rvz and the others that Dolphin reads). SLUGGERS can also be the folder of the unpacked disc.
+MSSB, SLUGGERS = your disc images (.iso, .rvz and the others that Dolphin reads).
 A Wii disc is locked. Only your own Dolphin can open it: its DolphinTool copies the image to .rvz inside the --out folder, 1.6 GB for a
 short time. The program finds the tool itself, or: --dolphin-tool PATH with \"check\", \"export\", \"sounds\" and \"build\". An .rvz with Zstandard needs no tool.
 --json with any command: one JSON object instead of text.
@@ -188,7 +189,7 @@ fn check(l: &Line) -> Res<(i32, Value)> {
             } else if good {
                 "Mario Super Sluggers       OK, clean USA disc (RMBE01): models complete, sounds complete"
             } else {
-                "Another version of Mario Super Sluggers, a changed copy, or a disc that was not unpacked completely."
+                "Another version of Mario Super Sluggers, or a changed copy."
             });
             ok &= good;
             out["sluggers"] = v;
@@ -206,7 +207,7 @@ fn check(l: &Line) -> Res<(i32, Value)> {
     Ok((if ok { 0 } else { 1 }, out))
 }
 fn list(l: &Line) -> Res<(i32, Value)> {
-    let disc = l.words.first().map(|d| wii::Disc::open(d.as_ref())).transpose()?;
+    let disc = l.words.first().map(|d| wii::only_image(d.as_ref()).and_then(|_| wii::Disc::open(d.as_ref()))).transpose()?;
     let mods = make::names();
     let mut rows = vec![];
     for (n, name) in names::NAMES {
@@ -456,7 +457,7 @@ const COMMANDS: [Command; 10] = [
     ("verify", 1, 999, &[], &[], verify),
     ("remove", 1, 1, &[], &[], remove),
     ("numbers", 1, 1, &[], &[], numbers),
-    ("window", 0, 0, &["--port"], &["--no-open", "--no-updates"], |_| fault("handled elsewhere")),
+    ("window", 0, 0, &["--port"], &["--no-open", "--no-updates", "--own-list"], |_| fault("handled elsewhere")),
 ];
 
 fn main() -> ExitCode {
@@ -494,7 +495,12 @@ fn main() -> ExitCode {
     };
     dolphin::guard();
     if name == "window" {
-        return match sluggers::server::open(l.get("--port").and_then(|p| p.parse().ok()).unwrap_or(0), l.get("--no-open").is_none(), l.get("--no-updates").is_none()) {
+        return match sluggers::server::open(
+            l.get("--port").and_then(|p| p.parse().ok()).unwrap_or(0),
+            l.get("--no-open").is_none(),
+            l.get("--no-updates").is_none(),
+            l.get("--own-list").is_none(),
+        ) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("STOP: {e}");

@@ -33,7 +33,7 @@ Windows and macOS may warn that they do not know the program, because it is not 
 2. **For Blender, choose characters.** The mod always has all 17 new characters and all ten stadiums.
 3. Press **Export for Blender**, **Only the sounds** or **Build the mod**.
 
-The exports take seconds, the mod about ten minutes. The sounds always come along; *With the sounds* is ticked at the start. Take the tick away if you want the models alone.
+The exports take seconds, the mod a few minutes. The sounds always come along; *With the sounds* is ticked at the start. Take the tick away if you want the models alone.
 
 **Newer versions:** at each start, the program asks GitHub if there is a newer version. If so, a line at the top says it: *Update* puts the new version in the place of the old one and opens it, *Later* leaves everything as it is. Nothing is downloaded without your click. *Versions*, at the top right, lists all versions since 1.0, also to go back to an earlier one.
 
@@ -52,7 +52,7 @@ The data on a Wii disc is encrypted, and this program does not contain what unlo
   - Windows: `DolphinTool.exe`, beside `Dolphin.exe`. Project Rio's folder has one too.
   - Mac: the Dolphin app itself, version 2612 or newer. Project Rio for Mac has no DolphinTool, so you need Dolphin as well.
   - Linux: found by itself if Dolphin comes from your system's packages or from Flatpak.
-- **Without DolphinTool:** in Dolphin (not in Rio, which hides Wii games), right-click Mario Super Sluggers, *Convert File*, format *RVZ*, compression *Zstandard*. The program reads the new `.rvz` directly. For a `.wbfs` or `.ciso` file, Dolphin does not offer *Convert File*. Unpack the disc instead: *Properties, Filesystem*, right-click the disc, *Extract Entire Disc*, and choose that folder in the program. That works with every kind of disc image.
+- **Without DolphinTool:** in Dolphin (not in Rio, which hides Wii games), right-click Mario Super Sluggers, *Convert File*, format *RVZ*, compression *Zstandard*. The program reads the new `.rvz` directly. For a `.wbfs` or `.ciso` file, Dolphin does not offer *Convert File*: those need DolphinTool. An unpacked disc is not accepted any more, only a disc image, as for the other game.
 
 **A `.wbfs` that was split** into `.wbfs`, `.wbf1`, `.wbf2` and so on: keep all parts in one folder and choose the `.wbfs`.
 
@@ -169,9 +169,9 @@ Bodies, hands, bats, gloves, animations and voices are their own, from Super Slu
 
 ### Stadiums
 
-All ten stadiums of Super Sluggers are in the mod. Building took 10 minutes on 4 processor cores, with 0.8 GB of memory, and the finished mod has 205 MB. The program looks for enough free space before it starts.
+All ten stadiums of Super Sluggers are in the mod. Building took a minute and a half on a computer with 6 processor cores, with 0.8 GB of memory, and the finished mod has 205 MB. The program looks for enough free space before it starts.
 
-- They get **pages of their own**. On *Select Ball Park*, press **Down** for the next page and **Up** for the one before, six stadiums on each. **B** on a new page goes back to the first page. **R** picks one from the page that you see.
+- They get **pages of their own**. On *Select Ball Park*, press **Down** for the next page and **Up** for the one before, six stadiums on each. **B** on a new page goes back to the first page. **R** picks at random: one of all stadiums, the game's own and the new ones, by day or at night, with or without hazards. The labels show what came out, and you can still change it.
 - **Y changes between day and night,** on all pages at once, until you leave the menu. If a stadium has both, a label in the upper left corner says which one you get: *Day* or *Night*. Mario Stadium, Wario City, Yoshi Park, Peach Ice Garden, DK Jungle and Daisy Cruiser have a night of their own. **Bowser Jr. Playroom and Bowser Castle share one place,** as in Super Sluggers: the playroom in the day, the castle at night. Luigi's Mansion and Toy Field look the same day and night in Super Sluggers too.
 - **On the first page, Y gives you the game's own Mario Stadium at night.** It is the one that the game keeps for its minigames, the same as with Rio's option *Nighttime Mario Stadium*. You do not need that option. The other five stadiums of the first page have only a day.
 - At night, the players get the light that the game uses for Mario Stadium at night.
@@ -180,12 +180,12 @@ All ten stadiums of Super Sluggers are in the mod. Building took 10 minutes on 4
 - **All of them but Mario Stadium and Toy Field have their hazards from Super Sluggers,** with their sounds, places, times and speeds:
   - **Peach Ice Garden:** five Freezies slide over the ice. A slow ball bounces off them, a fast one or a throw breaks them. Fielders have to run around them, and break one with a dive. A broken Freezie comes back in the next half inning. At night there are six star rings in the air: a ball that flies through one switches on spotlights that follow the ball and the fielders.
   - **Wario City:** eight arrows on the street. A ball that rolls over one shoots off in its direction, faster at night. With every batter they turn round. Under the five manholes there is water: for one batter in ten, at night one in five, the lids rattle. Then a ball that comes near makes them shoot up. A lid throws the ball back into the air, and the water knocks a fielder over.
-  - **Bowser Jr. Playroom:** the ball wakes what is drawn on the floor, once in a play. A Bullet Bill comes out of the ground, loops the loop and flies at the ball; a Chain Chomp hops through the outfield for five seconds. Both throw fielders over. High in the wall are six Thwomps: they send the ball back, and break. Behind each is a second one. In the next half inning all are whole again.
+  - **Bowser Jr. Playroom:** the ball wakes what is drawn on the floor, once in a play. A Bullet Bill comes out of the ground, loops the loop and flies at the ball; a Chain Chomp hops through the outfield for five seconds. Both throw fielders over. High in the wall are six Thwomps: they send the ball back like the wall, so a catch is no out then, and break. Behind each is a second one. In the next half inning all are whole again.
   - **Bowser Castle:** King Bob-omb flies over the outfield. If the ball comes near him, he throws a Bob-omb at a fielder. Podoboos jump onto the field where a fielder waits for the ball, and leave a fire. And the statue in the middle of the wall sometimes breathes fire at who stands below it, more often late in the game. Its mouth glows before.
-  - **Yoshi Park:** a train runs in front of the wall: it throws fielders over, and the ball bounces off. A ball that falls into one of the six pipes comes out of another one. At night Wiggler pulls the cars, and Piranha Plants live in the pipes: they snap at a ball that flies by, and another plant spits it out.
-  - **DK Jungle:** four to six flowers open when the ball comes near. By day their scent knocks fielders over, at night it makes them fast for three seconds. Cannons beside the outfield sometimes shoot a barrel to where the ball will land; at night it burns and leaves a trail of fire. And at night Donkey Kong stands on the temple. When he beats his drums, the ground shakes in the middle of the outfield.
+  - **Yoshi Park:** a train runs in front of the wall: it throws fielders over, and the ball bounces off. A hit ball that falls into one of the open cars from above, before a fielder had it, is a home run, or a ground rule double if it was on the ground before. A ball that falls into one of the six pipes comes out of another one. At night Wiggler pulls the cars, with the same rules, and Piranha Plants live in the pipes: they snap at a ball that flies by, and another plant spits it out.
+  - **DK Jungle:** four to six flowers open when the ball comes near. By day their scent knocks fielders over, at night it makes them fast for three seconds. Cannons beside the outfield sometimes shoot a barrel to where the ball will land; at night it burns and leaves a trail of fire. And at night Donkey Kong stands on the temple. You hear his drums when he is awake, already before the pitch. A hit ball that comes to the middle of the outfield makes the ground shake there.
   - **Luigi's Mansion:** eight graves stand in the outfield. When the ball or a fielder touches one, it falls apart, and sometimes its ghost jumps out in front of the fielder who has the ball or is nearest to it. He falls over from fright. Only Boo and King Boo are not afraid. The graves are back in the next half inning.
-  - **Daisy Cruiser:** by day ten tables stand on the deck, in another order each half inning. The ball bounces off them, fielders break them. At night Cheep Cheeps flop about on the deck and knock over who touches them. And Blooper may come up beside the ship, for one batter: he pulls the ship to his side, so that the ball rolls there, and slaps long balls near him back to the infield.
+  - **Daisy Cruiser:** by day ten tables stand on the deck, in another order each half inning. The ball bounces off them, fielders break them. At night Cheep Cheeps flop about on the deck and knock over who touches them. And when the teams change sides, Blooper may come up beside the ship and stay for that half inning: he pulls the ship to his side, so that it leans and the ball rolls there, and slaps long balls near him back to the infield.
   - The computer does not know the hazards.
   - **Do not want the hazards?** Press **X** on *Select Ball Park*: a label in the upper right corner says *Hazards* or *Hazardless*. It counts for all stadiums, the game's own too, until you change it or close the game, and does not change the match code. Nights, music and the glowing lines of Luigi's Mansion stay. Challenge mode and the minigames keep their hazards. The Gecko code `043C6650 4E4F485A` switches them off for good; then X does nothing. Rio's own code for hazardless stadiums works too, but only for the game's own stadiums.
 - Nothing moves in the other stadiums. There is no crowd that moves and no scoreboard with numbers.
@@ -197,7 +197,7 @@ All ten stadiums of Super Sluggers are in the mod. Building took 10 minutes on 4
 - The field of Toy Field was 15 cm too high in version 2.2.0, and in our tests a ball once stayed there that nobody fetched, so the play did not end. On a page this is repaired. Other things may still be wrong in Toy Field.
 ### The settings: Mods in the main menu
 
-*Mods* is the last row of the main menu. Up and down go from one setting to the other, left and right change it, **B** goes back. What you choose counts for both teams, **does not change the match code**, and stays until the game is closed. Then it is *MSSB* again, and the Yoshis are not variants of captain Yoshi. In an online game the first player chooses, and it should count for both, because both consoles get the same buttons. That was not tried yet, so look at the page together before you play.
+*Mods* is the last row of the main menu. Up and down go from one setting to the other, left and right change it, **B** goes back. What you choose counts for both teams, **does not change the match code**, and stays until the game is closed. Then it is *MSSB* again, and *No* for the other two. In an online game the first player chooses, and it should count for both, because both consoles get the same buttons. That was not tried yet, so look at the page together before you play.
 
 **Character Selection Behavior** decides which colours of a character can be picked, by both teams together:
 
@@ -209,8 +209,10 @@ All ten stadiums of Super Sluggers are in the mod. Building took 10 minutes on 4
 
 **Yoshis are Variants of Captain Yoshi** only counts with *MSSB*. *No* (at the start): captain Yoshi and the coloured Yoshis are two characters, so he and one of them can be picked. *Yes*: only one of them all.
 
+**Duplicates and Variants Have Chemistry:** *No* (at the start): as in the older game, a character and his other colours are neutral to each other. *Yes*: they have good chemistry, and so has a character with himself if you play with duplicates. It is what Project Rio's Gecko code of that name does, and it counts for the new characters too: the Kritters with each other, and the coloured Yoshis with each other and with captain Yoshi, whatever you chose above. You do not need the Gecko code then. If it is on anyway, the new characters follow it, also with *No*.
+
 - With *MSS*, a square stays open until all its colours are taken. Its picture stays the same; the name and the numbers beside it show the colour you get. **L** goes to the next free one, also on a character who is already in the team.
-- *Random* never takes a second colour of a character of the older game. It does not take the new characters, as before.
+- *Random* follows this setting. It takes the new characters too, and any colour that may still be picked. As in the older game it fills a team in one of three ways: by chemistry with the captain, two of each class, or anybody.
 - Challenge mode stays as it is.
 - **The same character twice,** such as Mario on both teams: use the Gecko code "All Duplicate Characters". It works with all three choices. While it is on, everybody can be picked as often as you like.
 
@@ -224,11 +226,13 @@ All ten stadiums of Super Sluggers are in the mod. Building took 10 minutes on 4
 
 The normal entry still starts the normal game.
 
-**With friends:** everybody builds from their own discs with the same version. The mod is always the same then, and so is the **match code** that the program shows: `B51C09AC` for version 2.0.0. Only edited sounds make another one, and then everybody needs the same ones, see part 4.
+**With friends:** everybody builds from their own discs with the same version. The mod is always the same then, and so is the **match code** that the program shows: `0DDE480C` for version 2.1.0. Only edited sounds make another one, and then everybody needs the same ones, see part 4.
+
+**Version 2.1 does not play together with 2.0,** because *Random* and several hazards work in another way. Everybody has to build again.
 
 **Version 2.0 does not play together with 1.0 or older ones.** It always has everything, the characters have new speeds and chemistry, and the settings are in the game. Everybody has to build again.
 
-**The program started again at 1.0** when it got its new name. So 1.0 and 2.0 are newer than Sluggers Characters 2.0.2 to 3.1.0.
+**The program started again at 1.0** when it got its new name. So 1.0 and all later ones are newer than Sluggers Characters 2.0.2 to 3.1.0.
 
 **If you had a mod from version 1.0 or older:** the folder for new mods is now called `MSSB + Sluggers DLC` instead of `Sluggers Characters`, in your home folder. So Rio still knows the old one. After you build the new mod:
 
@@ -271,8 +275,7 @@ In the commands, `sluggers-characters` stands for the program file, `MSSB + Slug
 | "could not open the disc image" | the image is damaged, or your Dolphin is very old. Update Dolphin, or take the way without DolphinTool in part 3 |
 | "This disc image is cut off" | the file is not complete: copy it again. For a split `.wbfs`, put all parts into one folder |
 | "later part of a split disc image" | choose the file that ends in `.wbfs` |
-| "main.dol is missing" | you chose a folder that is not the unpacked disc. Choose the disc image instead |
-| "This folder has no sounds" | the unpacked folder is not complete: `sound_NA/MY2.brsar` is missing. Use the disc image, or unpack the whole disc again. The models are complete and work alone: take the tick off *With the sounds* (in a terminal: `export ... --no-sounds`). The mod needs the sounds |
+| "This is a folder" | choose the disc image of Mario Super Sluggers. The program does not take an unpacked disc any more |
 | "no voice has this name" | a `.wav` file in the folder of your edited sounds has another name than the export gave it. Rename it, or take it out |
 | "these characters share one voice" | you changed the same sound for two colours in different ways. Keep one of them |
 | "Not enough space" | make 1.6 GB free, for a `.wbfs` or `.ciso` about 3.5 GB (up to 6.5 GB if it holds the whole disc), or let the files go to another drive |
@@ -299,6 +302,8 @@ How the mod works inside: https://mssb.coltonjbradshaw.com/custom-characters/tec
 - Rio itself remembers the folder that you add to its *Paths*, until you remove it there.
 
 ## 10. What was tested
+
+**Version 2.1.0, on Windows 11 with real discs,** in Project Rio, offline: the mod was built with everything and has the match code `0DDE480C`. Mostly in plays that a script set up: *Random* for teams and stadiums with all settings, the three settings on the page *Mods*, the changed hazards, home runs into the train, and Donkey Kong's drums, also in recordings of the sound. The score no longer flickers. Some of it was also played by clutch. Not tested: online games, whole games, split screen, a replay while the ship leans, and real discs on a Mac or on Linux with this version. The window for choosing files was only tried on Windows.
 
 **Version 2.0.0, on Windows 11 with real discs,** in Project Rio 2.3.0, offline: the mod was built with everything and has the match code `B51C09AC`; all 77 characters were exported, and their models, pictures and sounds are the same as with 1.0. The page *Mods* and its choices, Y and X on *Select Ball Park*, and the nights and hazards were tried in short games and in plays that a script set up. Much of it was also played by clutch while it was made. The numbers of the new characters were compared with clutch's sheet. Not tested: online games, whole games, and real discs on a Mac or on Linux with this version. Online, the first player's choices on the page *Mods* should count for both; look at the page together before you play.
 

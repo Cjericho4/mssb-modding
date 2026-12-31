@@ -1,4 +1,4 @@
-//! Mario Super Sluggers: the player's disc, as an image or an unpacked folder, and the models in it. Only read.
+//! Mario Super Sluggers: the player's disc image, and the models in it. Only read. A folder with its files works too, but only for our tests.
 use crate::bytes::*;
 use crate::container::{Container, LATER_PART, is_later_part};
 use crate::fail::*;
@@ -17,8 +17,7 @@ pub const KNOWN: [(&str, u64, &str); 3] = [
     ("MY2.brsar", 14745728, "f4d68b695e5d21739ab3a30f2960ad265b16e571ba17837e8c46338b61afed1c"),
 ];
 /// The models work without the sounds. Whoever wants the sounds gets this answer.
-pub const NO_SOUNDS: &str =
-    "This folder has no sounds: the file sound_NA/MY2.brsar is missing. The models are complete. Use the disc image or unpack the whole disc again, or leave the sounds out.";
+pub const NO_SOUNDS: &str = "The file sound_NA/MY2.brsar is missing. The models are complete. Use a complete disc image, or leave the sounds out.";
 const LIST: u32 = 0x806A0728; // one word per folder
 const FOLDERS: u32 = 172;
 const MARK: u32 = 0x8067F658; // every file record starts with it
@@ -59,6 +58,13 @@ fn walk(dir: &Path, depth: usize, found: &mut [Vec<PathBuf>; 3]) {
     }
 }
 
+/// For what a person chooses: only a disc image, as for the other game.
+pub fn only_image(path: &Path) -> Res<()> {
+    if path.is_dir() {
+        return input("This is a folder. Choose the disc image of Mario Super Sluggers (.iso, .rvz, .wbfs or .ciso).");
+    }
+    if path.is_file() { Ok(()) } else { input(format!("Mario Super Sluggers: there is no file {}.", path.display())) }
+}
 /// A first look: is it this game? True if DolphinTool is needed to open it.
 pub fn look(path: &Path) -> Res<bool> {
     if !path.is_file() {

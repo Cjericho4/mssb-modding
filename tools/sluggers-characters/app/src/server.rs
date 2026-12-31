@@ -1,4 +1,5 @@
 //! The window: a page in the browser, served by this program to this computer only.
+use crate::dialog::{self, Answer, Ask};
 use crate::fail::*;
 use crate::{dolphin, edited, export, make, names, sluggers, update, workers};
 use serde_json::{Value, json};
@@ -48,6 +49,8 @@ struct Server {
     /// Look for a newer version at the start?
     updates: bool,
     show: bool,
+    /// The system's own window for choosing files, not a list in the page.
+    dialogs: bool,
 }
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -57,7 +60,7 @@ fn text<'a>(v: &'a Value, k: &str) -> &'a str {
 }
 
 /// Opens the window and stays until nobody has used it for two hours. `show`: in the browser. `updates`: the window looks for a newer version.
-pub fn open(port: u16, show: bool, updates: bool) -> Res<()> {
+pub fn open(port: u16, show: bool, updates: bool, dialogs: bool) -> Res<()> {
     let cannot = |e: std::io::Error| Fail::Write(format!("Cannot open the window: {e}"));
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(cannot)?;
     let host = listener.local_addr().map_err(cannot)?.to_string();
@@ -72,7 +75,7 @@ pub fn open(port: u16, show: bool, updates: bool) -> Res<()> {
     if let Some(p) = &program {
         update::tidy(p);
     }
-    let server = Arc::new(Server { host, key, job: Arc::default(), called: Mutex::new(Instant::now()), program, versions: Mutex::default(), updates, show });
+    let server = Arc::new(Server { host, key, job: Arc::default(), called: Mutex::new(Instant::now()), program, versions: Mutex::default(), updates, show, dialogs });
     let watch = server.clone();
     std::thread::spawn(move || {
         loop {
@@ -110,6 +113,30 @@ fn reply(mut s: TcpStream, status: &str, kind: &str, body: &[u8]) -> std::io::Re
     s.write_all(body)
 }
 
+/// The system's own window for choosing. `null` = closed without a choice, `"list": true` = there is none, so the page shows its list.
+fn choose(what: &str, from: &str) -> Res<Value> {
+    const DISCS: (&str, &str) = ("Disc images", "*.iso;*.rvz;*.wbfs;*.ciso;*.gcm;*.gcz;*.wia");
+    let (title, folder, kinds) = match what {
+        "sluggers" => ("Mario Super Sluggers: choose your disc image", false, Some(DISCS)),
+        "baseball" => ("Mario Superstar Baseball: choose your disc image", false, Some(DISCS)),
+        "tool" if cfg!(windows) => ("Choose DolphinTool.exe. It is beside Dolphin.exe or Rio's program", false, Some(("DolphinTool", "DolphinTool.exe"))),
+        "tool" if cfg!(target_os = "macos") => ("Choose the Dolphin app, version 2612 or newer", false, None),
+        "tool" => ("Choose dolphin-tool", false, None),
+        "exports" => ("Choose the folder for the Blender files", true, None),
+        "mod" => ("Choose the folder for the mod", true, None),
+        "edited" => ("Your edited sounds: choose the folder with the exported characters", true, None),
+        _ => return input("Unknown request."),
+    };
+    // where the last choice is, or the next folder above it that exists
+    let from = Path::new(from).ancestors().find(|p| p.is_dir() && !p.as_os_str().is_empty()).unwrap_or(Path::new(""));
+    Ok(match dialog::choose(&Ask { title, folder, kinds, from })? {
+        // the mod needs a folder of its own
+        Answer::Chosen(p) if what == "mod" && !p.join(make::NOTE).is_file() && std::fs::read_dir(&p).is_ok_and(|mut d| d.next().is_some()) => json!({"path": p.join(MOD)}),
+        Answer::Chosen(p) => json!({"path": p}),
+        Answer::Nothing => json!({"path": null}),
+        Answer::NoWindow => json!({"path": null, "list": true}),
+    })
+}
 /// Folders, disc images, and programs called DolphinTool.
 fn browse(path: &str) -> Res<Value> {
     let from = if path.is_empty() { std::env::home_dir().unwrap_or_else(|| "/".into()) } else { path.into() };
@@ -185,9 +212,8 @@ fn check(v: &Value) -> Value {
     if !text(v, "sluggers").is_empty() {
         out["sluggers"] = one(
             text(v, "sluggers").as_ref(),
-            make::check_sluggers(text(v, "sluggers").as_ref()).and_then(|(ok, d)| {
-                if ok { Ok(d) } else { input("This is not the clean USA disc, or it was not unpacked completely. Needed: Mario Super Sluggers, USA (RMBE01).") }
-            }),
+            make::check_sluggers(text(v, "sluggers").as_ref())
+                .and_then(|(ok, d)| if ok { Ok(d) } else { input("This is not the clean USA disc, or a changed copy. Needed: Mario Super Sluggers, USA (RMBE01).") }),
         );
     }
     if !text(v, "baseball").is_empty() {
@@ -299,7 +325,8 @@ impl Server {
     fn restart(&self) -> Res<Value> {
         let want = lock(&self.job).result.as_ref().filter(|r| r["kind"] == "update").map(|r| text(r, "version").to_owned());
         let (Some(want), Some(program)) = (want, self.program.clone()) else { return input("There is no new version in place.") };
-        let (args, more): (&[&str], &[&str]) = (if self.show { &[] } else { &["--no-open"] }, if self.updates { &[] } else { &["--no-updates"] });
+        let args: &[&str] = if self.show { &[] } else { &["--no-open"] };
+        let more: &[&str] = if self.updates { &[] } else { &["--no-updates"] };
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(300));
             if let Err(e) = update::restart(&program, &want, args, more) {
@@ -324,6 +351,9 @@ impl Server {
             }
             "/api/update" => self.update(text(v, "version"))?,
             "/api/restart" => self.restart()?,
+            // without a screen of its own, and for tests: the list in the page
+            "/api/choose" if !self.dialogs => json!({"path": null, "list": true}),
+            "/api/choose" => choose(text(v, "what"), text(v, "from"))?,
             "/api/browse" => browse(text(v, "path"))?,
             "/api/check" => check(v),
             "/api/export" => self.export(v)?,

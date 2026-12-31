@@ -8,7 +8,7 @@ For people who want to change or check the program. How to use it is in `GUIDE.m
 
 ```
  Mario Super Sluggers                      Mario Superstar Baseball
- image or unpacked folder                  image
+ image                                     image
         |                                         |
    dolphin, image                               image
         |                                         |
@@ -25,7 +25,7 @@ For people who want to change or check the program. How to use it is in `GUIDE.m
 - **The mod** converts each character into the files that Superstar Baseball expects, and packs them. Rio adds `custom.bin` to the end of the game's archive `ZZZZ.dat` and puts the loader from `customs.xml` into memory, while the new entry runs. The disc image stays as it is.
 - Nothing from a game is in this repository. Whatever is needed is read from the two discs at run time. A test looks for hidden data, see [Tests so far](#tests-so-far).
 
-It is one Rust crate without `unsafe` code of its own: a library, `sluggers`, and a program, `sluggers-characters`, that is the command line and the window.
+It is one Rust crate, with `unsafe` code only in `dialog.rs`, for the window of Windows for choosing files: a library, `sluggers`, and a program, `sluggers-characters`, that is the command line and the window.
 
 ## The code
 
@@ -139,6 +139,8 @@ The mod leaves every stadium of the game alone. The code in `loader/pages.s` doe
 - The game's own Mario Stadium: its entry behind that of the day is a night, made for the minigames. The game takes it for a normal match if the byte behind the stadium's number (0x800E8706) is 1. Rio's code *Nighttime Mario Stadium* sets it too. We clear it as long as nothing is chosen in the menu, so an earlier choice leaves nothing behind.
 - Lights on the players: `initStadiumLighting` and `setupStadiumAndPropLights` take the row of the stadium, 0 to 6, and in the minigames 7 more. `on_lights` gives row 7 at night. Rio's code alone leaves row 0 there.
 
+**The score and the alpha test.** The game draws no fully clear pixels (0xF3 = 0x3C0000) and sets that nowhere again between the stadium, the effects and the score. The score, the count, the diamond and the portraits stand exactly 2 m in front of the camera and are tested against the depth. So every object of a stadium ends with that value (`GAME_ALPHA` in `park.rs`). Until 2.0.0 it ended with 0x3F0000, "always": then the clear pixels of an effect near the camera wrote their depth as well, and parts of the score were gone for a picture. Not with `--stadium`, which keeps the mod of 2.2.0. Measured in Project Rio, 56 places under the score: something nearer than 2 m in 14 of 59,805 pictures before, in none of 315,232 since, apart from the ground in the scene after a home run, where the camera stands half a metre above it.
+
 **Music.** The game opens a stream by its number. Our pieces stand behind the game's own in `mario_01_h.adp`, each as long as that one, and the code sets start and length. The game's own piece needs its length too: otherwise the music of the normal Mario Stadium would go on into the first new one after 5 minutes. After a match the game keeps the opened piece, and starts it again if the next match has the same stadium number. So the code sets the start once more when the music starts (0x800A89F8). In 3.0.0 it did not: after Daisy Cruiser, Luigi's Mansion still had the music of Daisy Cruiser. No new files on the disc: the disc's list of files would grow, and it lies directly above the loader.
 
 **Pictures.** The menu's file has everything about the six stadiums in one piece of 510,368 bytes: colour tables, names, small pictures, texts and the first of three previews. A page is that piece with other pictures in it. The page of the game is in `custom.bin` too, to come back to it. A page is read into free memory (8 MB are free there, with 17 characters) and copied when it is complete. Until then the buttons do nothing. A new stadium has one preview, and the second and third entry point to it.
@@ -163,7 +165,7 @@ The game has a frame for such things (`stadium_framework.c` in mssb-dtk): a list
 | Arrows | a ball on the ground gets 0.2 per frame, at night 0.45, in their direction. One arrow per play. They turn with every batter | the same |
 | Manholes | armed in 10 of 100 cases, at night in 20. A ball within 8 m sets them off | the same |
 | The lid | rises for 120 frames, by a table, and falls in 56 | nearly the same curve, without the table |
-| Ball on a lid | bounces with 0.8 of its speed, 0.7 while it falls, at most 0.5 | the same. A lid that comes up under the ball also takes it along |
+| Ball on a lid | bounces with 0.8 of its speed, 0.7 while it falls, at most 0.5. A ball that was falling is down then: who catches it has no out | the same. A lid that comes up under the ball also takes it along |
 | A fielder in the water | is thrown over | the same |
 | The water | drawn with particles | a column with the picture of the ponds in the adventure |
 
@@ -175,7 +177,7 @@ Bowser Jr. Playroom (`...KoopaJr`, 0x802F46E4 to 0x802F8558, places 0x802F8598) 
 | Bullet Bill | rises by 0.3 per frame, a loop of 3.8 m in 60 frames, then 0.3 per frame to where the ball was, but never within 40 degrees of the line to home base | the same |
 | Chain Chomp | waits 30 frames, then 300 frames with 0.2 per frame towards the nearest fielder, 5 degrees to and fro every 12 frames. Turns round in 18 frames at walls and 48 m from home base. Hops with 0.6, gravity 0.05 | the same, with a chain of 8 links |
 | Both | throw fielders over; the ball bounces off with 0.95 of its speed, 0.2 to 0.5. Bullet Bill flies off when he has hit a fielder | the same |
-| Thwomps | six places with two each. The ball goes back; 60 frames cracked, 30 falling apart, 30 until the second one is in front. One at a time. All are back in the next half inning | the same times. How the ten pieces fall is ours |
+| Thwomps | six places with two each. The ball goes back with 0.3 of its speed and counts as down, as after a wall: who catches it then has no out (0x802F7D10, 0x8012F6AC). 60 frames cracked, 30 falling apart, 30 until the second one is in front. One at a time. All are back in the next half inning | the same times. How the ten pieces fall is ours. Until 2.1.0 the ball kept its speed and was still in the air, so a catch was an out |
 | King Bob-omb | his round: 900 frames, 40 m to both sides. If the ball is within 20 m and a fielder within 15 m, he throws after 60 frames: 45 frames of flight, up to 2 m beside the fielder, 48 to 90 m from home base. 240 frames until the next | the same. Of his animations there are three poses |
 | Bob-omb | bounces off walls, lies for 45 frames, explodes for 30 frames, 6 m wide. Fielders push it along; the ball and fire knock it away | the same. The explosion is that of the bombs in Piranha Panic: the game's own code (`bombBlast`) with its two pictures, which the program takes from the file of the minigames |
 | Podoboos | four, if the ball is within 30 m and a fielder within 5 m of where they land. Speed 0.2 to 0.3, upwards 0.95, gravity 0.02. A fire of 5 m for 60 frames, 60 frames until the next | the same, the fire as a flat piece of lava |
@@ -185,13 +187,14 @@ Yoshi Park (`...Yoshi`, 0x80301D94 to 0x80307680, places 0x803076C0) and DK Jung
 
 | What | Super Sluggers | Here |
 |---|---|---|
-| Pipes | six, 1.8 m wide around their middle, 3 m high. Against the side: half of the speed. From above: 45 frames later out of another one, 0.12 to the side and 0.08 up, within 22 degrees of a way that each pipe has | the same |
+| Pipes | six, 1.8 m wide around their middle, 3 m high. Against the side: half of the speed, and the ball is down. From above, still in the air (0x80305F0C): 45 frames later out of another one, 0.12 to the side and 0.08 up, within 22 degrees of a way that each pipe has | the same |
 | Piranha Plants (night) | come up if a batted ball that nobody has is within 20 m, turn by 0.3 rad per frame, snap for 30 frames at a ball within 7 m and 1.5 to 10 m high. Another plant spits it out from 4 m, 5 m in front: 0.2 forwards, 0.1 down | the same, in five poses |
-| Train | 600 frames across (at night Wiggler, 450), 120 in the tunnels, always from left to right. Fielders fall over; the ball bounces off with 0.15 to 0.5 | the same, with boxes instead of circles. In both, the Yoshi train whistles once when it leaves the tunnel, and Wiggler does not. Super Sluggers also has a quiet sound of the wheels, which is left out |
-| Flowers | four to six of six places, new in each half inning. A batted ball within 8 m: 48 frames, then the scent for who is within 4.5 m. Day: dizzy for 120 frames. Night: 1.8 times as fast for 180 frames | the same, but this game has no dizzy players: they fall over. The clouds are its effects `aroma_b` (day, purple) and `aroma_a` (night, yellow with sparks) from file 10 of folder 160, 30 frames long, with a model for every second frame |
+| Train | 600 frames across (at night Wiggler, 450), 120 in the tunnels, always from left to right. Fielders fall over; the ball bounces off with 0.15 to 0.5 and is down (0x80303A60). A ball that no fielder had yet in this play and that comes into a car from above (a frame ago higher than 2.8 m, Wiggler 2.7; not the engine and not Wiggler's head) is a home run, or a ground rule double if it was down before (0x80303D9C), and rides along | the same, with boxes instead of circles. In both, the Yoshi train whistles once when it leaves the tunnel, and Wiggler does not. Super Sluggers also has a quiet sound of the wheels, which is left out. Home run and double are the game's own functions, as for a ball into the stands. The car is open up to 3.2 m (Wiggler 3.4), above that a ball flies over it. The ball rides at the foot of the car, where it cannot be seen, and stays in the tunnel |
+| Roots | up to 3.6 m high along the wall (surface 12). Players run over them: the game looks for the ground from 20 m up (0x80111AD0) | the same. `roots_load` lets the game look from 3.97 m instead of 1 m, only in this stadium, and `roots` lifts how high a fielder reaches by the height he stands on |
+| Flowers | four to six of six places, new in each half inning. A batted ball within 8 m: 48 frames, then the scent for who is within 4.5 m. Day: dizzy for 120 frames. Night: 1.8 times as fast for 180 frames | the same, but this game has no dizzy players: they fall over. The clouds are its effects `aroma_b` (day, purple) and `aroma_a` (night, yellow with sparks) from file 10 of folder 160, 30 frames long, with a model for every second frame. The cloud stands nearer to the camera than there: seen from the cameras of this game it would hang behind the flower |
 | Cannons | in 40 of 100 plays, if the ball will land 40 to 75 m from home base: a barrel along a curve of seven points, first to that place, then across. It breaks at fielders and walls; the ball goes back | the same |
 | Burning barrel (night) | sets on fire, and leaves a fire every 6 frames for 42 frames | the same |
-| Donkey Kong (night) | awake for 12 of 100 batters: a ball within 15 m of (0, 70) lets the ground shake for 48 frames, and who is there falls | the same, once for each batter. His arms swing, his place on the temple is ours |
+| Donkey Kong (night) | awake for 12 of 100 batters: a ball within 15 m of (0, 70) lets the ground shake for 48 frames, and who is there falls | the same, once for each batter; his place on the temple is ours. He drums as long as he is awake, also before the pitch, until a fielder has the ball: a loop of 165 frames with the big drum (811) at 25, 69 and 107 and the other one (812) at 47, 85 and 129, twice as fast while the ground shakes (0x8062CB08, 0x80798F38). Super Sluggers plays them with volume 127 and 117, and almost everything else with 107. Ours: 127, 120 and 110. That was not enough: nearly all of their sound is at 56 to 60 Hz, which ears hardly notice and small speakers do not play. So the same recording is rebalanced (`Wave::rebalanced`): less below 85 Hz, more of the rest, peaks levelled, and each beat fades sooner. Just louder does not work: the recording is at the limit already, and overlapping beats go over it. When the ground begins to shake, the loop starts just before its first beat, so that five fast beats fit into the 48 frames |
 
 Luigi's Mansion (`...Luigi`, 0x802F8804 to 0x802FA518) and Daisy Cruiser (`...Daisy`, 0x802DD9D4 to 0x802E6678, places 0x802E67A0):
 
@@ -200,10 +203,14 @@ Luigi's Mansion (`...Luigi`, 0x802F8804 to 0x802FA518) and Daisy Cruiser (`...Da
 | The foul lines and batter's boxes | file 146, drawn with number 68. Its picture runs along the lines once in 250 frames | the last object of the park, so they are there without hazards too. `glow` moves the texture points. Not with `--stadium`: that keeps the mod of 2.2.0 |
 | Graves | eight. Ball or fielder: 30 frames flickering, then gone; 60 frames later the ghost waits until the ball is within 10 m. All are back in the next half inning | the same |
 | Ghosts | in 66 of 100 cases, after 12 to 30 frames, 2 m in front of the fielder with the ball, else of the nearest one. He is frightened for 90 frames and loses the ball; the ghost goes up. Three kinds, each once at a time. Not for Boo and King Boo | the same, but this game has no frightened players: he falls over. Four poses for each ghost |
-| Tables (day) | ten, in one of five orders for each half inning. From above the ball goes up again, with at most 0.5; from the side it bounces off. Fielders break them | the same, with four poses |
-| Cheep Cheeps (night) | four, 70 m from home base within 30 degrees, free of the fielders. Each hops in a circle of 3 to 6 m, gravity 0.015, up 0.2 to 0.6 | the same, one in each quarter of that arc, circles of 3 m, up 0.2 to 0.4 |
-| Blooper (night) | after 50 of 100 batters, left or right, for one batter. 120 frames to come up, 180 until the ship leans by 5 degrees | the same, but only the ball notices that the ship leans: on the ground it rolls to his side. The ship is not drawn askew |
+| Tables (day) | ten, in one of five orders for each half inning. From above the ball goes up again, with at most 0.5; from the side it bounces off with 0.3 of its speed. Both ways it is down (0x802E27EC). Fielders break them | the same, with four poses |
+| Cheep Cheeps (night) | four, with new places in each half inning, 70 m from home base within 30 degrees, free of the fielders. Each hops in a circle of 3 to 6 m, gravity 0.015, up 0.2 to 0.6 | the same, one in each quarter of that arc, circles of 3 m, up 0.2 to 0.4 |
+| Blooper (night) | when the sides change, but not before the first half inning: comes in 50 of 100 cases, left or right, or goes if he is there. So he stays for one half inning. 120 frames to come up, 180 until the ship leans by 5 degrees. A loop of 80 frames. The stadium is turned, and players and ball are lifted by x * tan(angle) | the same, but the field stays flat: the cameras lean, see below. The sides change while the picture is black, and the 230 frames that he needs here pass while the score is shown. If it is skipped, `ship` ends them at once when it is black again, so every half inning starts with the ship as it should be. On the ground the ball rolls to his side. In 2.0.0 he came and went with the batters, and had two poses that took turns |
 | His long arm | hits a batted ball in the air, 45 m or more from home base, within 38 m of his place, once in a play: towards (0, 40) with 0.8 of its speed, 0.2 to 0.5 | the same after 30 frames. Where the arm stands while it hits is ours |
+
+**What moves smoothly** (`Moving` in `hazards.rs`, `morph` in `loader/hazards`): Blooper and his arms. The file has one model of each and the points of a pose for every fifth frame of their own animation. The code lets the points of the model slide from pose to pose, like the flames of the foul lines. That is smaller than a model for each pose. `convert_moving` keeps the points of all poses in the same order.
+
+**The ship leans** (`lean` in `loader/hazards`): the field of this game is flat in too many places to turn it. So the cameras stand on the ship and lean with it: the up vector of the two cameras (0x803C639C, + 0x88) is turned about the z axis. The game sets it only in `resetCameras`, when a match begins, and in no other place. Where the cameras are and what they look at does not change. The sky and the sea are turned back, so that they stay level: `stadium.rs` leaves a mark in the last eight bytes of the controls of these parts, and keeps their triangles that no level camera sees. Blooper and his arms are moved with the sea. The only difference to Super Sluggers: the players lean with the ship.
 
 Some models have joints, or no shades of their own because Super Sluggers lights them while it draws. `hazards::posed` puts them into one pose of their animation and gives them their light. A second layer with an opaque picture is a highlight and is added to the first (`shine`).
 
@@ -222,12 +229,21 @@ Everybody gets the same mod, so that everybody has the same match code. What peo
 | 0x803C6654 | Character Selection Behavior: 0 MSSB, 1 Hybrid, 2 MSS |
 | 0x803C6655 | 1 = all Yoshis are one character |
 | 0x803C6656 to 0x803C6658 | our row is chosen, our page is open, the setting under the cursor |
+| 0x803C6659 | R on *Select Ball Park*: we have chosen for this one |
+| 0x803C665A | 1 = duplicates and variants have chemistry |
+| 0x803C665B | what `friends` has done: 0 nothing, 1 the new characters, because Rio's code is on, 2 everybody |
 
 `loader/menu/main.rs` is the row and the page, written in Rust like the hazards. `build.py` beside it compiles it and turns the texts into the game's letters. `pack.rs` puts it behind the loader at the top of memory, with the code of `picks`, and corrects the addresses. It comes in at two places: where the game draws the texts of a layer (0x8003568C), and at the call of `mainMenu_update` in `menus.rel` (0x80641C38), which it changes itself once that part is loaded.
 
 There is no picture of ours in it. `part` calls the game's own `drawUIElement` with the graphics of the main menu and of the options, which are both in memory there: the row is element 59 of set 2 and the orange mark element 55, the page is made of the background, bars, panel and buttons of the options. A button of the options has its word as its first part, so `blank` leaves that part out. The places and times were read from the running game. The words are drawn with `DrawText`, in the last of the game's 30 texts, which gets its old content back.
 
 For *MSSB* the loader's own mark "every colour once" of each character is switched off, for *MSS* `picks` counts the colours of the older characters too.
+
+**Duplicates and variants.** Everybody has 50 with himself and with his other colours; from 90 on it is good, and the game leaves out exactly 100 in its lists. `friends` writes 99, once and not in every frame: into the game's table (0x8034E9A0, 0xA0 bytes per character, chemistry from 0x3B) for each with himself and for the nine colour groups, 140 places like Project Rio's code, and into the loader's table of the new characters (`chem` and `pair` of `Def` in `page.c`) for each with himself, for the groups, and for the coloured Yoshis with Yoshi. `page.c` itself knows nothing of it. *No* writes 50 again, so all these pairs must have 50 in `character_numbers.json`; a test in `pack.rs` looks. If Mario has 99 with himself and it was not us, Rio's code is on, and the new characters follow. While a stand-in is in the game's table nothing is written.
+
+**R on *Select Ball Park*.** The game lets its cursor jump six times among the six places that are shown. When that starts, `random_park` chooses a page, so that every stadium is as likely as the others, day or night, and the switch for the hazards. It asks `pages.s` for the pictures of that page (`WANTED`); that also keeps the cursor off empty places.
+
+**A random team.** The game fills it in one of three ways: by chemistry with the captain, anybody, or two of each class. It always took the first colour, and knows only its own characters. `random_places` sends its three calls in `cssRandomFillRoster` to `fill`, which keeps the three ways but chooses from everybody whom the page "Mods" allows: first a character, then one of his colours that is still free. While a function of the menu runs, `page.c` lets the new characters wear the IDs of others. `fill` has `page.c` take that back, writes base ID and number, and has it put in place again: `loader` is a jump to `page` in `page.c`, which `pack.rs` writes behind the code together with the addresses of the loader's table and state. Challenge mode keeps the game's own way. The random numbers are the game's, so both sides of an online game get the same.
 
 A new setting: a byte in memory, a row in `draw_page` and `page`, and the code that asks for it.
 
@@ -307,7 +323,7 @@ How it is checked:
 After a change that is meant to alter the result:
 
 ```
-cargo run --release --example parts all MSSB.iso SLUGGERS_FOLDER_OR_RVZ OUT > new.json   # then: data/expected.json
+cargo run --release --example parts all MSSB.iso SLUGGERS_OR_RVZ OUT > new.json   # then: data/expected.json
 sluggers-characters build ... --out MOD        # then: checksums/mod.sha256, and the match code in GUIDE.md and AGENTS.md
 sluggers-characters export ... all --out OUT   # then: checksums/exports.sha256
 ```
@@ -326,7 +342,7 @@ A Wii disc is encrypted. The key for that is Nintendo's and is not in this progr
 
 We chose `convert` and not `extract` for two reasons: `extract` cannot take out `main.dol` alone, only the whole disc, and the DolphinTool that comes with Project Rio 2.3.0 for Windows is reported to have `convert` but no `extract`.
 
-- Read directly: `.iso`, `.gcm` and `.ciso` of GameCube discs, `.rvz` without compression or with Zstandard, folders of unpacked Wii discs.
+- Read directly: `.iso`, `.gcm` and `.ciso` of GameCube discs, `.rvz` without compression or with Zstandard, and, only for our own tests, folders of unpacked Wii discs.
 - Through DolphinTool: Wii `.iso`, `.gcz`, `.wia`, `.rvz` with another compression.
 - Through a copy and then DolphinTool: Wii `.wbfs` (also split) and `.ciso`, see below.
 - Dolphin's Mac app contains the tool since release 2612. Rio's Mac app does not.
@@ -345,6 +361,10 @@ The program serves one page on `127.0.0.1`, on a free port, and opens the browse
 `export` and `sounds` work on several characters at a time, like `build`. `workers::in_order` gives out the characters in order and hands back the results in order, so text, progress and errors look as if one thread had done it. If one character fails, all before it are finished. Some after it may be there too.
 
 Long work runs in a thread; the page asks `/api/job` five times a second. The program ends with *Quit*, or after two hours without use.
+
+*Choose* and *Change* open the window of the system (`dialog.rs`): the COM object `IFileOpenDialog` on Windows, `osascript` on a Mac, `zenity` or `kdialog` on Linux. No library is used for it. If there is none, or with `--own-list`, the page shows a list of its own. `tests/window.mjs` uses that, because nobody could click in the other one.
+
+`build` works on up to four stadiums at a time. The longest part of a stadium was to find out which triangles no camera ever sees. The discs are the same for everybody, so the answer is too: it is in `data/seen.json`, with nothing of the game in it, only a yes or no for each triangle and how many pixels each picture fills. `sight::find` takes it if the checksum of everything that it depends on is the same, and looks for itself if not. After a change to that part: `cargo run --release --example seen MSSB.iso SLUGGERS.rvz data/seen.json`.
 
 The idea comes from Park Editor in the same repository.
 
@@ -378,7 +398,7 @@ python3 third_party.py           # after a change to Cargo.toml: writes THIRD-PA
 Eight tests need your own discs. They are left out unless you ask for them, and write only into a temporary folder:
 
 ```
-export MSSB=.../baseball.iso  SLUGGERS=.../sluggers.rvz  SLUGGERS_FOLDER=.../unpacked  BRSAR=.../unpacked/DATA/files/sound_NA/MY2.brsar
+export MSSB=.../baseball.iso  SLUGGERS=.../sluggers.rvz  BRSAR=.../unpacked/DATA/files/sound_NA/MY2.brsar
 cargo test --release -- --ignored
 ```
 
@@ -508,6 +528,11 @@ The window of 2.0.0 and 2.0.1 did not work: a typing mistake in `app.js`, made a
 | Windows 11, version 1.1.0, Project Rio 2.3.0, hidden, offline | L on every page; what is chosen in every kind of place, by day and night; matches of a minute in all six nights, in the game's own Mario Stadium at night, in Bowser Castle and Bowser Jr. Playroom from their shared place, and in the day after a night | the right stadium, music and lights each time. The files of the ten days are those of 1.0.0. `pages.json` was written by a small assembler of our own: run `build.py --check` | once each |
 | Windows 11, real discs, MSSB + Sluggers DLC 2.0.0, built by hand | The mod; the export of all 77; the disc tests `edited_sounds` and `a_stadium`; the window by hand in a browser, with the list of versions | B51C09AC, `custom.bin`, `customs.xml` and `music.adp` the same as from the last test build. Exports: models, pictures and sounds as before; in 21 `.json` files `joints_moved` is one lower, because the fading of a colour no longer counts as a joint. The window: right | 30 Dec 2026, once each |
 | | Project Rio 2.3.0, hidden, offline: the page *Mods*, the choice of characters with all rules, thousands of random presses in the main menu, X and Y on *Select Ball Park*, matches without hazards in eight stadiums, the chemistry on the team screen | right. No whole game, nothing online | 30 Dec 2026 |
+| Windows 11, 6 cores, real discs, MSSB + Sluggers DLC 2.1.0, built by hand | The mod, with several stadiums at a time and `seen.json` | FBCBB005, before the ship leaned, the score stopped flickering and Blooper moved (0DDE480C since then). `custom.bin` and `music.adp` as in 2.0.0. 92 seconds, 2.0.0 needed 461; 0.8 GB of memory at most | 30 Dec 2026, twice |
+| | Project Rio 2.3.0, hidden, offline: 57 random teams with all three rules, one Yoshi, and the code for duplicates; 28 times R on *Select Ball Park*; two matches with random teams in a random stadium | nobody twice, no colour too many; every place came up, and the game loads what is shown; the rosters in the match are those of the team screen | 30 Dec 2026 |
+| | The window of Windows for choosing a disc and a folder: chosen, cancelled | right. On a Mac and on Linux it was not tried | once |
+| Windows 11, real discs, MSSB + Sluggers DLC 2.1.0 as finished | The mod; the disc tests `edited_sounds` and `a_stadium` | 0DDE480C, all three files the same from two builds | 31 Dec 2026, twice |
+| | Project Rio, hidden, offline, set-up plays: the score in the new stadiums; Blooper and the leaning ship over several half innings; balls off Thwomps, tables, manhole covers, pipes and the train; the roots; home runs and doubles into the cars, by day and at night; a new batter with player 2 away; all 194 pairs of the chemistry setting; Donkey Kong's drums, in recordings of the sound | right. The score: 0 of 315,232 pictures in play with a part missing, before 14 of 59,805. The drums: 71 of 345,000 samples at the limit before the pitch, about 1,000 of 122,000 with the shaking. No whole game, nothing online | 30 and 31 Dec 2026 |
 
 The older Python export (1.0) was used with real discs on a Mac with Apple's chip and on Windows 11, by others. The content was the same as on Linux, but the files were not: other last digits. That is why the rules above exist.
 

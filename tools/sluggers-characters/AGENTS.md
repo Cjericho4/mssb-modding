@@ -44,12 +44,12 @@ Put paths with spaces in quotes. Add `--json` to every command: one JSON object 
 sluggers-characters check "MSSB.iso" "SLUGGERS.iso" --json
 ```
 
-Each disc alone works too. `SLUGGERS` is a disc image or the folder of an unpacked disc; `MSSB` is a disc image. The answer has one part per disc, `baseball` and `sluggers`:
+Each disc alone works too. Both are disc images; the folder of an unpacked disc is refused since 2.1. The answer has one part per disc, `baseball` and `sluggers`:
 
 - `"complete": true`: the checksums of everything that is there are right. For the Wii disc, read `sounds` as well, see below. That is `main.dol`, `dt_na.dat` and `MY2.brsar` (the sounds) of the Wii disc; the program code, `aaaa.dat` and `ZZZZ.dat` of the other. A change elsewhere on the disc, such as in the music, is not noticed.
 - `"complete": false`: the image looks right from outside, but only Dolphin can open it. `dolphin_tool` says which tool will be used, and the image is checked completely by `export` and `build`. If `dolphin_tool` is `null`, none was found: `ok` is false, `error` says why, and the exit code is 3. Then see step 2.
 
-- `"sounds"` under `sluggers`: `true` = models and sounds are complete. `false` = only the models are complete, the unpacked folder has no `sound_NA/MY2.brsar`. `ok` and `complete` are still true then, because the models work, but `export` needs `--no-sounds`, and `build` and `sounds` stop with exit code 3. Tell your human. Better: use the disc image, or let your human unpack the whole disc again.
+- `"sounds"` under `sluggers`: `true` = models and sounds are complete.
 
 Go on only with `"ok": true`. If a disc is refused, do not try to get round that.
 
@@ -61,7 +61,7 @@ If there is no Dolphin, ask your human for one of these:
 
 - Install Dolphin from https://dolphin-emu.org/download/ .
 - In Dolphin, right-click Mario Super Sluggers, Convert File, format RVZ, compression Zstandard. The program reads the new `.rvz` without any tool. This does not work in Project Rio: it hides Wii games.
-- For a `.wbfs` or `.ciso` file, Dolphin does not offer Convert File. There: right-click the game, Properties, Filesystem, right-click the disc, Extract Entire Disc. Give the program that folder.
+- For a `.wbfs` or `.ciso` file, Dolphin does not offer Convert File. These need DolphinTool.
 
 With DolphinTool, `.wbfs` (also split into `.wbf1` and so on: give the `.wbfs`) and `.ciso` work like an `.iso` since version 2.1.1. Older versions failed on them, or a box asked "Ignore and continue?". Update the program then.
 
@@ -115,13 +115,13 @@ How to put edited sounds into the mod: step 4c, `--edited-sounds`.
 sluggers-characters build "MSSB.iso" "SLUGGERS.iso" --out "MOD" --json
 ```
 
-The two discs may be given in either order. Options: `--edited-sounds FOLDER` (see below), `--dolphin-tool PATH`, `--jobs N`. The mod always has all 17 characters and all ten stadiums; the options that left something out are gone since 2.0.0. It takes about 10 minutes on 4 processor cores, 0.8 GB of memory and 205 MB of disk space. Too little space is refused with exit code 4 before the work starts.
+The two discs may be given in either order. Options: `--edited-sounds FOLDER` (see below), `--dolphin-tool PATH`, `--jobs N`. The mod always has all 17 characters and all ten stadiums; the options that left something out are gone since 2.0.0. It takes about 1.5 minutes on 6 processor cores, 0.8 GB of memory and 205 MB of disk space. Too little space is refused with exit code 4 before the work starts.
 
 ```
-{"ok": true, "folder": "MOD", "match_code": "B51C09AC", "characters": [...], "new_hitboxes": true, "own_voices": true, "edited_sounds": [], "notes": [], "differs_from_reference": [], "warnings": [], "exit_code": 0}
+{"ok": true, "folder": "MOD", "match_code": "0DDE480C", "characters": [...], "new_hitboxes": true, "own_voices": true, "edited_sounds": [], "notes": [], "differs_from_reference": [], "warnings": [], "exit_code": 0}
 ```
 
-Version 2.0.0 gives `B51C09AC`, unless edited sounds are used. Mods of older versions do not play together with it: everybody has to build again. `warnings` names a Gecko code in Rio that would stop the game: tell your human.
+Version 2.1.0 gives `0DDE480C`, unless edited sounds are used. Mods of older versions do not play together with it: everybody has to build again. `warnings` names a Gecko code in Rio that would stop the game: tell your human.
 
 If `differs_from_reference` is not empty, this computer got other results than the makers of the program. Playing alone is fine. Report it, and do not use it online unless the match codes are equal.
 
@@ -184,11 +184,10 @@ Rio must be closed. It deletes only the four files that `build` made; `left` nam
 | `could not open the disc image` | a damaged image or a very old Dolphin. The words in brackets are Dolphin's own |
 | `This disc image is cut off` | an incomplete copy, or a part of a split `.wbfs` is in another folder |
 | `later part of a split disc image` | give the `.wbfs`, not the `.wbf1` |
-| `This folder has no sounds` | the unpacked folder lacks `sound_NA/MY2.brsar`: use the disc image, unpack the whole disc again, or `--no-sounds` with `export` |
 | `no voice has this name` | a `.wav` in the folder of edited sounds has another name than the export gave it |
 | `share one voice` | the same sound was changed in two ways for two colours of one character |
 | `Not enough space` | choose an `--out` on a drive with 1.6 GB free; for a `.wbfs` or `.ciso` about 3.5 GB, up to 6.5 GB. The message says how much |
-| `main.dol is missing` | the folder is not an unpacked disc. Give the disc image instead |
+| `This is a folder` | give the disc image, not an unpacked disc |
 | `was changed, or it is another version` | a modified image; a clean USA disc is needed |
 | `fits several` | use the number, or the key from `list` |
 

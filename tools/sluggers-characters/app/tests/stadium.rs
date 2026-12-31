@@ -162,7 +162,7 @@ fn chalk_stays_above_the_ground() {
 fn the_same_bytes_every_time() {
     let one = || file(&field(24, 0.0, 0x374), &pictures());
     assert!(one() == one());
-    assert_eq!(&sha(&one())[..16], "dbab29f1145f198e");
+    assert_eq!(&sha(&one())[..16], "234ed405edb803d8");
     let strength: BTreeMap<usize, f64> = (0..7).map(|i| (i, 300.0)).collect();
     let r = squeeze::squeeze(&pictures(), &strength, &|| true).unwrap();
     assert!(r.textures.len() == pictures().len() && r.textures != pictures() && r.worst > 20.0, "{}", r.worst);

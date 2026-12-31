@@ -12,6 +12,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Alpha blending, depth test "less or equal", depth write, one side: how the game expects the graphics chip between two parts.
 const NORMAL: u32 = 0x374;
+/// The alpha test of the game: only what is not fully clear.
+const GAME_ALPHA: u32 = 0x3C0000;
 /// Our own bit in the state: pixels that are fully clear are left out. Otherwise they hide what is drawn behind them later, as a black patch.
 pub const SKIP_CLEAR: u32 = 1 << 11;
 /// Numbers of one byte. 255 itself makes the chip leave the point out.
@@ -500,7 +502,8 @@ pub fn moved(n: usize) -> usize {
 
 /// All pieces of an object share these: whole numbers, how many binary places they have, and where they start.
 struct Numbers {
-    points: Vec<[i16; 3]>,
+    /// Of every point its places in all poses, the first one first. Most things have one pose.
+    points: Vec<Vec<[i16; 3]>>,
     places: u32,
     colours: Vec<[u8; 2]>,
     coords: Vec<Vec<[i16; 2]>>,
@@ -509,7 +512,7 @@ struct Numbers {
 /// One piece as an object of the older game.
 fn layout(c: &Piece, parts: &[(&Part, Vec<Tri>)], n: &Numbers, colour_format: u8, as_before: bool) -> Res<Vec<u8>> {
     let pick = |k: usize| c.sets[k].list.iter().map(|v| *v as usize);
-    let points: Vec<[i16; 3]> = pick(0).map(|v| n.points[v]).collect();
+    let points: Vec<[i16; 3]> = pick(0).map(|v| n.points[v][0]).collect();
     let mut colours: Vec<[u8; 2]> = pick(1).map(|v| n.colours[v]).collect();
     if colours.len() == 1 {
         colours.push(colours[0]); // the game treats a single colour in another way
@@ -564,6 +567,11 @@ fn layout(c: &Piece, parts: &[(&Part, Vec<Tri>)], n: &Numbers, colour_format: u8
         if i + 1 == c.parts.len() && p.mode != NORMAL {
             registers(&mut dl, NORMAL); // leave the chip as the game expects it
         }
+        if i + 1 == c.parts.len() && !as_before {
+            // The game never draws fully clear pixels, and sets that nowhere again. Without this, the clear pixels of an effect near the camera
+            // hide the score behind them
+            register(&mut dl, 0xF3, GAME_ALPHA);
+        }
         dl.resize(align(dl.len(), 32), 0);
         let last = new.len() - 1;
         states.extend(new.into_iter().enumerate().map(|(k, (a, b, c))| (a, b, c, (k == last).then_some(lists.len()))));
@@ -588,8 +596,9 @@ fn layout(c: &Piece, parts: &[(&Part, Vec<Tri>)], n: &Numbers, colour_format: u8
     // the game leaves out what the camera cannot see by this box
     for k in 0..3 {
         let side = |v: Option<i16>| ((v.unwrap() as f64 / (1u32 << n.places) as f64) as f32).to_be_bytes();
-        o.put(0x1C + 8 * k, &side(points.iter().map(|p| p[k]).min()));
-        o.put(0x20 + 8 * k, &side(points.iter().map(|p| p[k]).max()));
+        let all = || pick(0).flat_map(|v| &n.points[v]).map(|p| p[k]);
+        o.put(0x1C + 8 * k, &side(all().min()));
+        o.put(0x20 + 8 * k, &side(all().max()));
     }
     Ok(o.0)
 }
@@ -662,11 +671,21 @@ pub struct Made {
     pub data: Vec<u8>,
     pub shadow: bool,
     pub place: [f64; 3],
+    /// Its points in every pose, in the order of the file.
+    pub poses: Vec<Vec<[i16; 3]>>,
 }
 /// Some parts of an object, with the triangles that are kept, in the older game's form.
 /// `as_before`: as in version 2.2.0, see `layout`.
 pub fn convert(o: &Object, parts: &[(&Part, Vec<Tri>)], tries: usize, as_before: bool) -> Res<Vec<Made>> {
-    let all = || parts.iter().flat_map(|p| p.1.iter().flatten()).map(|c| o.points[c[0] as usize]);
+    convert_moving(o, &[], parts, tries, as_before)
+}
+/// The same for something that moves. `more`: the points of the object in its other poses.
+pub fn convert_moving(o: &Object, more: &[Vec<V3>], parts: &[(&Part, Vec<Tri>)], tries: usize, as_before: bool) -> Res<Vec<Made>> {
+    if more.iter().any(|m| m.len() != o.points.len()) {
+        return fault("a pose with another number of points");
+    }
+    let poses = || std::iter::once(&o.points).chain(more);
+    let all = || parts.iter().flat_map(|p| p.1.iter().flatten()).flat_map(|c| poses().map(|p| p[c[0] as usize]));
     let side = |k: usize| all().fold((f64::MAX, f64::MIN), |b, v| (b.0.min(v[k]), b.1.max(v[k])));
     let sides = [side(0), side(1), side(2)];
     let mid = sides.map(|(a, b)| round((a + b) / 2.0));
@@ -680,11 +699,11 @@ pub fn convert(o: &Object, parts: &[(&Part, Vec<Tri>)], tries: usize, as_before:
     n.coord_places = whole.enumerate().map(|(k, n)| if n < FEW { places(largest(k), 12) } else { n }).collect();
     /// Numbers equal values alike: by the old number, and by the value.
     struct Known<T>(HashMap<u32, u32>, HashMap<T, u32>);
-    impl<T: std::hash::Hash + Eq + Copy> Known<T> {
+    impl<T: std::hash::Hash + Eq + Clone> Known<T> {
         fn put(&mut self, old: u32, list: &mut Vec<T>, make: impl FnOnce() -> T) -> u32 {
             *self.0.entry(old).or_insert_with(|| {
                 let v = make();
-                *self.1.entry(v).or_insert_with(|| {
+                *self.1.entry(v.clone()).or_insert_with(|| {
                     list.push(v);
                     list.len() as u32 - 1
                 })
@@ -702,8 +721,8 @@ pub fn convert(o: &Object, parts: &[(&Part, Vec<Tri>)], tries: usize, as_before:
         for t in tris {
             let mut q = *t;
             for c in &mut q {
-                let (old, step) = (o.points[c[0] as usize], (1u32 << n.places) as f64);
-                c[0] = points.put(c[0], &mut n.points, || [0, 1, 2].map(|k| round((old[k] - mid[k]) * step) as i16));
+                let (old, step) = (c[0] as usize, (1u32 << n.places) as f64);
+                c[0] = points.put(c[0], &mut n.points, || poses().map(|p| [0, 1, 2].map(|k| round((p[old][k] - mid[k]) * step) as i16)).collect());
                 let colour = o.colours[c[1] as usize];
                 c[1] = colours.put(c[1], &mut n.colours, || colour);
                 for k in 0..p.ops.len() {
@@ -719,7 +738,8 @@ pub fn convert(o: &Object, parts: &[(&Part, Vec<Tri>)], tries: usize, as_before:
             kept.push((*p, list));
         }
     }
-    let made = |c: &Piece| Ok(Made { data: layout(c, &kept, &n, o.colour_format, as_before)?, shadow: c.parts.iter().any(|p| kept[p.0].0.shadow), place: mid });
+    let poses = |c: &Piece| (0..=more.len()).map(|k| c.sets[0].list.iter().map(|v| n.points[*v as usize][k]).collect()).collect();
+    let made = |c: &Piece| Ok(Made { poses: poses(c), data: layout(c, &kept, &n, o.colour_format, as_before)?, shadow: c.parts.iter().any(|p| kept[p.0].0.shadow), place: mid });
     if kept.is_empty() { Ok(vec![]) } else { pieces(&kept, tries).iter().map(made).collect() }
 }
 /// A set of objects with their names.
@@ -912,4 +932,26 @@ pub fn textures(t: &[u8], used: &BTreeSet<usize>) -> Res<Vec<u8>> {
     }
     o.align(32);
     Ok(o.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Whatever the last part needs, the game finds its own alpha test behind an object. If not, the score flickers.
+    #[test]
+    fn an_object_leaves_the_alpha_test_as_the_game_has_it() {
+        let corner = |p: u32| [p, 0, p, 0, 0, 0, 0, 0, 0, 0];
+        for mode in [NORMAL, NORMAL | 1, NORMAL | 1 << 10, NORMAL | SKIP_CLEAR] {
+            let part = Part { mode, shadow: false, ops: vec![0], masks: vec![false], tex: vec![0], tris: vec![[0, 1, 2].map(corner)] };
+            let points = vec![[0.0, 0.0, 0.0], [9.0, 0.0, 0.0], [0.0, 0.0, 9.0]];
+            let coords = vec![vec![[0.0, 0.0], [1.0, 0.5], [1.0, 1.0]]];
+            let o = Object { parts: vec![part.clone()], points, colour_format: 0, colours: vec![[255; 2]], coords };
+            let last = |as_before| {
+                let made = convert(&o, &[(&part, part.tris.clone())], 200, as_before).unwrap().remove(0);
+                made.data.windows(5).rfind(|w| w[..2] == [0x61, 0xF3]).map(|w| [w[2], w[3], w[4]])
+            };
+            assert_eq!(last(false), Some([0x3C, 0, 0]), "{mode:#x}");
+            assert_eq!(last(true), Some([0x3F, 0, 0]), "{mode:#x}: as in version 2.2.0");
+        }
+    }
 }
