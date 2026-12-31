@@ -2796,34 +2796,60 @@ unsafe fn fires() {
         i = i + 1;
     }
 }
+/// Frames of his drumming, as in the animation of Super Sluggers: one hand comes down at 25, 69 and 107, the other at 47, 85 and 129.
+const DRUMMING: i32 = 165;
+/// How far down a hand is, `t` frames after its beat: it takes 20 frames to come down, stays for 5, and goes up in 20.
+fn stroke(t: i32) -> f32 {
+    if t < 0 - 20 || t > 25 {
+        0.0
+    } else if t < 0 {
+        (t + 20) as f32 * 0.05
+    } else if t <= 5 {
+        1.0
+    } else {
+        (25 - t) as f32 * 0.05
+    }
+}
 /// Donkey Kong behind the wall. When he is awake he beats his drums, and if the ball is in the middle of the outfield, the ground shakes there.
 unsafe fn donkey(me: *mut Obj) {
-    // his arms: fast when the ground shakes
     let shaking = (*me)._more0;
-    let on = (*me).m1 != 0;
-    let before = (*me).m3;
-    (*me).m3 = (*me).m3 + if shaking > 0 { 3 } else if on { 2 } else { 1 };
-    if (*me).m3 >= 120 {
-        (*me).m3 = (*me).m3 - 120;
+    if live() && shaking == 0 && i16at(BALL_FIRST) != -1 {
+        (*me).m1 = 0; // a fielder has the ball: he goes to sleep
     }
+    let on = (*me).m1 != 0;
+    // his arms: twice as fast while the ground shakes
+    if shaking == 48 {
+        (*me).m3 = 20; // the first of five fast beats comes at once, not after the pause at the end of the loop
+    }
+    let before = (*me).m3;
+    (*me).m3 = before + if shaking > 0 && shaking <= 48 { 2 } else { 1 };
+    if (*me).m3 >= DRUMMING {
+        (*me).m3 = (*me).m3 - DRUMMING;
+    }
+    let now = (*me).m3;
+    // he drums as long as he is awake, also before the pitch: whoever bats is warned
+    let heard = on && u8at(STATUS) >= 1 && u8at(STATUS) <= 2;
     let mut i = 0;
     while i < 2 {
-        let o = obj(STAVE + STAVES + FIRES + 1 + i);
-        let a = sine(2.0 * PI * ((*me).m3 + 60 * i as i32) as f32 / 120.0);
-        // down to the drums and up again
-        setRotation(o, if !on { a * 4.0 } else if a > 0.0 { a * 45.0 } else { a * 10.0 }, 0.0, 0.0);
+        let mut down = 0.0;
+        let mut k = 0;
+        while k < 3 {
+            let beat = if i == 0 { 25 + 44 * k - 6 * (k >> 1) } else { 47 + 41 * k - 3 * (k & 1) };
+            let s = stroke(now - beat);
+            down = if s > down { s } else { down };
+            // each hand has its drum, and each drum its sound: when the hand is down
+            if heard && before < beat && now >= beat {
+                sound_at(if i == 0 { SOUND_DRUM } else { SOUND_DRUM_2 }, if i == 0 { 127 } else { 120 });
+            }
+            k = k + 1;
+        }
+        let a = if on { down * 45.0 } else { 4.0 * sine(2.0 * PI * (now + 82 * i) as f32 / DRUMMING as f32) };
+        setRotation(obj(STAVE + STAVES + FIRES + 1 + i as u32), a, 0.0, 0.0);
         i = i + 1;
     }
     if !on || !live() {
         (*me)._more0 = 0;
         return;
-    }
-    // each hand has its drum, and each drum its sound: when the hand is down
-    let now = (*me).m3;
-    if before < 30 && now >= 30 {
-        sound(SOUND_DRUM);
-    } else if before < 90 && now >= 90 {
-        sound(SOUND_DRUM_2);
     }
     if shaking == 0 {
         let loose = u8at(BALL_STATE) == 0 && i16at(BALL_RESULT) >= 0 && i16at(BALL_RESULT) < 2;

@@ -115,7 +115,10 @@ fn sounds_of(s: &Stadium) -> &'static [&'static str] {
     }
 }
 pub fn sounds(s: &Stadium, a: &Archive) -> Res<Vec<Wave>> {
-    sounds_of(s).iter().map(|n| a.find(n)).collect()
+    // Nearly everything in Donkey Kong's drums is at 56 to 60 Hz. An ear hardly notices that, small speakers do not play it, and louder than
+    // here the game cannot play. So they get less of it and more of the rest of the same recording.
+    let more = |n: &str| [("stdk_conga_l", 8.0), ("stdk_conga_m", 4.0)].iter().find(|d| d.0 == n).map(|d| d.1);
+    sounds_of(s).iter().map(|n| a.find(n).map(|w| more(n).map_or(w.clone(), |k| w.rebalanced(k)))).collect()
 }
 
 /// Super Sluggers lights some things while it draws them, the older game does not. So they get their light here, from above and in front.

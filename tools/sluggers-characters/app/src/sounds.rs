@@ -1,6 +1,7 @@
 //! The voices. Mario Super Sluggers keeps every sound in one archive, MY2.brsar. Each character family has twelve voices there, and the
 //! program of the game says which: a table of families per character, and a table of sounds per family. Both games store voices as
 //! DSP-ADPCM (8 bytes = 14 samples), so the packed bytes go into Mario Superstar Baseball as they are.
+use crate::adpcm;
 use crate::bytes::*;
 use crate::fail::*;
 use serde_json::{Value, json};
@@ -38,6 +39,18 @@ pub fn number(family: usize, code: usize) -> usize {
 pub const PICK: usize = 12;
 pub const BAT: usize = 13;
 
+/// Leaves what is below 85 Hz, at 32000 samples a second (Butterworth, second order).
+fn low_pass(samples: &mut [f64]) {
+    const B: f64 = 6.882282812428994e-05;
+    const A: [f64; 2] = [-1.976398260952622, 0.9766735522651192];
+    let ([mut x1, mut x2], [mut y1, mut y2]) = ([0.0; 2], [0.0; 2]);
+    for s in samples {
+        let y = B * (*s + 2.0 * x1 + x2) - A[0] * y1 - A[1] * y2;
+        (x2, x1, y2, y1) = (x1, *s, y1, y);
+        *s = y;
+    }
+}
+
 /// One recording: packed bytes, and what is needed to unpack them.
 #[derive(Clone, Debug)]
 pub struct Wave {
@@ -66,6 +79,37 @@ impl Wave {
         }
         out.truncate(self.samples);
         out
+    }
+    /// The same recording with less deep bass (below 85 Hz a quarter of `times`) and more of the rest (`times`). A slow gain keeps the peaks
+    /// below the limit, so nothing is cut off. After 0.14 s it fades, half every 0.08 s: beats that overlap would reach the limit together.
+    /// For 32000 samples a second. Only + - * / and written-out numbers, so every computer finds the same bytes.
+    pub fn rebalanced(&self, times: f64) -> Wave {
+        const PEAK: f64 = 31500.0;
+        /// 5 ms
+        const NEAR: usize = 160;
+        const HOLD: usize = 4480;
+        const FADE: f64 = 0.9997292760349417;
+        let dry: Vec<f64> = self.unpack().into_iter().map(f64::from).collect();
+        // forwards and backwards, so that the bass stays where it was in time
+        let mut bass = dry.clone();
+        bass.resize(dry.len() + 400, 0.0);
+        for _ in 0..2 {
+            low_pass(&mut bass);
+            bass.reverse();
+        }
+        let wet: Vec<f64> = dry.iter().zip(&bass).map(|(x, b)| times * (x - b + b / 4.0)).collect();
+        let near = |i: usize| i.saturating_sub(NEAR)..(i + NEAR + 1).min(wet.len());
+        let gain: Vec<f64> = (0..wet.len()).map(|i| PEAK / wet[near(i)].iter().fold(PEAK, |m, x| m.max(x.abs()))).collect();
+        let mut fade = 1.0;
+        let level = |(i, x): (usize, &f64)| {
+            if i > HOLD {
+                fade *= FADE;
+            }
+            (x * fade * gain[near(i)].iter().sum::<f64>() / near(i).len() as f64).round() as i16
+        };
+        let pcm: Vec<i16> = wet.iter().enumerate().map(level).collect();
+        let (coefficients, data) = adpcm::encode(&pcm, &self.coefficients);
+        Wave { name: self.name.clone(), group: self.group.clone(), coefficients, data, ..*self }
     }
     /// A .wav file, 16 bits, one channel.
     pub fn wav(&self) -> Vec<u8> {
