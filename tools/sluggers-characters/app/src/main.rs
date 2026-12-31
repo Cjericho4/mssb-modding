@@ -482,6 +482,16 @@ fn main() -> ExitCode {
         }
         _ => {}
     }
+    #[cfg(unix)]
+    if name == sluggers::change::COMMAND {
+        return match sluggers::change::help() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("STOP: {e}");
+                ExitCode::from(e.code() as u8)
+            }
+        };
+    }
     let usage = |m: String| {
         eprintln!("{m}\nTry: sluggers-characters --help");
         ExitCode::from(2)

@@ -1,4 +1,6 @@
 //! The window: a page in the browser, served by this program to this computer only.
+#[cfg(unix)]
+use crate::change;
 use crate::dialog::{self, Answer, Ask};
 use crate::fail::*;
 use crate::{dolphin, edited, export, make, names, sluggers, update, workers};
@@ -38,11 +40,10 @@ struct Job {
     result: Option<Value>,
 }
 struct Server {
-    host: String,
-    key: String,
+    door: Arc<Door>,
     job: Arc<Mutex<Job>>,
-    called: Mutex<Instant>,
     /// Where this program is. After an update, the system may give another answer.
+    #[cfg(unix)]
     program: Option<PathBuf>,
     /// The versions that GitHub has, as the window has seen them.
     versions: Mutex<Vec<update::Release>>,
@@ -52,7 +53,7 @@ struct Server {
     /// The system's own window for choosing files, not a list in the page.
     dialogs: bool,
 }
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 fn text<'a>(v: &'a Value, k: &str) -> &'a str {
@@ -75,26 +76,31 @@ pub fn open(port: u16, show: bool, updates: bool, dialogs: bool) -> Res<()> {
     if let Some(p) = &program {
         update::tidy(p);
     }
-    let server = Arc::new(Server { host, key, job: Arc::default(), called: Mutex::new(Instant::now()), program, versions: Mutex::default(), updates, show, dialogs });
+    let door = Arc::new(Door::new(host, key));
+    let server = Arc::new(Server {
+        door: door.clone(),
+        job: Arc::default(),
+        #[cfg(unix)]
+        program,
+        versions: Mutex::default(),
+        updates,
+        show,
+        dialogs,
+    });
     let watch = server.clone();
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(Duration::from_secs(60));
-            if lock(&watch.called).elapsed() > QUIET && !lock(&watch.job).running {
+            if watch.door.quiet() > QUIET && !lock(&watch.job).running {
                 std::process::exit(0);
             }
         }
     });
-    for stream in listener.incoming().flatten() {
-        let server = server.clone();
-        std::thread::spawn(move || {
-            let _ = server.answer(stream);
-        });
-    }
+    door.serve(listener, move |url, v| server.call(url, v));
     Ok(())
 }
 /// Hands an address or a folder to the system.
-fn start(what: &str) {
+pub(crate) fn start(what: &str) {
     let (program, args): (&str, &[&str]) = if cfg!(windows) {
         if what.starts_with("http") { ("rundll32", &["url.dll,FileProtocolHandler"]) } else { ("explorer", &[]) }
     } else if cfg!(target_os = "macos") {
@@ -103,6 +109,75 @@ fn start(what: &str) {
         ("xdg-open", &[])
     };
     let _ = Command::new(program).args(args).arg(what).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+}
+/// What stands between the page and the program: only the page that the program opened gets in.
+pub(crate) struct Door {
+    host: String,
+    key: String,
+    called: Mutex<Instant>,
+}
+impl Door {
+    pub fn new(host: String, key: String) -> Door {
+        Door { host, key, called: Mutex::new(Instant::now()) }
+    }
+    /// So long nobody has asked anything.
+    pub fn quiet(&self) -> Duration {
+        lock(&self.called).elapsed()
+    }
+    pub fn serve(self: &Arc<Self>, listener: TcpListener, call: impl Fn(&str, &Value) -> Res<Value> + Send + Sync + 'static) {
+        let call = Arc::new(call);
+        for stream in listener.incoming().flatten() {
+            let (door, call) = (self.clone(), call.clone());
+            std::thread::spawn(move || {
+                let _ = door.answer(stream, &*call);
+            });
+        }
+    }
+    fn answer(&self, stream: TcpStream, call: &dyn Fn(&str, &Value) -> Res<Value>) -> std::io::Result<()> {
+        stream.set_read_timeout(Some(Duration::from_secs(20)))?;
+        let mut from = BufReader::new(stream.try_clone()?).take(LIMIT as u64 + 65536);
+        let mut line = String::new();
+        from.read_line(&mut line)?;
+        let mut words = line.split_whitespace();
+        let (method, url) = (words.next().unwrap_or("").to_owned(), words.next().unwrap_or("").to_owned());
+        let mut headers = HashMap::new();
+        loop {
+            let mut h = String::new();
+            if from.read_line(&mut h)? == 0 || h.trim().is_empty() || headers.len() > 100 {
+                break;
+            }
+            if let Some((k, v)) = h.split_once(':') {
+                headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_owned());
+            }
+        }
+        let n = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+        if n > LIMIT {
+            return reply(stream, "413 Content Too Large", "text/plain", b"Too large");
+        }
+        // read everything before any answer: otherwise the system may cut the connection before the answer has arrived
+        let mut b = vec![0; n];
+        from.read_exact(&mut b)?;
+        // other websites cannot reach the program, even by pointing their own name at this computer
+        let closed = b"Open the address that the program shows.";
+        if headers.get("host") != Some(&self.host) {
+            return reply(stream, "403 Forbidden", "text/plain", closed);
+        }
+        if method == "GET" {
+            return match asset(&url) {
+                Some((kind, b)) => reply(stream, "200 OK", kind, b),
+                None => reply(stream, "404 Not Found", "text/plain", b"Not found"),
+            };
+        }
+        if method != "POST" || headers.get("x-key") != Some(&self.key) {
+            return reply(stream, "403 Forbidden", "text/plain", closed);
+        }
+        *lock(&self.called) = Instant::now();
+        let (status, v) = match serde_json::from_slice(&b).map_err(|_| Fail::Input("The window sent an unreadable request.".into())).and_then(|v| call(&url, &v)) {
+            Ok(v) => ("200 OK", v),
+            Err(e) => ("400 Bad Request", json!({"error": e.to_string()})),
+        };
+        reply(stream, status, "application/json", v.to_string().as_bytes())
+    }
 }
 fn reply(mut s: TcpStream, status: &str, kind: &str, body: &[u8]) -> std::io::Result<()> {
     write!(
@@ -309,30 +384,37 @@ impl Server {
             Ok(r)
         })
     }
-    /// Puts another version in the place of this one. Which file that is, the window does not say: it stands in the list.
+    /// Lets the browser get another version, and ends this program. It stays where it is. Windows Defender takes a program without a
+    /// signature for something bad if it fetches and replaces programs by itself, and then it takes the version that worked as well.
+    #[cfg(not(unix))]
     fn update(&self, version: &str) -> Res<Value> {
+        if lock(&self.job).running {
+            return input("Something is still running. Wait for it, or stop it first.");
+        }
+        let Some(r) = lock(&self.versions).iter().find(|r| r.name() == version).cloned() else { return input("Look for the versions again, please.") };
+        if self.show {
+            start(r.url());
+        }
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(1000));
+            std::process::exit(0);
+        });
+        Ok(json!({"url": r.url(), "page": r.page()}))
+    }
+    /// Ends this program and lets the helper put another version in its place. Which file that is, the window does not say: it stands in the list.
+    #[cfg(unix)]
+    fn update(&self, version: &str) -> Res<Value> {
+        if lock(&self.job).running {
+            return input("Something is still running. Wait for it, or stop it first.");
+        }
         let Some(r) = lock(&self.versions).iter().find(|r| r.name() == version).cloned() else { return input("Look for the versions again, please.") };
         let Some(program) = self.program.clone() else { return fault("the program does not know where it is") };
-        self.work(move |say| {
-            let archive = update::download(&r, say)?;
-            if !say(1, 1, "Putting it in place") {
-                return Err(Fail::Stopped);
-            }
-            update::put(&program, &archive, &r.name())?;
-            Ok(json!({"kind": "update", "version": r.name()}))
-        })
-    }
-    fn restart(&self) -> Res<Value> {
-        let want = lock(&self.job).result.as_ref().filter(|r| r["kind"] == "update").map(|r| text(r, "version").to_owned());
-        let (Some(want), Some(program)) = (want, self.program.clone()) else { return input("There is no new version in place.") };
-        let args: &[&str] = if self.show { &[] } else { &["--no-open"] };
-        let more: &[&str] = if self.updates { &[] } else { &["--no-updates"] };
+        let helper = change::prepare(&program)?;
+        let args: Vec<String> = [(self.show, "--no-open"), (self.updates, "--no-updates"), (self.dialogs, "--own-list")].iter().filter(|a| !a.0).map(|a| a.1.into()).collect();
+        let door = self.door.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(300));
-            if let Err(e) = update::restart(&program, &want, args, more) {
-                eprintln!("STOP: {e}");
-                std::process::exit(e.code());
-            }
+            eprintln!("STOP: {}", change::hand_over(&helper, &program, &r, (&door.host, &door.key), &args));
         });
         Ok(Value::Null)
     }
@@ -341,6 +423,8 @@ impl Server {
             "/api/begin" => {
                 let mut b = begin();
                 b["updates"] = self.updates.into();
+                // another version comes with the browser
+                b["by_hand"] = cfg!(not(unix)).into();
                 b
             }
             "/api/versions" => {
@@ -350,7 +434,6 @@ impl Server {
                 answer
             }
             "/api/update" => self.update(text(v, "version"))?,
-            "/api/restart" => self.restart()?,
             // without a screen of its own, and for tests: the list in the page
             "/api/choose" if !self.dialogs => json!({"path": null, "list": true}),
             "/api/choose" => choose(text(v, "what"), text(v, "from"))?,
@@ -388,51 +471,6 @@ impl Server {
             }
             _ => return input("Unknown request."),
         })
-    }
-    fn answer(&self, stream: TcpStream) -> std::io::Result<()> {
-        stream.set_read_timeout(Some(Duration::from_secs(20)))?;
-        let mut from = BufReader::new(stream.try_clone()?).take(LIMIT as u64 + 65536);
-        let mut line = String::new();
-        from.read_line(&mut line)?;
-        let mut words = line.split_whitespace();
-        let (method, url) = (words.next().unwrap_or("").to_owned(), words.next().unwrap_or("").to_owned());
-        let mut headers = HashMap::new();
-        loop {
-            let mut h = String::new();
-            if from.read_line(&mut h)? == 0 || h.trim().is_empty() || headers.len() > 100 {
-                break;
-            }
-            if let Some((k, v)) = h.split_once(':') {
-                headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_owned());
-            }
-        }
-        let n = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
-        if n > LIMIT {
-            return reply(stream, "413 Content Too Large", "text/plain", b"Too large");
-        }
-        // read everything before any answer: otherwise the system may cut the connection before the answer has arrived
-        let mut b = vec![0; n];
-        from.read_exact(&mut b)?;
-        // other websites cannot reach the program, even by pointing their own name at this computer
-        let closed = b"Open the address that the program shows.";
-        if headers.get("host") != Some(&self.host) {
-            return reply(stream, "403 Forbidden", "text/plain", closed);
-        }
-        if method == "GET" {
-            return match asset(&url) {
-                Some((kind, b)) => reply(stream, "200 OK", kind, b),
-                None => reply(stream, "404 Not Found", "text/plain", b"Not found"),
-            };
-        }
-        if method != "POST" || headers.get("x-key") != Some(&self.key) {
-            return reply(stream, "403 Forbidden", "text/plain", closed);
-        }
-        *lock(&self.called) = Instant::now();
-        let (status, v) = match serde_json::from_slice(&b).map_err(|_| Fail::Input("The window sent an unreadable request.".into())).and_then(|v| self.call(&url, &v)) {
-            Ok(v) => ("200 OK", v),
-            Err(e) => ("400 Bad Request", json!({"error": e.to_string()})),
-        };
-        reply(stream, status, "application/json", v.to_string().as_bytes())
     }
 }
 

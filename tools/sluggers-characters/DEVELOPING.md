@@ -35,7 +35,8 @@ All in `app/src`.
 |---|---|
 | `main` | command line, help, exit codes |
 | `server`, `app/ui` | the window |
-| `update` | other versions of the program: the list on GitHub, the download, the change. The only part that goes online |
+| `update` | other versions of the program: the list on GitHub and the download. The only part that goes online |
+| `change` | Mac and Linux: the change to another version, with a helper, what it watches, and the way back |
 | `fail` | the four kinds of errors and their exit codes |
 | `image` | reads disc images and Dolphin's RVZ |
 | `dolphin` | finds and runs the person's DolphinTool, owns the temporary folder |
@@ -373,12 +374,22 @@ The idea comes from Park Editor in the same repository.
 `update.rs` reads the list of releases of this repository with the `curl` of the system, so there is no network library in the program. It takes only what fits all of this:
 
 - the tag is `sluggers-characters-VERSION`, with three numbers;
-- the file is `MSSB-Sluggers-DLC-VERSION-Windows.zip`, `-Mac.tar.gz` or `-Linux.tar.gz`. The versions 2 and 3 have other names, on purpose: they are older than 1.0.0;
+- the file is `MSSB-Sluggers-DLC-VERSION-Windows-x64.zip` (up to 2.1.0 `-Windows.zip`), `-Mac.tar.gz` or `-Linux.tar.gz`. The versions 2 and 3 have other names, on purpose: they are older than 1.0.0;
 - GitHub gives a SHA-256 for it.
 
 **So a release must keep these names, and its number must be higher than all before.** The tick *pre-release* on GitHub makes it a "test build" in the window; without it, it is a "finished release".
 
-The archive is checked, only known names are taken out of it, and the new program has to say its version before it takes the place of the old one. The old one becomes `NAME~old` and is deleted by the next start. The texts beside the program are replaced only if `AGENTS.md` there is that of the running version.
+**The numbers 2.0.2, 2.1.0 to 2.1.2, 2.2.0, 3.0.0 and 3.1.0 have a tag of the old Sluggers Characters.** So a tag gets one more zero: `sluggers-characters-2.1.00` is 2.1.0, `sluggers-characters-2.1.01` is 2.1.1. The updater reads numbers, and the names of the files stay plain. All versions since 1.0.1 read it that way.
+
+**On Windows, the file is `MSSB-Sluggers-DLC-VERSION-Windows-x64.zip` since 2.1.1.** 2.0.0 and 2.1.0 look for `-Windows.zip` and put it in place by themselves. That ends badly, see below, so they must not find a newer one. The list still knows both names.
+
+**On Windows, the browser gets another version** (`server.rs`, `update`), and the program ends. A first 2.1.1 with the helper of Mac and Linux was tried on Windows: after it had written the 2.1.0 that Windows Defender blocks, Defender took the helper too, and then the program that had worked. A copy of the same program had been clean before. So we think that it is this behaviour of a program without a signature, not something in the file; it is not proven. Do not bring it back before the program is signed. Do not look for ways around the scanner.
+
+**On Mac and Linux, the change is `change.rs`,** since 2.1.1. It is not in the Windows program. The program copies itself to `NAME~update`, becomes that copy with the hidden command `change`, and the helper opens the same address with the same key, so the page stays alive and asks it for each step. It downloads, checks the archive, takes only known names out of it, writes `NAME~new`, lets it say its version, writes `NAME~old`, and moves the new one into the place in one step: there is always a whole program. Then it starts it at a port that it knows and watches for 30 seconds if the file is there, the process runs and the page answers. After any snag it puts itself back, for it is the version that worked. What the helper has to know comes in the environment, `SLUGGERS_CHANGE`, and the address of the file is checked again. At the end it waits for the new program, because the terminal waits for the helper.
+
+`tidy` runs at each start. If a helper is there, it is the first start after a change: the helper goes, `NAME~old` stays. Otherwise `NAME~old` goes. The texts beside the program are replaced only after the 30 seconds, and only if `AGENTS.md` there is that of the running version.
+
+**Before each release:** scan the Windows file that GitHub built, not one of your own. `MpCmdRun.exe -Scan -ScanType 3 -File FILE -DisableRemediation` only looks. With 2.1.0, Defender took the file of the release and not our own build of the same source.
 
 ## Build and release
 
@@ -533,6 +544,7 @@ The window of 2.0.0 and 2.0.1 did not work: a typing mistake in `app.js`, made a
 | | The window of Windows for choosing a disc and a folder: chosen, cancelled | right. On a Mac and on Linux it was not tried | once |
 | Windows 11, real discs, MSSB + Sluggers DLC 2.1.0 as finished | The mod; the disc tests `edited_sounds` and `a_stadium` | 0DDE480C, all three files the same from two builds | 31 Dec 2026, twice |
 | | Project Rio, hidden, offline, set-up plays: the score in the new stadiums; Blooper and the leaning ship over several half innings; balls off Thwomps, tables, manhole covers, pipes and the train; the roots; home runs and doubles into the cars, by day and at night; a new batter with player 2 away; all 194 pairs of the chemistry setting; Donkey Kong's drums, in recordings of the sound | right. The score: 0 of 315,232 pictures in play with a part missing, before 14 of 59,805. The drums: 71 of 345,000 samples at the limit before the pitch, about 1,000 of 122,000 with the shaking. No whole game, nothing online | 30 and 31 Dec 2026 |
+| Windows 11 and Ubuntu in WSL, version 2.1.1 | Windows: another version by the browser. Linux: `tests/change.rs` with somebody who takes the file away at once, later, and after ending the program; the change to 2.0.0 from GitHub, with a script for the page | right; on Linux the helper was gone after the end, and the terminal waited for the new program | 31 Dec 2026 |
 
 The older Python export (1.0) was used with real discs on a Mac with Apple's chip and on Windows 11, by others. The content was the same as on Linux, but the files were not: other last digits. That is why the rules above exist.
 
