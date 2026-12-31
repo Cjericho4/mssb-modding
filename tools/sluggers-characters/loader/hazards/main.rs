@@ -40,6 +40,7 @@ use mini::*;
 //@ hold_ball 0x806456B4
 //@ shake 0x80653EE4
 //@ storeCache 0x8006E8C4
+//@ ICInvalidateRange 0x8006E94C
 //@ readPictures 0x800C0770
 //@ newEffect 0x80033A24
 //@ bombBlast 0x8078680C
@@ -71,6 +72,7 @@ extern "C" {
     fn hold_ball(); // it stays where it is, as in one of the game's plants, until ballFree
     fn shake(); // the camera
     fn storeCache(p: u32, size: u32);
+    fn ICInvalidateRange(p: u32, size: u32);
     fn readPictures(file: u32);
     fn newEffect(update: u32, order: i32, kind: i32, particles: i32, all: i32, id: u32) -> *mut u32;
     // the bomb of the minigame Piranha Panic
@@ -216,9 +218,9 @@ unsafe fn send_ball(x: f32, y: f32, z: f32) {
     put8(BALL_TOUCHED, 1);
     ballFree();
 }
-/// The ball has come back from something that counts like a wall: it is down, so whoever catches it now has no out. The game does the same at its
-/// walls (`fairOrFoulBall`), and Super Sluggers in 0x8012F6AC. Who is about to catch it stops.
-unsafe fn off_the_wall() {
+/// The ball has come back from something that counts like a wall or the ground: it is down, so whoever catches it now has no out. The game does
+/// the same at its walls (`fairOrFoulBall`), and Super Sluggers in 0x8012F6AC.
+unsafe fn down() {
     if i16at(BALL_RESULT) == 0 {
         put16(BALL_RESULT, 1);
         put8(BALL_WAS_DOWN, 1);
@@ -230,6 +232,10 @@ unsafe fn off_the_wall() {
     if n != 255 {
         put8(BALL_BOUNCES, n + 1);
     }
+}
+/// The same, and who is about to catch it stops.
+unsafe fn off_the_wall() {
+    down();
     cancelAllFielderCatches();
 }
 /// All with the volume of the older game's loud hazards.
@@ -343,6 +349,9 @@ unsafe extern "C" fn load(file: *mut u32, what: u32) {
         if kind == MANSION {
             lines_load(file, models);
             (*obj(0)).update = glow as u32;
+        } else if kind == JUNGLE {
+            roots_load();
+            (*obj(0)).update = roots as u32;
         }
     } else if kind == PEACH {
         peach_load(night != 0, file);
@@ -361,6 +370,7 @@ unsafe extern "C" fn load(file: *mut u32, what: u32) {
         (*obj(0)).update = park as u32;
     } else if kind == JUNGLE {
         jungle_load(file);
+        roots_load();
         (*obj(0)).update = jungle as u32;
     } else if kind == MANSION {
         mansion_load(file, models);
@@ -815,6 +825,9 @@ unsafe fn hole(i: u32) {
         (*o).pause = 3;
         putf(BALL + 4, if by > high { by } else { high + 0.15 });
         send_ball(f32at(BALL_VX), up, f32at(BALL_VX + 8));
+        if vy < 0.0 {
+            down();
+        }
     }
 }
 unsafe fn arrows(me: *mut Obj) {
@@ -2007,6 +2020,7 @@ unsafe fn swallow(me: *mut Obj, i: u32) {
     (*me).m0 = 1;
     (*me).m1 = (i | k << 8) as i32;
     (*me).high = (pipe_way(k) + random(45) - 22) as f32 / DEGREES;
+    cancelAllFielderCatches();
     hold_ball();
     if (*me).spare == 0 {
         sound(SOUND_PIPE);
@@ -2077,6 +2091,7 @@ unsafe fn pipes(me: *mut Obj) {
                 putf(BALL + 8, z + dz / d * 1.96);
                 if dx * vx + dz * vz < 0.0 {
                     turn_ball(dx / d, dz / d, 0.5, 0.02, 1.0);
+                    down();
                     sound(SOUND_PIPE_SIDE);
                 }
                 (*me).m3 = 3;
@@ -2256,6 +2271,7 @@ unsafe fn car(me: *mut Obj, o: *mut Obj, s: f32, c: f32, half: f32) {
         let front = if along > 0.0 { 1.0 } else { 0.0 - 1.0 };
         turn_ball(s * front, c * front, 0.95, 0.15, 0.5);
     }
+    off_the_wall();
     (*o).pause = 10;
     sound(SOUND_PIPE_SIDE);
 }
@@ -2344,6 +2360,39 @@ unsafe fn jungle_load(file: *mut u32) {
     }
     jungle_new(3);
 }
+/// The roots along the wall are up to 3.6 m high, and players run over them. The game looks for the ground under a fielder from 1 m above the
+/// field, so he would run through the higher ones. Here it looks from 3.97 m, like Super Sluggers from 20 m. Not from higher up: the ledge on
+/// the wall is at 4 m. The same instruction takes its number from another place: an instruction of the game that happens to be this number.
+/// This part of the game is loaded anew for each match, so nothing has to be put back.
+unsafe fn roots_load() {
+    if u32at(GROUND_LOOK) == 0xC045_0000 && u32at(FROM_HIGHER) == 0xC07E_0020 {
+        put32(GROUND_LOOK, 0xC045_D57C);
+        storeCache(GROUND_LOOK, 4);
+        ICInvalidateRange(GROUND_LOOK, 4);
+    }
+}
+const GROUND_LOOK: u32 = 0x8069_3664;
+const FROM_HIGHER: u32 = 0x807A_B658;
+/// The game compares the height of the ball with how high a fielder reaches, both from the field up. Who stands on a root reaches higher.
+/// What we have written and what it was before stand with the fielder, in numbers that the game never uses: it copies fielders for a replay and
+/// puts them back after it.
+unsafe extern "C" fn roots(_me: *mut Obj) {
+    let mut n = 0;
+    while n < 9 {
+        let f = FIELDERS + n * FIELDER;
+        let (now, ground) = (f32at(f + REACH), f32at(f + GROUND));
+        let own = if now == f32at(f + WRITTEN) { f32at(f + OWN) } else { now };
+        let high = if ground > 0.5 { own + ground } else { own };
+        putf(f + REACH, high);
+        putf(f + WRITTEN, high);
+        putf(f + OWN, own);
+        n = n + 1;
+    }
+}
+const WRITTEN: u32 = 0xDC;
+const OWN: u32 = 0xE0;
+const GROUND: u32 = 0x10; // how high the ground under him is
+const REACH: u32 = 0xF4;
 unsafe fn aim(o: *mut Obj, x: f32, z: f32) {
     let l = length(x - (*o).x, 0.0, z - (*o).z);
     look(o, (x - (*o).x) / l, (z - (*o).z) / l, 0.0);
@@ -2394,6 +2443,7 @@ unsafe fn jungle_new(what: i32) {
     (*me)._more0 = 0;
 }
 unsafe extern "C" fn jungle(me: *mut Obj) {
+    roots(me);
     let new = begin(me);
     if new != 0 {
         jungle_new(new);
@@ -2440,7 +2490,12 @@ unsafe fn flower(me: *mut Obj, o: *mut Obj) {
             let night = (*me).spare != 0;
             let s = scent(me, (*o).index as u32 - FLOWER);
             (*s).time = 1;
-            setTranslation(s, (*o).x, 0.0, (*o).z);
+            // Super Sluggers has it at the foot of the flower. But it spreads upwards from there, and seen from the cameras of this game it
+            // hangs behind the flower. Nearer to the camera, and a bit to the left, it comes out of it. And 1.2 m higher (minus is up here), or the ground cuts it off
+            let (cx, cz) = (f32at(CAMERAS + 0x70) - (*o).x, f32at(CAMERAS + 0x78) - (*o).z);
+            let l = length(cx, 0.0, cz);
+            let k = if l > 6.0 { 5.2 / l } else { 0.0 };
+            setTranslation(s, (*o).x + cx * k - 0.35, 0.0 - 1.2, (*o).z + cz * k);
             setRotation(s, 0.0 - 25.0, 0.0, 0.0);
             let mut n = 0;
             while n < 9 {
@@ -2706,6 +2761,7 @@ unsafe fn donkey(me: *mut Obj) {
     // his arms: fast when the ground shakes
     let shaking = (*me)._more0;
     let on = (*me).m1 != 0;
+    let before = (*me).m3;
     (*me).m3 = (*me).m3 + if shaking > 0 { 3 } else if on { 2 } else { 1 };
     if (*me).m3 >= 120 {
         (*me).m3 = (*me).m3 - 120;
@@ -2722,8 +2778,12 @@ unsafe fn donkey(me: *mut Obj) {
         (*me)._more0 = 0;
         return;
     }
-    if (*me).m3 < 2 {
+    // each hand has its drum, and each drum its sound: when the hand is down
+    let now = (*me).m3;
+    if before < 30 && now >= 30 {
         sound(SOUND_DRUM);
+    } else if before < 90 && now >= 90 {
+        sound(SOUND_DRUM_2);
     }
     if shaking == 0 {
         let loose = u8at(BALL_STATE) == 0 && i16at(BALL_RESULT) >= 0 && i16at(BALL_RESULT) < 2;
@@ -3203,8 +3263,9 @@ unsafe fn table(o: *mut Obj) {
         let d = if d > 0.05 { d } else { 0.05 };
         putf(BALL, x + dx / d * 2.42);
         putf(BALL + 8, z + dz / d * 2.42);
-        turn_ball(dx / d, dz / d, 0.9, 0.02, 1.0);
+        turn_ball(dx / d, dz / d, 0.3, 0.02, 1.0);
     }
+    off_the_wall();
     (*o).pause = 10;
     sound(SOUND_WOOD);
 }
@@ -3427,6 +3488,7 @@ const SOUND_BARREL: u32 = 0x3005;
 const SOUND_SMASH: u32 = 0x3006;
 const SOUND_DRUM: u32 = 0x3007;
 const SOUND_QUAKE: u32 = 0x3008;
+const SOUND_DRUM_2: u32 = 0x3009;
 
 const SOUND_GRAVE: u32 = 0x3000;
 const SOUND_FADES: u32 = 0x3001;

@@ -226,7 +226,7 @@ All ten stadiums of Super Sluggers are in the mod. Building took a minute and a 
 
 The normal entry still starts the normal game.
 
-**With friends:** everybody builds from their own discs with the same version. The mod is always the same then, and so is the **match code** that the program shows: `CBC0611C` for version 2.1.0. Only edited sounds make another one, and then everybody needs the same ones, see part 4.
+**With friends:** everybody builds from their own discs with the same version. The mod is always the same then, and so is the **match code** that the program shows: `19D6C8C7` for version 2.1.0. Only edited sounds make another one, and then everybody needs the same ones, see part 4.
 
 **Version 2.1 does not play together with 2.0,** because *Random* works in another way. Everybody has to build again.
 

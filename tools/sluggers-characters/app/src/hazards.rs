@@ -97,9 +97,18 @@ fn sounds_of(s: &Stadium) -> &'static [&'static str] {
         }
         "bowser-castle" => &["stkp_bom_out", "stkp_kpfire", "stkp_bomk_fall", "stkp_kpcrown_hit", "stkp_bubble_exp", "bb_bom_exp"],
         "yoshi-park" => &["stys_dokan_in", "bnd_iron_obj", "stys_train1", "stys_packn_app", "stys_bpack_eat", "stys_bpack_out"],
-        "dk-jungle" => {
-            &["stdk_smell_bust", "stdk_smell_dam", "stdk_smell_pup", "stdk_taru_shot", "stdk_taru_round", "stdk_taru_bhit", "stdk_taru_br", "stdk_conga_l", "stdk_e_quake"]
-        }
+        "dk-jungle" => &[
+            "stdk_smell_bust",
+            "stdk_smell_dam",
+            "stdk_smell_pup",
+            "stdk_taru_shot",
+            "stdk_taru_round",
+            "stdk_taru_bhit",
+            "stdk_taru_br",
+            "stdk_conga_l",
+            "stdk_e_quake",
+            "stdk_conga_m",
+        ],
         "luigis-mansion" => &["stlu_br_tomb", "stlu_bad", "stlu_obake_ma", "stlu_obake_mo", "stlu_obake_ya"],
         "daisy-cruiser" => &["stdy__br_table", "bnd_wood", "stdy_puku_out", "stdy_wave_m", "stdy__ship1", "stdy__hit_hand"],
         _ => &[],
