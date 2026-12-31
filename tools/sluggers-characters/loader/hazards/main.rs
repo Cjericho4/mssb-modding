@@ -48,6 +48,8 @@ use mini::*;
 //@ cancelAllFielderCatches 0x806666DC
 //@ foul_isBallWithin3mFair 0x806F6E00
 //@ QueueTextToDisplay 0x806989AC
+//@ setDeadBall_homeRun 0x80649038
+//@ setDeadBall_groundRuleDoubleOrBallDead 0x80648F18
 extern "C" {
     fn osAlloc(align: u32, size: u32) -> *mut u8;
     fn memset(p: *mut u8, v: i32, n: u32);
@@ -81,6 +83,9 @@ extern "C" {
     fn cancelAllFielderCatches();
     fn foul_isBallWithin3mFair(x: f32, z: f32) -> i32;
     fn QueueTextToDisplay(banner: i32, unused: i32);
+    // as when the ball falls into the stands, with the banner; what follows the game does by itself
+    fn setDeadBall_homeRun();
+    fn setDeadBall_groundRuleDoubleOrBallDead();
     fn checkCollision(ray: *const Ray, hit: *mut Ray, how: i32, ball: i32) -> i32;
 }
 
@@ -147,11 +152,13 @@ const BALL_VX: u32 = BALL + 0x180 + 0x198;
 const BALL_AX: u32 = BALL + 0x180 + 0x1A4;
 const LANDING: u32 = BALL + 0x180 + 0x1C8; // x and z of where it will come down
 const BALL_RESULT: u32 = BALL + 0x1B7A; // s16: -1 foul, 0 in the air, 1 on the ground, 2 fielded, 3 caught
+const BALL_FIRST: u32 = BALL + 0x1B8E; // s16: the fielder who had it first in this play, -1: nobody yet
 const BALL_STATE: u32 = BALL + 0x1BC9; // 0 hit, 1 held, 2 thrown, 3 loose
 const BALL_DEAD: u32 = BALL + 0x1BD1;
 const BALL_ROLLS: u32 = BALL + 0x1BE4;
 const BALL_WAS_DOWN: u32 = BALL + 0x1BC6; // it is settled that it is fair
 const BALL_BOUNCES: u32 = BALL + 0x1BD6; // u8: how often it was down before somebody had it
+const BALL_HELD: u32 = BALL + 0x1BF3; // since hold_ball
 const BALL_TOUCHED: u32 = BALL + 0x1BF1; // the ball has hit something of the stadium in this play
 const PARK_FILE: u32 = 0x8036_E54C;
 const CAMERAS: u32 = 0x803C_639C;
@@ -1998,6 +2005,11 @@ unsafe fn park_new() {
         show(p, false);
         i = i + 1;
     }
+    let mut i = 0;
+    while i < cars(me) {
+        (*obj(train(me) + i)).state = 0;
+        i = i + 1;
+    }
 }
 unsafe extern "C" fn park(me: *mut Obj) {
     if begin(me) != 0 {
@@ -2231,7 +2243,13 @@ unsafe fn ride(me: *mut Obj) {
         let seen = abs(x) < 66.0;
         show(o, seen);
         if seen {
-            car(me, o, s, c, if i == 0 { 4.3 } else { 2.3 });
+            car(me, o, s, c, i > 0);
+            // the ball in this car rides along. In the tunnel it stays where it is
+            if (*o).state != 0 && u8at(BALL_HELD) != 0 {
+                putf(BALL, x);
+                putf(BALL + 4, 0.0);
+                putf(BALL + 8, z);
+            }
         }
         i = i + 1;
     }
@@ -2241,8 +2259,12 @@ unsafe fn ride(me: *mut Obj) {
         sound_at(SOUND_TRAIN, 59);
     }
 }
-/// What a car does to who and what is in its way. `half`: half of its length.
-unsafe fn car(me: *mut Obj, o: *mut Obj, s: f32, c: f32, half: f32) {
+/// What a car does to who and what is in its way. `open`: one of the cars behind the engine or behind Wiggler's head, which are open above.
+unsafe fn car(me: *mut Obj, o: *mut Obj, s: f32, c: f32, open: bool) {
+    let night = (*me).spare != 0;
+    // half of its length, and how high it is
+    let half = if open { 2.3 } else { 4.3 };
+    let top = if !open { 4.0 } else if night { 3.4 } else { 3.2 };
     if (*o).pause > 0 {
         (*o).pause = (*o).pause - 1;
     }
@@ -2260,7 +2282,23 @@ unsafe fn car(me: *mut Obj, o: *mut Obj, s: f32, c: f32, half: f32) {
     }
     let (dx, dz) = (f32at(BALL) - (*o).x, f32at(BALL + 8) - (*o).z);
     let (along, beside) = (dx * s + dz * c, dx * c - dz * s);
-    if !ball_is_free() || (*o).pause > 0 || (*me).m0 > 0 || f32at(BALL + 4) > 4.0 || abs(along) > half + 0.2 || abs(beside) > 2.1 {
+    if !ball_is_free() || (*o).pause > 0 || (*me).m0 > 0 || f32at(BALL + 4) > top || abs(along) > half + 0.2 || abs(beside) > 2.1 {
+        return;
+    }
+    // Into an open car from above, before a fielder had it: a home run, or a ground rule double if it was down before. As in Super Sluggers,
+    // 0x80303D9C: what counts is how high the ball was a frame ago
+    let edge = if night { 2.7 } else { 2.8 };
+    if open && f32at(BALL + 4) - f32at(BALL_VX + 4) > edge && i16at(BALL_FIRST) == -1 && i16at(BALL_RESULT) >= 0 {
+        if i16at(BALL_RESULT) == 0 {
+            setDeadBall_homeRun();
+        } else {
+            setDeadBall_groundRuleDoubleOrBallDead();
+        }
+        hold_ball();
+        putf(BALL_VX, 0.0);
+        putf(BALL_VX + 4, 0.0);
+        putf(BALL_VX + 8, 0.0);
+        (*o).state = 1;
         return;
     }
     // off its side, or off its front
