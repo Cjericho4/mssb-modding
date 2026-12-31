@@ -12,6 +12,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Alpha blending, depth test "less or equal", depth write, one side: how the game expects the graphics chip between two parts.
 const NORMAL: u32 = 0x374;
+/// The alpha test of the game: only what is not fully clear.
+const GAME_ALPHA: u32 = 0x3C0000;
 /// Our own bit in the state: pixels that are fully clear are left out. Otherwise they hide what is drawn behind them later, as a black patch.
 pub const SKIP_CLEAR: u32 = 1 << 11;
 /// Numbers of one byte. 255 itself makes the chip leave the point out.
@@ -564,6 +566,11 @@ fn layout(c: &Piece, parts: &[(&Part, Vec<Tri>)], n: &Numbers, colour_format: u8
         if i + 1 == c.parts.len() && p.mode != NORMAL {
             registers(&mut dl, NORMAL); // leave the chip as the game expects it
         }
+        if i + 1 == c.parts.len() && !as_before {
+            // The game never draws fully clear pixels, and sets that nowhere again. Without this, the clear pixels of an effect near the camera
+            // hide the score behind them
+            register(&mut dl, 0xF3, GAME_ALPHA);
+        }
         dl.resize(align(dl.len(), 32), 0);
         let last = new.len() - 1;
         states.extend(new.into_iter().enumerate().map(|(k, (a, b, c))| (a, b, c, (k == last).then_some(lists.len()))));
@@ -912,4 +919,26 @@ pub fn textures(t: &[u8], used: &BTreeSet<usize>) -> Res<Vec<u8>> {
     }
     o.align(32);
     Ok(o.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Whatever the last part needs, the game finds its own alpha test behind an object. If not, the score flickers.
+    #[test]
+    fn an_object_leaves_the_alpha_test_as_the_game_has_it() {
+        let corner = |p: u32| [p, 0, p, 0, 0, 0, 0, 0, 0, 0];
+        for mode in [NORMAL, NORMAL | 1, NORMAL | 1 << 10, NORMAL | SKIP_CLEAR] {
+            let part = Part { mode, shadow: false, ops: vec![0], masks: vec![false], tex: vec![0], tris: vec![[0, 1, 2].map(corner)] };
+            let points = vec![[0.0, 0.0, 0.0], [9.0, 0.0, 0.0], [0.0, 0.0, 9.0]];
+            let coords = vec![vec![[0.0, 0.0], [1.0, 0.5], [1.0, 1.0]]];
+            let o = Object { parts: vec![part.clone()], points, colour_format: 0, colours: vec![[255; 2]], coords };
+            let last = |as_before| {
+                let made = convert(&o, &[(&part, part.tris.clone())], 200, as_before).unwrap().remove(0);
+                made.data.windows(5).rfind(|w| w[..2] == [0x61, 0xF3]).map(|w| [w[2], w[3], w[4]])
+            };
+            assert_eq!(last(false), Some([0x3C, 0, 0]), "{mode:#x}");
+            assert_eq!(last(true), Some([0x3F, 0, 0]), "{mode:#x}: as in version 2.2.0");
+        }
+    }
 }

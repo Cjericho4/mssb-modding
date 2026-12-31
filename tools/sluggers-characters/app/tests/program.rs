@@ -425,7 +425,7 @@ fn a_stadium_with_a_page_and_one_without() {
     let toy = || vec![stadium::find("toy-field").unwrap()];
     // toy-field is the quickest: its pictures need no work
     let page = build(Stadiums::Pages(toy()), true);
-    assert_eq!((&page["stadium"], &page["stadiums"][0], &page["match_code"]), (&Value::Null, &Value::from("Toy Field"), &Value::from("33411D6D")));
+    assert_eq!((&page["stadium"], &page["stadiums"][0], &page["match_code"]), (&Value::Null, &Value::from("Toy Field"), &Value::from("30B3FF91")));
     assert!(out.join("Custom characters (mod files)/music.adp").exists() && !out.join("Custom characters (mod files)/props.bin").exists());
     // the way of 2.2.0, with its match code
     let instead = build(Stadiums::Instead(toy()[0]), true);
