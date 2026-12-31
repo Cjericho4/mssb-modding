@@ -44,6 +44,9 @@ use mini::*;
 //@ newEffect 0x80033A24
 //@ bombBlast 0x8078680C
 //@ bombBlastMoves 0x80786410
+//@ cancelAllFielderCatches 0x806666DC
+//@ foul_isBallWithin3mFair 0x806F6E00
+//@ QueueTextToDisplay 0x806989AC
 extern "C" {
     fn osAlloc(align: u32, size: u32) -> *mut u8;
     fn memset(p: *mut u8, v: i32, n: u32);
@@ -73,6 +76,9 @@ extern "C" {
     // the bomb of the minigame Piranha Panic
     fn bombBlast(effect: *mut u32, at: *mut V);
     fn bombBlastMoves(effect: *mut u32) -> i32;
+    fn cancelAllFielderCatches();
+    fn foul_isBallWithin3mFair(x: f32, z: f32) -> i32;
+    fn QueueTextToDisplay(banner: i32, unused: i32);
     fn checkCollision(ray: *const Ray, hit: *mut Ray, how: i32, ball: i32) -> i32;
 }
 
@@ -142,6 +148,8 @@ const BALL_RESULT: u32 = BALL + 0x1B7A; // s16: -1 foul, 0 in the air, 1 on the 
 const BALL_STATE: u32 = BALL + 0x1BC9; // 0 hit, 1 held, 2 thrown, 3 loose
 const BALL_DEAD: u32 = BALL + 0x1BD1;
 const BALL_ROLLS: u32 = BALL + 0x1BE4;
+const BALL_WAS_DOWN: u32 = BALL + 0x1BC6; // it is settled that it is fair
+const BALL_BOUNCES: u32 = BALL + 0x1BD6; // u8: how often it was down before somebody had it
 const BALL_TOUCHED: u32 = BALL + 0x1BF1; // the ball has hit something of the stadium in this play
 const PARK_FILE: u32 = 0x8036_E54C;
 const CAMERAS: u32 = 0x803C_639C;
@@ -207,6 +215,22 @@ unsafe fn send_ball(x: f32, y: f32, z: f32) {
     }
     put8(BALL_TOUCHED, 1);
     ballFree();
+}
+/// The ball has come back from something that counts like a wall: it is down, so whoever catches it now has no out. The game does the same at its
+/// walls (`fairOrFoulBall`), and Super Sluggers in 0x8012F6AC. Who is about to catch it stops.
+unsafe fn off_the_wall() {
+    if i16at(BALL_RESULT) == 0 {
+        put16(BALL_RESULT, 1);
+        put8(BALL_WAS_DOWN, 1);
+        if foul_isBallWithin3mFair(f32at(BALL), f32at(BALL + 8)) != 0 {
+            QueueTextToDisplay(4, 1);
+        }
+    }
+    let n = u8at(BALL_BOUNCES);
+    if n != 255 {
+        put8(BALL_BOUNCES, n + 1);
+    }
+    cancelAllFielderCatches();
 }
 /// All with the volume of the older game's loud hazards.
 unsafe fn sound(n: u32) { sound_at(n, 110) }
@@ -1171,7 +1195,8 @@ unsafe fn thwomp_hit(me: *mut Obj) {
             let (ahead, beside) = (dx * s - dz * c, dx * c + dz * s);
             let speed = vx * s - vz * c;
             if (*o).state > 0 && speed < 0.0 && abs(beside) < 4.5 && ahead < 1.6 && ahead - speed > 0.0 - 1.4 {
-                send_ball(0.0 - vx, f32at(BALL_VX + 4), 0.0 - vz);
+                send_ball(0.0 - 0.3 * vx, 0.3 * f32at(BALL_VX + 4), 0.0 - 0.3 * vz);
+                off_the_wall();
                 sound(SOUND_CRACK);
                 (*o).state = (*o).state - 1;
                 (*me).m2 = i as i32 + 1;
