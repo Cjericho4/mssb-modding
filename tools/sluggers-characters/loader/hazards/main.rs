@@ -118,7 +118,8 @@ struct Obj {
     m3: i32,
     voice: i32,
     _more0: i32,
-    _more: [i32; 2],
+    list: i32, // of object 0, for `morph`: what moves, and the file it is in
+    file: i32,
 }
 #[repr(C)]
 struct Ray {
@@ -174,6 +175,8 @@ unsafe fn f32at(a: u32) -> f32 { volatile_load(a as *const f32) }
 unsafe fn putf(a: u32, v: f32) { volatile_store(a as *mut f32, v) }
 #[inline(always)]
 unsafe fn put8(a: u32, v: u8) { volatile_store(a as *mut u8, v) }
+#[inline(always)]
+unsafe fn put16(a: u32, v: i32) { volatile_store(a as *mut i16, v as i16) }
 #[inline(always)]
 unsafe fn put32(a: u32, v: u32) { volatile_store(a as *mut u32, v) }
 
@@ -339,7 +342,7 @@ unsafe extern "C" fn load(file: *mut u32, what: u32) {
         mansion_load(file, models);
         (*obj(0)).update = mansion as u32;
     } else {
-        ship_load();
+        ship_load(file, models);
         (*obj(0)).update = ship as u32;
     }
 }
@@ -2923,9 +2926,11 @@ unsafe fn ghost(i: u32) {
 
 // ---- Daisy Cruiser ----
 // Day: objects 1 to 10 are tables. Models: table, three as it breaks.
-// Night: 1 to 4 Cheep Cheeps, then Blooper, two of his arms, the long arm, the waves. Models: Cheep Cheep (2), Blooper (2), arm (2), long arm (4),
-// waves.
+// Night: 1 to 4 Cheep Cheeps, then Blooper, two of his arms, the long arm, the waves. Models: Cheep Cheep (2), Blooper, an arm, the other arm, the
+// long arm, the waves. The middle four move smoothly, see `morph`.
 const TABLES: u32 = 10;
+/// The state of the game between the score and the first batter of a half inning.
+const VERSUS: u8 = 22;
 const FISH: u32 = 1;
 const BLOOPER: u32 = 5;
 const LONG_ARM: u32 = 8;
@@ -2947,7 +2952,34 @@ fn table_place(way: i32, i: u32) -> (f32, f32) {
     };
     if i & 1 == 0 { (x, z) } else { (0.0 - x, z) }
 }
-unsafe fn ship_load() {
+/// A thing that moves smoothly: its points slide from pose to pose, one every five frames, and from the last one to the first. `n`: its number in the
+/// list, see `moving` in hazards.rs. `time`: a frame of its animation, 0 or more. What is drawn depends on it alone, so a replay shows the same.
+unsafe fn morph(n: u32, time: i32) {
+    let file = (*obj(0)).file as u32;
+    let list = (*obj(0)).list as u32;
+    let mut at = list + u32at(list + 4 * n);
+    let (mut pieces, poses) = (u32at(at), u32at(at + 4));
+    let k = whole(time, 5);
+    let part = (time - 5 * k) as f32 * 0.2;
+    let k = (k - whole(k, poses as i32) * poses as i32) as u32;
+    let next = if k + 1 == poses { 0 } else { k + 1 };
+    at = at + 8;
+    while pieces != 0 {
+        let (first, size) = (file + u32at(at), 6 * u32at(at + 4));
+        at = at + 8;
+        let (a, b) = (at + k * size, at + next * size);
+        let mut i = 0;
+        while i < size {
+            let x = i16at(a + i);
+            put16(first + i, x + ((i16at(b + i) - x) as f32 * part) as i32);
+            i = i + 2;
+        }
+        storeCache(first, size);
+        at = at + (poses * size + 3 >> 2 << 2);
+        pieces = pieces - 1;
+    }
+}
+unsafe fn ship_load(file: *mut u32, models: u32) {
     let me = obj(0);
     if (*me).spare == 0 {
         ship_new(3, true);
@@ -2958,9 +2990,15 @@ unsafe fn ship_load() {
         (*obj(FISH + i)).shadow = 1;
         i = i + 1;
     }
+    (*me).file = file as i32;
+    (*me).list = (file as u32 + *file.add(2 + 2 * models as usize)) as i32;
     let b = obj(BLOOPER);
     setScale(b, 1.8, 1.8, 1.8);
-    model(obj(WAVES), 10);
+    let mut i = 0;
+    while i < 5 {
+        model(obj(BLOOPER + i), 2 + i);
+        i = i + 1;
+    }
     setScale(obj(WAVES), 1.3, 1.3, 1.3);
     ship_new(3, true);
 }
@@ -3024,6 +3062,23 @@ unsafe fn ship_new(what: i32, first: bool) {
 }
 unsafe extern "C" fn ship(me: *mut Obj) {
     let first = (*me).time == 0;
+    let (status, team) = (u8at(STATUS), i32at(AT_BAT) + 1);
+    if (*me).spare != 0 {
+        if !first && (*me).time != team {
+            // the sides change just now, and the picture is black. Then comes the score with the ship behind it: time for Blooper
+            (*me).time = team;
+            ship_new(3, false);
+        } else if status == VERSUS || status < 2 {
+            // black again, and then the next batter. Whoever skips the score finds the ship as it should be, too
+            if (*me).m0 == 1 || (*me).m0 == 2 {
+                (*me).m0 = 3;
+                (*me).was = 1.0;
+            } else if (*me).m0 > 3 {
+                (*me).m0 = 0;
+                (*me).was = 0.0;
+            }
+        }
+    }
     let new = begin(me);
     if new != 0 {
         ship_new(new, first);
@@ -3202,11 +3257,12 @@ unsafe fn blooper(me: *mut Obj) {
         }
     } else if state == 2 {
         arms = between(t as f32 - 30.0, 0.0, 53.0) - 80.0;
-        if t == 110 {
+        // sooner than in Super Sluggers, where it begins after 110 frames: all is done while the score is shown
+        if t == 40 {
             sound(SOUND_LEAN);
         }
-        (*me).was = between((t - 110) as f32 / 70.0, 0.0, 1.0);
-        if t >= 180 {
+        (*me).was = between((t - 40) as f32 / 70.0, 0.0, 1.0);
+        if t >= 110 {
             go = 3;
         }
     } else if state == 4 {
@@ -3231,7 +3287,7 @@ unsafe fn blooper(me: *mut Obj) {
     (*me)._more0 = (*me)._more0 + 1;
     let clock = (*me)._more0;
     let sway = sine(clock as f32 * 0.05);
-    model(b, 2 + (clock as u32 >> 5 & 1));
+    morph(0, clock);
     afloat(me, b, 85.0 * side, 0.0 - y - sway, 132.0);
     look(b, 0.0 - side * 0.541, 0.0 - 0.841, 0.0);
     show(b, true);
@@ -3241,9 +3297,9 @@ unsafe fn blooper(me: *mut Obj) {
     let mut i = 0;
     while i < 2 {
         let o = obj(BLOOPER + 1 + i);
-        model(o, 4 + (clock as u32 + 20 * i >> 5 & 1));
+        morph(1 + i, clock + 30 * i as i32);
         afloat(me, o, 85.0 * side, 0.0 - arms, if i == 0 { 110.0 } else { 154.0 });
-        look(o, 0.0 - side, 0.0, 3.0 * sway);
+        look(o, 0.0 - side, 0.0, 0.05 * sway);
         show(o, arms > 0.0 - 79.0);
         i = i + 1;
     }
@@ -3268,7 +3324,7 @@ unsafe fn long_arm(me: *mut Obj, height: f32) {
     let far = length(dx, 0.0, dz);
     let far = if far > 0.1 { far } else { 0.1 };
     if (*me).m3 == 0 {
-        model(o, 6);
+        morph(3, 0);
         afloat(me, o, x, 0.0 - height + 9.0, z);
         look(o, 0.0 - side, 0.0, 0.0);
         show(o, height > 0.0 - 79.0);
@@ -3295,7 +3351,7 @@ unsafe fn long_arm(me: *mut Obj, height: f32) {
             sound(SOUND_HAND);
         }
     }
-    model(o, if t < 8 { 6 } else if t < 24 { 7 } else if t < 42 { 8 } else { 9 });
+    morph(3, if t < 60 { t } else { 0 });
     setTranslation(o, (*o).x, 0.0 - (*o).y, (*o).z);
     look(o, 0.0 - sine((*o).turn), 0.0 - cosine((*o).turn), 0.0);
     show(o, true);

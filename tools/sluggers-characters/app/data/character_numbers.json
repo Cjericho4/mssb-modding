@@ -146,7 +146,7 @@
     "star pitch": 1,
     "throws": "right",
     "bats": "left",
-    "fielding ability bits": [4, 0],
+    "fielding ability bits": [0, 8],
     "hit trajectory": [2, 1],
     "bars": {"batting": 7, "pitching": 4, "running": 3, "fielding": 7},
     "chemistry": {
@@ -267,7 +267,7 @@
     "star pitch": 1,
     "throws": "right",
     "bats": "left",
-    "fielding ability bits": [4, 0],
+    "fielding ability bits": [0, 8],
     "hit trajectory": [2, 1],
     "bars": {"batting": 6, "pitching": 5, "running": 3, "fielding": 7},
     "chemistry": {
@@ -388,7 +388,7 @@
     "star pitch": 1,
     "throws": "right",
     "bats": "left",
-    "fielding ability bits": [4, 0],
+    "fielding ability bits": [0, 8],
     "hit trajectory": [2, 1],
     "bars": {"batting": 8, "pitching": 3, "running": 3, "fielding": 7},
     "chemistry": {
@@ -509,7 +509,7 @@
     "star pitch": 1,
     "throws": "right",
     "bats": "left",
-    "fielding ability bits": [4, 0],
+    "fielding ability bits": [0, 8],
     "hit trajectory": [2, 1],
     "bars": {"batting": 7, "pitching": 3, "running": 3, "fielding": 7},
     "chemistry": {
@@ -1239,7 +1239,7 @@
     "star pitch": 3,
     "throws": "right",
     "bats": "left",
-    "fielding ability bits": [0, 8],
+    "fielding ability bits": [16, 0],
     "hit trajectory": [0, 2],
     "bars": {"batting": 4, "pitching": 6, "running": 4, "fielding": 5},
     "chemistry": {
