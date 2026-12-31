@@ -336,9 +336,9 @@ fn part(out: &Path, change: impl FnOnce(&mut Order)) -> Result<Value, String> {
     make::build(&o, &|_, _, _| true).map_err(|e| e.to_string())
 }
 /// The match code with two made-up sounds for Funky Kong: the same on every computer.
-const EDITED: &str = "368A866D";
+const EDITED: &str = "C8AFF856";
 /// All 17 characters without a stadium.
-const PLAIN: &str = "741FDB3E";
+const PLAIN: &str = "219F1BFD";
 /// The fixed rule: without changed sounds the match codes of this version stay, whatever way the sounds go. Then changed ones.
 #[test]
 #[ignore = "needs your own discs"]

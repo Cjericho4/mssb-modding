@@ -563,4 +563,23 @@ mod tests {
         assert_eq!(out, [0x8008F89C, 0x8008C96C, 0x8008F7F0, 0x800BDA94, 0x8001E0D8]);
         assert_eq!(f32::from_bits(MARKER[MARKER.len() - 1]), 0.94);
     }
+    /// The page "Mods" writes 50 when chemistry for duplicates and variants is switched off, so all of them must have it.
+    #[test]
+    fn variants_are_neutral_at_first() {
+        let all: Value = serde_json::from_str(include_str!("../data/character_numbers.json")).unwrap();
+        let all = all["characters"].as_object().unwrap();
+        let family = |k: &str| ["kritter", "yoshi"].into_iter().find(|f| k.ends_with(f));
+        let mut pairs = 0;
+        for (a, x) in all {
+            let c = &x["numbers"]["chemistry"];
+            for (b, y) in all.iter().filter(|(b, _)| *b == a || family(a).is_some() && family(a) == family(b)) {
+                let v = c.get(y["name"].as_str().unwrap()).or(c.get("himself").filter(|_| a == b)).and_then(|v| v.as_u64());
+                assert!(v == Some(50) || v.is_none() && a == b, "{a} with {b}: {v:?}");
+                pairs += 1;
+            }
+            // with the game's Yoshi as he is with himself
+            assert!(family(a) != Some("yoshi") || c.get("stock characters").is_some() && c.get("Yoshi").is_none(), "{a}");
+        }
+        assert_eq!(pairs, 17 + 4 * 3 + 5 * 4);
+    }
 }

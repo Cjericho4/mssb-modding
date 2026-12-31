@@ -197,7 +197,7 @@ All ten stadiums of Super Sluggers are in the mod. Building took a minute and a 
 - The field of Toy Field was 15 cm too high in version 2.2.0, and in our tests a ball once stayed there that nobody fetched, so the play did not end. On a page this is repaired. Other things may still be wrong in Toy Field.
 ### The settings: Mods in the main menu
 
-*Mods* is the last row of the main menu. Up and down go from one setting to the other, left and right change it, **B** goes back. What you choose counts for both teams, **does not change the match code**, and stays until the game is closed. Then it is *MSSB* again, and the Yoshis are not variants of captain Yoshi. In an online game the first player chooses, and it should count for both, because both consoles get the same buttons. That was not tried yet, so look at the page together before you play.
+*Mods* is the last row of the main menu. Up and down go from one setting to the other, left and right change it, **B** goes back. What you choose counts for both teams, **does not change the match code**, and stays until the game is closed. Then it is *MSSB* again, and *No* for the other two. In an online game the first player chooses, and it should count for both, because both consoles get the same buttons. That was not tried yet, so look at the page together before you play.
 
 **Character Selection Behavior** decides which colours of a character can be picked, by both teams together:
 
@@ -208,6 +208,8 @@ All ten stadiums of Super Sluggers are in the mod. Building took a minute and a 
 | MSS | every colour once | every colour once: Toads, Bros, Nokis, Piantas, Koopas, Paratroopas, Magikoopas, Shy Guys, Dry Bones |
 
 **Yoshis are Variants of Captain Yoshi** only counts with *MSSB*. *No* (at the start): captain Yoshi and the coloured Yoshis are two characters, so he and one of them can be picked. *Yes*: only one of them all.
+
+**Duplicates and Variants Have Chemistry:** *No* (at the start): as in the older game, a character and his other colours are neutral to each other. *Yes*: they have good chemistry, and so has a character with himself if you play with duplicates. It is what Project Rio's Gecko code of that name does, and it counts for the new characters too: the Kritters with each other, and the coloured Yoshis with each other and with captain Yoshi, whatever you chose above. You do not need the Gecko code then. If it is on anyway, the new characters follow it, also with *No*.
 
 - With *MSS*, a square stays open until all its colours are taken. Its picture stays the same; the name and the numbers beside it show the colour you get. **L** goes to the next free one, also on a character who is already in the team.
 - *Random* follows this setting. It takes the new characters too, and any colour that may still be picked. As in the older game it fills a team in one of three ways: by chemistry with the captain, two of each class, or anybody.
@@ -224,7 +226,7 @@ All ten stadiums of Super Sluggers are in the mod. Building took a minute and a 
 
 The normal entry still starts the normal game.
 
-**With friends:** everybody builds from their own discs with the same version. The mod is always the same then, and so is the **match code** that the program shows: `39230863` for version 2.1.0. Only edited sounds make another one, and then everybody needs the same ones, see part 4.
+**With friends:** everybody builds from their own discs with the same version. The mod is always the same then, and so is the **match code** that the program shows: `66D1905C` for version 2.1.0. Only edited sounds make another one, and then everybody needs the same ones, see part 4.
 
 **Version 2.1 does not play together with 2.0,** because *Random* works in another way. Everybody has to build again.
 
