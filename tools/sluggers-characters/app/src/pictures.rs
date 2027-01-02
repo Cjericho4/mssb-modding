@@ -288,6 +288,13 @@ pub fn compress(im: &Img) -> Vec<u8> {
     out
 }
 
+/// Black with sixteen steps of how solid it is: 8 x 4 pixels in a block, a byte each.
+fn clear_black(im: &Img, w: usize, h: usize) -> Vec<u8> {
+    let a = resize(&im.px.iter().map(|c| c[3]).collect::<Vec<_>>(), im.w, (w, h));
+    let blocks = (0..h).step_by(4).flat_map(|y| (0..w).step_by(8).map(move |x| (x, y)));
+    blocks.flat_map(|(x, y)| (0..32).map(move |k| (y + k / 8) * w + x + k % 8)).map(|i| ((snap(a[i]).clamp(0.0, 255.0) * 15.0 / 255.0 + 0.5) as u8) << 4).collect()
+}
+
 // ---- the pictures of a body ----
 
 /// Smaller, with a little more edge if wanted.
@@ -344,7 +351,9 @@ pub fn archives(job: &Job) -> Res<[Vec<u8>; 2]> {
         };
         for (o, which) in out.iter_mut().zip(["near", "far"]) {
             let (w, h) = (u(&t[which][0]), u(&t[which][1]));
+            let soft = t["soft"] == true;
             let data = match &source {
+                Some(im) if soft => clear_black(im, w, h),
                 Some(im) => compress(&shrink(im, w, h, f(&t["sharp"]))),
                 None => {
                     // the ball is the stock character's own picture
@@ -353,7 +362,7 @@ pub fn archives(job: &Job) -> Res<[Vec<u8>; 2]> {
                     b[at..at + w * h / 2].to_vec()
                 }
             };
-            o.push(Tex { w, h, data });
+            o.push(Tex { w, h, kind: if soft { 2 } else { 14 }, data });
         }
     }
     Ok(out.map(|l| gpc::write_pictures(&l)))

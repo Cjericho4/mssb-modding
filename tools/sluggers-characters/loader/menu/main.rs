@@ -88,6 +88,7 @@ extern "C" {
 //= HAZARDS_OFF Hazardless
 //= DAY Day
 //= NIGHT Night
+//= TURN Page
 
 // ---- the game's memory ----
 const TASK: u32 = 0x803C_BBCC; // pointer: +2 the screen, +4 its state
@@ -632,7 +633,7 @@ const WHO: u32 = 80;
 unsafe fn tab() -> u32 { r32(&raw const behind as u32 + 4) }
 #[inline(always)]
 unsafe fn state() -> u32 { r32(&raw const behind as u32 + 8) }
-unsafe fn new_one(k: u32) -> u32 { tab() + r32(tab() + 20) + 0xC0 * (k - 1) }
+unsafe fn new_one(k: u32) -> u32 { tab() + r32(tab() + 20) + 0xD0 * (k - 1) }
 unsafe fn row(id: u32) -> u32 { STATIC + 0xA0 * id }
 /// The first colour of a character of the older game, or himself.
 #[inline(never)]
@@ -744,7 +745,7 @@ const BY_CHEMISTRY: u32 = 2;
 #[inline(never)]
 unsafe fn choose(list: u32, n: u32, want: u32, close: bool) -> u32 {
     // the characters, each once, with the place of the first of his colours
-    let mut each: [u8; 80] = [0; 80];
+    let mut each: [u8; 96] = [0; 96];
     let e = &raw mut each as u32;
     let (mut m, mut i) = (0, 0);
     while i < n {
@@ -815,7 +816,7 @@ unsafe fn fill(side: u32, how: u32) {
         w8(s + 1, 1);
         loader(3, 0, tab());
     }
-    let mut list: [u32; 80] = [0; 80];
+    let mut list: [u32; 96] = [0; 96];
     let list = &raw mut list as u32;
     let captain = r32(STATIC + 0x46E0 + 4 * side);
     let other = under(side ^ 1);
@@ -872,7 +873,7 @@ unsafe fn fill(side: u32, how: u32) {
         while k <= r32(tab() + 4) {
             let id = r8(s + 104 + k);
             if id != NONE {
-                w8(s + 184 + k, r8(TAKEN + id));
+                w8(s + 236 + k, r8(TAKEN + id));
             }
             k = k + 1;
         }
@@ -952,21 +953,22 @@ unsafe fn old_friends(from: u32, to: u32) {
         g = g + 5;
     }
 }
-/// The new ones: each with himself and with those of his group. The coloured Yoshis are variants of the game's Yoshi, whatever `ONE_YOSHI` says.
+/// The new ones: each with himself and with his variants. The coloured Yoshis are variants of the game's Yoshi, whatever `ONE_YOSHI` says. The Miis
+/// share a square, but each colour is somebody of his own: `kin` of `Def` in page.c is 0, and their numbers with each other stay.
 unsafe fn new_friends(value: u32) {
     let n = r32(tab() + 4);
     let mut k = 1;
     while k <= n {
         let d = new_one(k);
-        let group = r8(d + 5);
+        let kin = r8(d + 24);
         let mut m = 1;
         while m <= n {
-            if m == k || group != 0 && r8(new_one(m) + 5) == group {
+            if m == k || kin != 0 && r8(new_one(m) + 24) == kin {
                 w8(d + 165 + m, value);
             }
             m = m + 1;
         }
-        if group != 0 && r8(d) == 6 {
+        if kin != 0 && r8(d) == 6 {
             w8(d + 112 + 6, value);
         }
         k = k + 1;
@@ -997,6 +999,17 @@ unsafe fn friends() {
     }
 }
 
+// ---- Practice Mode ----
+const SCENE_NOW: u32 = 0x800E_877C; // 5 = the part of the game for a match, a minigame or practice runs
+const PRACTICE: u32 = 0x8089_5FD4; // g_Practice: +0x195 how far this screen is, +0x198 which screen of its menu, 6 = the grid of characters
+/// Free Play, where somebody is chosen: Z turns the page, which `page.c` does. It stands in the line at the top, beside the game's B and A: the
+/// game's words in the line at the bottom move over its whole width.
+unsafe fn draw_z() {
+    setTextRenderingMode(1);
+    icon(ICON_Z, 354, 13);
+    say!(TURN, 386, 13, WHITE, SMALL, 0);
+}
+
 /// The layer for us: lower ones lie on top. The main menu has 7 and more.
 const LAYER: u32 = 3;
 /// In place of the game's call that draws the texts of a layer, 1 to 8.
@@ -1006,6 +1019,9 @@ unsafe extern "C" fn on_text(group: u32) {
     let linked = r32(MENUS + 0x10) == 0x8063_F00C;
     if group == 1 && linked && r32(MENUS) == 3 && r32(SWITCH) == OFF && r8(SETTINGS + 7) == 0 {
         no_hazards();
+    }
+    if group == LAYER && linked && r32(MENUS) == 3 && r8(SETTINGS + 7) == 2 && r16(SCENE_NOW) == 5 && r8(PRACTICE + 0x198) == 6 && r8(PRACTICE + 0x195) == 2 {
+        draw_z();
     }
     let menus = r32(MENUS) == 2 && linked;
     if group == 1 && menus {

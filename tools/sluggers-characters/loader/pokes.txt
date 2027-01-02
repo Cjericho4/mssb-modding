@@ -33,5 +33,10 @@
 # Toy Field copies an actor record: copy both bytes
 80017D48 89030252 A1030252  # lbz r8, 0x252(r3)
 80017D64 99050E56 B1050E56  # stb r8, 0xe56(r5)
+# the character beside the grid in Practice Mode (loadPoolCharacter)
+800167C8 88880252 88880253  # lbz r4, 0x252(r8)
+800167E0 88680252 88680253  # lbz r3, 0x252(r8)
+80016810 88080252 88080253  # lbz r0, 0x252(r8)
+80016844 88680252 88680253  # lbz r3, 0x252(r8)
 # the pitcher takes the mound (pitcherTakesMoundEffect): only Mario himself has his hand on fire, not who takes his place
 8004AC20 88C30252 88C30253  # lbz r6, 0x252(r3)

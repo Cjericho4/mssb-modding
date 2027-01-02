@@ -12,7 +12,7 @@
 void hitbox_fielder(u32* r, Tab* tab);
 void hitbox_batter(u32* r, Tab* tab);
 
-#define HB_MODE        U8(0x800E8703) /* 0 = a normal match. Practice, minigames, Toy Field and challenge stay stock */
+#define HB_MODE        U8(0x800E8703) /* 0 = a normal match, and practice() is one for us, too. Minigames, Toy Field and challenge stay stock */
 #define HB_BAT_TEAM    U32(0x80892990)
 #define HB_FIELD_TEAM  U32(0x80892994)
 #define HB_BAT_ROW(id) (0x807B84F8 + (id) * 36)
@@ -24,7 +24,7 @@ typedef struct {
 } HbKept;
 
 static int hb_mark(Tab* tab, u32 team, int slot) {
-    if (HB_MODE != 0 || team > 1 || slot < 0 || slot > 8) return 0;
+    if ((HB_MODE != 0 && !practice()) || team > 1 || slot < 0 || slot > 8) return 0;
     return rowMark(tab, (int)team, slot);
 }
 

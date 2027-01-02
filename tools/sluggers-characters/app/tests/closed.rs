@@ -51,7 +51,8 @@ fn as_closed_as_the_original() {
     let (b, s) = (baseball::Disc::open(own("MSSB").as_ref()).unwrap(), wii::Disc::open(own("SLUGGERS").as_ref()).unwrap());
     for (key, name) in make::names() {
         let r = recipe(key);
-        if r["route"] != "full" {
+        // the bodies of the Miis have no head there: ours is put together from open pieces, so there is nothing to compare
+        if r["route"] != "full" || r["mii"].is_u64() {
             continue;
         }
         let p = make::character(key, &b, &s).unwrap();

@@ -16,6 +16,7 @@ void sound_file(u32* r, Tab* tab);
 void sound_start(u32* r, Tab* tab);
 void sound_contact(u32* r, Tab* tab);
 void sound_voice(u32* r, Tab* tab);
+void sound_practice(u32* r, Tab* tab);
 
 #define SD_GAME          0x8063F094 /* where game.rel begins */
 #define SD_PUSH          0x806CFFDC /* soundBank_pushCharacterGroup */
@@ -28,6 +29,13 @@ void sound_voice(u32* r, Tab* tab);
 #define SD_MENU          37 /* the sound file of the menus */
 #define SD_FIRST_GROUP   0x100
 
+#define SD_UNLOAD(id)    ((void (*)(int))0x806CFB44)(id) /* soundBank_unloadCharacter */
+#define SD_PRACTICE(i)   S16(PRACTICE + 0x15A + (i) * 2) /* the two characters whose voices Practice has loaded, -1 = nobody */
+#define SD_FAMILY(id)    U8(0x800E8558 + (id) * 6 + 2)
+
+/* Is this voice there? In Practice only those of the pick are, and somebody whose voice is not stays silent, as the game has it. So there our
+ * number is right in any case: with the one of his base, a Mii would speak like Mario, whose voices are always loaded. */
+static int sd_there(u32 fx) { return practice() || SD_LOADED(fx); }
 /* The numbers of the man in this slot, 0 if he is an original character. */
 static const u32* sd_row(Tab* tab, u32 team, int slot, int id) {
     int k = hb_mark(tab, team, slot);
@@ -50,6 +58,12 @@ void sound_file(u32* r, Tab* tab) {
     if (U8(r[31] + 25) == SD_MENU) {
         d = MODULE_DATA(tab, sound, 1);
         if (d) r[3] = (u32)&d[5];
+    } else if (U32(r[31] + 20) == SD_PUSH && practice()) {
+        k = st(tab)->load;
+        if (!k) st(tab)->voice[1] = 0; /* Free Fielding reads the voices of the next batter */
+        st(tab)->load = 0;
+        d = MODULE_DATA(tab, sound, k & 0x7F);
+        if (d) r[3] = (u32)&d[1];
     } else if (U32(r[31] + 20) == SD_PUSH && HB_MODE == 0) {
         k = rowMark(tab, slot >= 9, slot >= 9 ? slot - 9 : slot);
         d = MODULE_DATA(tab, sound, k);
@@ -60,6 +74,43 @@ void sound_file(u32* r, Tab* tab) {
 void sound_group(u32* r, Tab* tab) {
     int id = U16(U32(r[4]) + 4);
     if (id >= SD_FIRST_GROUP) r[3] = id;
+}
+
+/* practice_loadCharacterVoices(): in the first frame it looks whether somebody of the same family is loaded, and else reads the voices of the
+ * pick, in the second place if the first is taken. A new character has the family of his base, so the game would take the one for the other. We
+ * keep who is in the two places (`voice`, a mark or 0) and throw out the wrong one before the game looks. The sounds lie on a stack: whoever
+ * is in the first place can only go after the second. `load`: who will be read, a mark + 0x80. Mario's family (0) is there from the start. */
+void sound_practice(u32* r, Tab* tab) {
+    State* s = st(tab);
+    int type = U8(PRACTICE + 0x193), id, k = 0, i;
+    if (!practice() || U8(PRACTICE + 0x1D9)) return;
+    s->load = 0;
+    if (type == 4) {
+        k = s->prac;
+        id = S8(PSLOT(U8(PRACTICE + 0x192)));
+        if (k && def(tab, k)->base != id) k = 0;
+    } else if (type == 1 || type == 2)
+        id = 1;
+    else
+        return;
+    for (i = 0; i < 2; i++)
+        if (SD_PRACTICE(i) < 0) s->voice[i] = 0;
+    if (id <= 0) return;
+    for (i = 0; i < 2; i++)
+        if (SD_PRACTICE(i) >= 0 && SD_FAMILY(SD_PRACTICE(i)) == SD_FAMILY(id)) {
+            if (s->voice[i] == k) return;
+            break;
+        }
+    if (i < 2) {
+        SD_UNLOAD(SD_PRACTICE(1));
+        SD_PRACTICE(1) = -1;
+        if (i == 0) {
+            SD_UNLOAD(SD_PRACTICE(0));
+            SD_PRACTICE(0) = -1;
+        }
+    }
+    s->voice[SD_PRACTICE(0) >= 0] = k;
+    s->load = k | 0x80;
 }
 
 /* playCharacterSound(character ID, moment). r11 = return address. */
@@ -86,8 +137,8 @@ void sound_voice(u32* r, Tab* tab) {
     if (at == 0x63BC4) man = r[27];
     if (at == 0x64C84 || at == 0x64CAC) man = r[28];
     if (at == 0x63BC4 || at == 0x64C84 || at == 0x64CAC) {
-        k = U8(man + 0x253) - 108;
-        if (HB_MODE == 0 && k > 0 && k <= (int)tab->n && def(tab, k)->base == r[3]) d = MODULE_DATA(tab, sound, k);
+        k = U8(man + 0x253) - 95;
+        if ((HB_MODE == 0 || practice()) && k > 0 && k <= (int)tab->n && def(tab, k)->base == r[3]) d = MODULE_DATA(tab, sound, k);
     }
     /* the most valuable player */
     if (at == 0x65EE4) {
@@ -95,13 +146,13 @@ void sound_voice(u32* r, Tab* tab) {
         slot = S8(0x80353B91 + team);
         d = sd_row(tab, team, slot, r[3]);
     }
-    if (d && SD_LOADED(d[9] + r[4])) r[3] = sd_index(d);
+    if (d && sd_there(d[9] + r[4])) r[3] = sd_index(d);
 }
 
 /* The moment of the hit: a DK and a Petey have their own sound instead of everything else. Not the new characters on their places. */
 void sound_contact(u32* r, Tab* tab) {
     const u32* d = sd_of(tab, HB_BAT_TEAM, SD_BATTER);
-    if (d && SD_LOADED(d[9])) r[3] = sd_index(d);
+    if (d && sd_there(d[9])) r[3] = sd_index(d);
 }
 
 /* sndFXStartEx(number, ...): every sound that starts. r11 = return address. */
@@ -119,7 +170,7 @@ void sound_start(u32* r, Tab* tab) {
     d = sd_of(tab, HB_BAT_TEAM, SD_BATTER);
     if (d) {
         n = fx - U16(SD_TABLE() + S16(SD_BATTER + 2) * 2);
-        if ((n == 0 || n == 2 || n == 3) && SD_LOADED(d[9] + n)) {
+        if ((n == 0 || n == 2 || n == 3) && sd_there(d[9] + n)) {
             r[3] = d[9] + n;
             return;
         }
@@ -132,5 +183,5 @@ void sound_start(u32* r, Tab* tab) {
     d = sd_of(tab, HB_FIELD_TEAM, SD_PITCHER);
     if (!d) return;
     n = fx - U16(SD_TABLE() + S16(SD_PITCHER + 2) * 2);
-    if ((n == 5 || n == 6) && SD_LOADED(d[9] + n)) r[3] = d[9] + n;
+    if ((n == 5 || n == 6) && sd_there(d[9] + n)) r[3] = d[9] + n;
 }

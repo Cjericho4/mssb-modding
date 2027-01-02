@@ -816,16 +816,19 @@ fn held_only(job: &Job, k: &Skeleton) -> Res<(Vec<Piece>, Vec<Piece>)> {
     let place = |joint: &Value, p: V3| hand.point(scale(rig.rest[rig.ix(hex(joint) as u16)].point(p), job.size));
     let slots = &c["texture_slots"];
     let soft = Some(u(&slots["soft"]) as u32);
-    let mesh = |m: &Model, joint: &Value, slot: &Value, on: Vec<bool>| -> Vec<Piece> {
-        let x = &m.meshes[0];
-        let r = &rig.rest[rig.ix(hex(joint) as u16)].r;
+    // a mesh of a model that hangs on this joint, or on the joint that carries it
+    let mesh = |m: &Model, i: usize, joint: &Value, by: V3, slot: &Value, on: Vec<bool>| -> Vec<Piece> {
+        let x = &m.meshes[i];
+        let rest = rig.rest[if joint.is_null() { m.owner(i) } else { rig.ix(hex(joint) as u16) }];
+        let r = &rest.r;
+        let place = |p: V3| hand.point(scale(rest.point(add(p, by)), job.size));
         x.groups
             .iter()
             .enumerate()
             .map(|(g, group)| {
                 let ids = |f: &dyn Fn(&Corner) -> u16| group.faces.iter().flatten().map(|c| f(c) as usize).collect::<BTreeSet<_>>().into_iter().collect::<Vec<usize>>();
                 let (ps, ns) = (ids(&|c| c.p), ids(&|c| c.n.unwrap_or(c.p)));
-                let p: Vec<V3> = ps.iter().map(|i| place(joint, x.points[*i])).collect();
+                let p: Vec<V3> = ps.iter().map(|i| place(x.points[*i])).collect();
                 Piece {
                     shapes: on.iter().map(|on| if *on { p.clone() } else { hidden([0.0; 3], p.len()) }).collect(),
                     n: ns.iter().map(|i| mv(&hand.r, mv(r, x.normals[*i]))).collect(),
@@ -851,9 +854,15 @@ fn held_only(job: &Job, k: &Skeleton) -> Res<(Vec<Piece>, Vec<Piece>)> {
         Ok(b)
     };
     let bats = if slots["bat_groups"].is_array() { &slots["bat_groups"] } else { &slots["bat"] };
-    let mut hands = mesh(&*job.own(2)?, &c["bat"]["joint"], bats, (0..12).map(|k| k == 2).collect());
+    // Super Sluggers puts a Mii's bat through his palm, beside the hole that his fingers leave for it
+    let grip = if c["bat"]["grip"].is_array() { v3(&c["bat"]["grip"]) } else { [0.0; 3] };
+    let mut hands = mesh(&*job.own(2)?, 0, &c["bat"]["joint"], grip, bats, (0..12).map(|k| k == 2).collect());
+    if let Some(i) = c["hand_mesh"].as_u64() {
+        // a hand without fingers that move, like a Mii's: the same in all twelve shapes
+        hands.extend(mesh(&*job.own(0)?, i as usize, &Value::Null, [0.0; 3], &slots["hand"], vec![true; 12]));
+    }
     hands.push(ball(0, 1, "at", 1, 12)?);
-    let mut gloves = mesh(&*job.own(3)?, &c["glove"]["joint"], &slots["glove"], vec![true; 3]);
+    let mut gloves = mesh(&*job.own(3)?, 0, &c["glove"]["joint"], [0.0; 3], &slots["glove"], vec![true; 3]);
     let k = ball_for(gloves.iter().flat_map(|g| &g.shapes[2]));
     let mut caught = ball(2, 2, "glove_at", 2, 3)?;
     let middle = place(&c["ball"]["joint"], v3(&c["ball"]["glove_at"]));

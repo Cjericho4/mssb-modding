@@ -13,7 +13,7 @@ fn main() {
         for (n, b) in &p {
             std::fs::write(d.join(n), b).unwrap();
         }
-        let v = s.voices(&archive, sluggers::job::recipe(key)["sluggers_folder"].as_u64().unwrap() as usize).unwrap();
+        let v = make::voices(key, &s, &archive).unwrap();
         voices.insert(v.word().to_string(), v.digest());
         sums.push(format!("  \"{key}\": \"{}\"", make::digest(&p)));
     }

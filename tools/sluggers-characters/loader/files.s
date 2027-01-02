@@ -3,18 +3,19 @@
 # build.py cuts this file at the lines that begin with ";@"; the rest is ordinary PowerPC assembly. "0x..." is the address that is hooked. For
 # parts of the game that are loaded later: "if" (another address, the word that must be there) "was" (the original instruction).
 #
-#   inMemRoster[team][slot] + 6   the mark: 0 = original character, k = new character k (1 to 19). The game does not use the bytes +5 to
+#   inMemRoster[team][slot] + 6   the mark: 0 = original character, k = new character k (1 to 32). The game does not use the bytes +5 to
 #                                 +0x1D; a code of Rio uses +5. The character ID in the row stays the ID of the base, so that voice and Rio's
 #                                 records keep working.
-#   actor record + 0x253          the "file ID": the base's ID, or 108 + k. The game does not use this byte. The code that loads files and
+#   actor record + 0x253          the "file ID": the base's ID, or 95 + k. The game does not use this byte. The code that loads files and
 #                                 shares loaded animations is pointed at this byte instead of +0x252. So a DK and a new character on DK's
 #                                 place never share a body, animations or a glove.
-#   File IDs 109 to 127 would read their entries from inside the pictures of the memory card (0x800F8678.., 0x800F9EE8..). Nothing loads
-#   files from there, so ARAMTransfer can recognise those addresses and take the entry from our table.
+#   File IDs 96 to 127 would read their entries from inside the pictures of the memory card (0x800F8198.., 0x800F8F78..). Nothing loads
+#   files from there, so ARAMTransfer can recognise those addresses and take the entry from our table. There are no more: above 127 the
+#   game takes the number for a negative one, and behind 0x800FB578 stands the entry of the sky.
 #
 # N, KOWN and TOFF are set by build.py. All this code is one block, so the distance from a hook to the table is known (TOFF).
 # "table rD,rT" puts the table's address in rD; rT keeps LR meanwhile. No word of the game's memory is used.
-	.set K,108
+	.set K,95
 	.macro table rD,rT
 	mflr \rT
 	bl 9f
@@ -22,6 +23,28 @@
 	mtlr \rT
 	addis \rD,\rD,(TOFF-(9b-hook))@ha
 	addi \rD,\rD,(TOFF-(9b-hook))@l
+	.endm
+	.set LENT,0x100
+# keeps the size in r7 + \file at r11 + \keep, and puts the biggest one of r10 + \file, + \step ... there
+	.macro largest file,step,keep
+	lwz 5,\file(7)
+	stw 5,\keep(11)
+	clrlwi 5,5,4
+	addi 9,10,\file
+	li 6,N
+	mtctr 6
+77:	lwz 0,0(9)
+	clrlwi 0,0,4
+	cmplw 0,5
+	ble 78f
+	mr 5,0
+78:	addi 9,9,\step
+	bdnz 77b
+	stw 5,\file(7)
+	.endm
+	.macro giveback file
+	lwzu 0,4(11)
+	stw 0,\file(7)
 	.endm
 hook:
 	.set FROW,304                   # 19 file entries of 16 bytes
@@ -62,6 +85,10 @@ TABLE:	.incbin "table.bin"
 	beq 1,1f
 	cmpwi 1,29,9
 	bne 1,2f
+	lis 12,0x800F                   # Practice Mode: the best player of the last match still stands there, but the batter is who he is
+	lbz 12,0x8703-0x10000(12)
+	cmpwi 1,12,2
+	beq 1,4f
 	lbz 12,0x3B91(11)               # StatsScreenScores.mvpRosterLoc[2] at 0x80353B91: -1 until the match ends
 	extsb 12,12
 	li 0,0
@@ -106,12 +133,12 @@ TABLE:	.incbin "table.bin"
 
 ;@ 0x800A70DC  ARAMTransfer: swap in custom file entries
 	lis 7,0x8010
-	subi 7,7,0x10000-0x9EE8         # CharacterFiles + 109 * 304
+	subi 7,7,0x10000-0x8F78         # CharacterFiles + 96 * 304
 	subf 8,7,3
 	cmplwi 8,N*FROW
 	li 0,FTAB
 	blt 1f
-	subi 7,7,0x9EE8-0x8678          # CharacterHandFiles + 109 * 96
+	subi 7,7,0x8F78-0x8198          # CharacterHandFiles + 96 * 96
 	subf 8,7,3
 	cmplwi 8,N*HROW
 	li 0,HTAB
@@ -139,6 +166,32 @@ TABLE:	.incbin "table.bin"
 	mr 31,3                         # the replaced instruction
 	table 12,11
 	addi 11,12,ITAB                 # info row
+# Practice Mode (2) makes its buffers before anybody is chosen, for the biggest file of all original characters. So one of them, number 52, who
+# never plays there, lends his entries: they get the biggest sizes of all new characters. Hands: the entries of Mario. His and their own sizes
+# are kept in the first info row, with a mark that no character has.
+	cmpwi 3,2
+	bne 9f
+	li 0,LENT
+	stw 0,4(11)
+	lis 7,0x800F
+	addi 7,7,0x1D7C+52*FROW
+	addi 10,12,FTAB+4
+	largest 0,FROW,8                # body
+	largest 4*16,FROW,12            # field
+	largest 10*16,FROW,16           # batting, running and pitching in Practice Mode
+	largest 11*16,FROW,20
+	largest 18*16,FROW,24
+	lis 7,0x800F
+	addi 7,7,0x5D9C
+	addi 10,12,HTAB+4
+	largest 0*16,HROW,28
+	largest 1*16,HROW,32
+	largest 2*16,HROW,36
+	largest 3*16,HROW,40
+	largest 4*16,HROW,44
+	largest 5*16,HROW,48
+	b 10f
+9:
 	addi 10,12,FTAB+4               # its file sizes
 	addi 9,12,HTAB+4                # its hand sizes
 	li 8,1                          # mark
@@ -197,11 +250,33 @@ TABLE:	.incbin "table.bin"
 	addi 8,8,1
 	cmpwi 8,N
 	ble 1b
-	mr 3,31
+10:	mr 3,31
 
 ;@ 0x8001A69C  fn_8001A3FC end: put the stock sizes back, last character first
 	table 12,11
-	addi 11,12,ITAB+N*IROW
+	lwz 0,ITAB+4(12)
+	cmpwi 0,LENT
+	bne 5f
+	addi 11,12,ITAB+4
+	lis 7,0x800F
+	addi 7,7,0x1D7C+52*FROW
+	giveback 0
+	giveback 4*16
+	giveback 10*16
+	giveback 11*16
+	giveback 18*16
+	lis 7,0x800F
+	addi 7,7,0x5D9C
+	giveback 0*16
+	giveback 1*16
+	giveback 2*16
+	giveback 3*16
+	giveback 4*16
+	giveback 5*16
+	li 0,0
+	stw 0,ITAB+4(12)
+	b 6f
+5:	addi 11,12,ITAB+N*IROW
 	li 8,N
 1:	subi 11,11,IROW
 	lwz 0,4(11)
@@ -227,7 +302,7 @@ TABLE:	.incbin "table.bin"
 	bdnz 3b
 4:	subic. 8,8,1
 	bne 1b
-	lwz 31,0xC(1)                   # the replaced instruction
+6:	lwz 31,0xC(1)                   # the replaced instruction
 
 ;@ 0x8001C5D0  loadFielderActors: r3 is the catcher's stock ID. Find his row by position
 	cmpwi 3,54

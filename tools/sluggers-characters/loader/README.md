@@ -49,7 +49,7 @@ The two lists name every address with a remark. In short:
 | Pictures in menus and in the match | `page_hooks.txt`, hooks 6 to 8, 12 and 13 | his head and his name |
 | Chemistry in a match | `page_hooks.txt`, hooks 15 to 17 | runner and batter, throws between fielders |
 | Hitboxes | `hitbox.json` | a fielder's record when it is filled; the batter's two rows in the game's tables while he bats |
-| Voices: loading | `sound.json`, 0x80021638 and 0x80021848 | the place in the roster decides whose sound file is read; the menu gets its own file with our voices added |
+| Voices: loading | `sound.json`, 0x80021638 and 0x80021848, in Practice Mode also 0x806F2D68 | the place in the roster decides whose sound file is read; the menu gets its own file with our voices added |
 | Voices: playing | `sound.json`, the other four | the game knows a voice by character ID, and ours have the ID of their base. `sound.c` finds out who speaks from the caller and gives the game our number. If a voice is not in memory, the game's own number stays |
 
 In the roster of a match, and so in Rio's statistics, he keeps the character ID of his base.
@@ -70,7 +70,7 @@ Numbers that are borrowed for a moment (a row of the stat table, the sizes in th
 ## Limits
 
 - Only for the USA version (GYQE01, revision 0), and only tested in Project Rio 2.3.0. `page.c` looks at one address of Rio's own code there.
-- At most 19 new characters, 8 colour groups, and 9 KB of menu pictures per character.
+- At most 32 new characters, 8 colour groups, and 9 KB of menu pictures per character.
 - New characters cannot be captains.
 - It cannot run together with another code that changes the same places. It notices that and stops.
 - The code runs from an address that is not known when it is compiled. So the C files must not have static variables, strings, float constants or `switch`. `build.py` stops if the compiler puts something outside the code.

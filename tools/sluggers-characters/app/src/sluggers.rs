@@ -185,6 +185,11 @@ impl Disc {
             (p + 48 <= self.dol.len()).then_some(p)
         })
     }
+    /// A few bytes out of the game's program.
+    pub fn program(&self, address: u32, size: usize) -> Option<&[u8]> {
+        let o = self.place(address)?;
+        self.dol.get(o..o + size)
+    }
     /// (place in dt_na.dat, size) of all files of a folder.
     pub fn records(&self, folder: usize) -> Option<Vec<(u64, usize)>> {
         let mut a = *self.lists.get(folder)?;

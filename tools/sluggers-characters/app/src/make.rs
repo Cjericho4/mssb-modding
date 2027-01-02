@@ -12,7 +12,7 @@ use crate::pages::{self, Pages};
 use crate::skeleton::Skeleton;
 use crate::sounds::Voices;
 use crate::stadium::{self, Stadium};
-use crate::{edited, faces, hands, hazards, lzss, music, pictures, sluggers, sounds, workers};
+use crate::{edited, faces, hands, hazards, lzss, mii, music, pictures, sluggers, sounds, workers};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -24,7 +24,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 /// In the mod folder: what belongs to this program.
 pub const NOTE: &str = "sluggers-characters.json";
 /// One square for a colour group. L switches the colour.
-const GROUPS: [&[&str]; 2] = [&["kritter", "red_kritter", "blue_kritter", "brown_kritter"], &["red_yoshi", "blue_yoshi", "yellow_yoshi", "light_blue_yoshi", "pink_yoshi"]];
+const GROUPS: [&[&str]; 3] = [
+    &["kritter", "red_kritter", "blue_kritter", "brown_kritter"],
+    &["red_yoshi", "blue_yoshi", "yellow_yoshi", "light_blue_yoshi", "pink_yoshi"],
+    &["red_mii", "orange_mii", "yellow_mii", "light_green_mii", "green_mii", "blue_mii", "light_blue_mii", "pink_mii", "purple_mii", "brown_mii", "white_mii", "black_mii"],
+];
 
 /// Finished files of one character: near.gpc, far.gpc, t02.anm ..., hand0 ..., menu.
 pub type Parts = BTreeMap<String, Vec<u8>>;
@@ -297,6 +301,21 @@ fn space(out: &Path, need: u64) -> Res<()> {
     Err(Fail::Write(format!("Not enough space: the mod needs up to {} MB, and {} has {} MB free.", mb(need), out.display(), free / 1_000_000)))
 }
 
+fn is_mii(key: &str) -> bool {
+    recipe(key)["mii"].is_u64()
+}
+/// A Mii bats left if she is a girl and right if he is a boy, and always throws right, as in Super Sluggers. Numbers that name a side win.
+fn sides(numbers: &mut Value, girl: bool) {
+    for (k, side) in [("throws", "right"), ("bats", if girl { "left" } else { "right" })] {
+        if numbers[k].is_null() {
+            numbers[k] = side.into();
+        }
+    }
+}
+/// The voices of a character. Miis have none, not even in Super Sluggers. They get silence, or they would speak like Mario, whose place they take.
+pub fn voices(key: &str, s: &sluggers::Disc, archive: &sounds::Archive) -> Res<Voices> {
+    if is_mii(key) { Ok(Voices::silent()) } else { s.voices(archive, u(&recipe(key)["sluggers_folder"])) }
+}
 /// The voices of a mod: per family, with the person's changes in them.
 #[derive(Default)]
 struct Speech {
@@ -314,13 +333,14 @@ fn speech(o: &Order, b: &baseball::Disc, s: &sluggers::Disc, more: usize) -> Res
     }
     let a = s.archive()?;
     let folder = |k: &str| u(&recipe(k)["sluggers_folder"]);
+    let speakers: Vec<&str> = o.characters.iter().copied().filter(|k| !is_mii(k)).collect();
     for key in &o.characters {
-        let one = s.voices(&a, folder(key))?;
+        let one = voices(key, s, &a)?;
         v.family.insert(*key, one.family);
         v.voices.entry(one.family).or_insert(one);
     }
     if let Some(dir) = &o.edited {
-        v.edited = edited::read(dir, &o.characters.iter().map(|k| folder(k)).collect::<Vec<_>>(), &|n| s.voices(&a, n))?;
+        v.edited = edited::read(dir, &speakers.iter().map(|k| folder(k)).collect::<Vec<_>>(), &|n| s.voices(&a, n))?;
     }
     v.voices.values_mut().for_each(|x| v.edited.put(x));
     let who = |f: usize| o.characters.iter().filter(|k| v.family[*k] == f).map(|k| recipe(k)["name"].as_str().unwrap().to_string()).collect::<Vec<_>>().join(", ");
@@ -468,6 +488,11 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
         let name = |t: usize| match t {
             0 => "near.gpc".into(),
             1 => "far.gpc".into(),
+            // Practice Mode reads files of its own. For the original characters they hold the same clips as these, or some of them
+            10 => "t02.anm".into(),
+            11 => "t03.anm".into(),
+            15 => "t16.anm".into(),
+            18 => "t05.anm".into(),
             _ => format!("t{t:02}.anm"),
         };
         let files = (0..19).map(|t| put(name(t)).unwrap_or_else(|| b.entry(base, t))).collect();
@@ -476,14 +501,19 @@ pub fn build(o: &Order, say: Say) -> Res<Value> {
         if !numbers[*key]["numbers"].is_object() {
             return input(format!("The file with the numbers has no entry \"{key}\"."));
         }
+        let mut own = numbers[*key].clone();
+        if let Some(n) = r["mii"].as_u64() {
+            sides(&mut own["numbers"], mii::Mii::ready(&s, n as usize)?.girl);
+        }
         rows.push(Row {
             name: r["name"].as_str().unwrap().into(),
             base,
-            numbers: numbers[*key].clone(),
+            numbers: own,
             art: done[key].0["menu"].0.clone(),
             files,
             hands,
             group,
+            kin: if is_mii(key) { 0 } else { group.0 },
             variant: r["route"] == "recolour",
             hitbox: o.hitboxes,
             voices: family.get(key).map(|f| pack::Speech { file: spoken[f], family: *f, iron_bat: !voices[f].bat.is_empty() }),
@@ -680,6 +710,22 @@ pub fn guess() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn girls_bat_left_and_every_mii_throws_right() {
+        let all: Value = serde_json::from_str(NUMBERS).unwrap();
+        let miis: Vec<_> = all["characters"].as_object().unwrap().iter().filter(|(k, _)| is_mii(k)).collect();
+        assert_eq!(miis.len(), 12);
+        for (key, m) in miis {
+            for (girl, bats) in [(true, "left"), (false, "right")] {
+                let mut n = m["numbers"].clone();
+                sides(&mut n, girl);
+                assert!(n["throws"] == "right" && n["bats"] == bats, "{key}");
+            }
+        }
+        let mut own = json!({ "throws": "left", "bats": "right" });
+        sides(&mut own, true);
+        assert_eq!(own, json!({ "throws": "left", "bats": "right" }), "the player's own choice stays");
+    }
     #[test]
     fn too_little_space_is_noticed_before_the_work() {
         let d = std::env::temp_dir().join(format!("sluggers space {}", std::process::id()));

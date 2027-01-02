@@ -235,6 +235,8 @@ impl Archive {
     }
 }
 
+/// The family of the Miis. In the Wii program it is one without sounds of its own.
+pub const MII: usize = 41;
 /// The voices of one family.
 pub struct Voices {
     /// Its number in the Wii program, 0 to 40.
@@ -256,6 +258,11 @@ impl Voices {
         }
         let bat = if WITH_IRON.contains(&word) { IRON.iter().map(|n| a.find(n)).collect::<Res<_>>()? } else { vec![] };
         Ok(Voices { family, waves, bat })
+    }
+    /// For characters without a voice: twelve times a moment of silence.
+    pub fn silent() -> Voices {
+        let wave = |n: u8| Wave { name: format!("mii_v{n}"), group: String::new(), rate: 32000, samples: 448, coefficients: [0; 16], data: vec![0; 256] };
+        Voices { family: MII, waves: VOICES.iter().map(|v| wave(v.0)).collect(), bat: vec![] }
     }
     /// Nintendo's word for the family, such as "kurittar".
     pub fn word(&self) -> &str {
