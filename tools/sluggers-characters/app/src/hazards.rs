@@ -4,7 +4,7 @@ use crate::baseball::{self, cut};
 use crate::bytes::*;
 use crate::clips;
 use crate::fail::*;
-use crate::num::{PI, V3, add, cos, cross, dot, norm, round, scale, sin, sub, unit};
+use crate::num::{PI, Place, V3, add, atan2, cos, cross, dot, mm, norm, round, scale, sin, sub, t, unit};
 use crate::park::{self, Object, Tri};
 use crate::rig::{self, Rig};
 use crate::sluggers;
@@ -21,65 +21,133 @@ enum Model {
     File(usize),
     /// The same, but every object in it is a model of its own.
     Pieces(usize, usize),
+    /// Only these of its objects.
+    Only(usize, &'static [usize]),
     /// A thing with joints or without shades of its own, in one of its animations, at this time. Only these of its objects.
     Posed(usize, (usize, f64), &'static [usize]),
-    /// A thing that moves smoothly: its first animation runs in a circle, with a pose every five frames. How many frames it has. Only the first
-    /// object.
-    Moving(usize, usize),
+    /// A thing that moves smoothly, with these of its objects and these parts of its animations: see `Clip`.
+    Alive(usize, &'static [usize], &'static [Clip]),
+    /// The same thing in two files: the first animation is in the first one, the others are in the second one.
+    Both((usize, usize), &'static [usize], &'static [Clip]),
+    /// The model with this number in the list once more, for another thing that moves for itself. Pictures and poses are there only once.
+    Again(usize),
     /// The same with the pictures of another one.
     Borrows(usize, usize),
     /// The scent of the flowers, an effect of Super Sluggers, at this time.
     Scent(&'static str, f64),
     /// A column of water, 1 m high. Super Sluggers draws it with particles.
     Water,
+    /// A black box of 300 m, seen from within, that lies on everything drawn before it. With a picture of this file, the game wants one.
+    Dark(usize),
 }
 use Model::*;
+/// What is kept of an animation: its number in the file, the time it starts at, how many poses, the time between two, and if the last one goes over
+/// into the first. Time is that of the file: most of Super Sluggers' clips have 30 units a second. `loader/hazards` slides between the poses.
+struct Clip(usize, f64, usize, f32, bool);
+/// A Piranha Plant: snapping (until the mouth is down), going down, chewing (the beginning), coming up, waiting, spitting (until the ball leaves).
+const PLANT: &[Clip] = &[
+    Clip(0, 0.0, 12, 1.5, false),
+    Clip(1, 0.0, 9, 1.5, false),
+    Clip(2, 0.0, 6, 4.0, false),
+    Clip(3, 0.0, 11, 2.5, false),
+    Clip(4, 0.0, 15, 4.0, true),
+    Clip(5, 0.0, 12, 3.0, false),
+];
+/// King Bob-omb: flying, and throwing until the Bob-omb leaves his hand. The first animation has 120 units, but he does the same three times in it.
+const BOMBER: &[Clip] = &[Clip(0, 0.0, 4, 10.0, true), Clip(0, 0.0, 16, 2.0, false)];
+/// A Podoboo: of its two discs the front one shrinks from 1.1 to 0.8 and grows again.
+const PODOBOO: &[Clip] = &[Clip(0, 0.0, 20, 5.0, true)];
+/// The wheels of a train, once round.
+const WHEELS: &[Clip] = &[Clip(0, 0.0, 12, 5.0, true)];
+/// A ghost of Luigi's Mansion: waving, going up. Their poses stand close together where much happens, so "time" here only counts them.
+const GHOST: &[Clip] = &[Clip(0, 0.0, 10, 1.0, true), Clip(1, 0.0, 9, 1.0, false)];
+/// When they are. The same numbers are in `POSES` in loader/hazards, there in frames of the game. The second animation has 53 units, but he is gone
+/// after 50.
+const GHOST_TIMES: [&[f64]; 2] = [&[0.0, 4.5, 8.5, 12.0, 14.0, 16.5, 20.5, 24.0, 26.5, 28.0], &[0.0, 2.5, 5.0, 9.5, 13.5, 18.0, 23.0, 29.5, 49.5]];
+/// A manhole of Wario City: the lid that rattles in its rim, and the one that reels on the water.
+const RATTLE: &[Clip] = &[Clip(0, 0.0, 50, 1.0, true)];
+const REEL: &[Clip] = &[Clip(0, 0.0, 12, 1.0, true)];
+/// A flower of DK Jungle in the day: closing (until it puffs, after 48 frames of the game), opening. At night: blowing itself up. The clip with
+/// which it goes down again is the same one backwards.
+const FLOWER: &[Clip] = &[Clip(0, 0.0, 11, 2.5, false), Clip(1, 0.0, 17, 2.5, false)];
+const NIGHT_FLOWER: &[Clip] = &[Clip(0, 0.0, 9, 2.5, false)];
+/// The two arms of Blooper: waving and coming down on the deck (Super Sluggers stops there), lying there, letting go (until they are hidden),
+/// coming up. The animations 1 and 2 begin where the one before ends.
+const ARMS: &[Clip] = &[Clip(0, 0.0, 37, 2.5, false), Clip(1, 0.0, 1, 1.0, false), Clip(2, 0.0, 19, 2.5, false), Clip(3, 0.0, 21, 2.5, false)];
+/// His long arm: swaying, coming up. Animation 2 is the second one backwards.
+const LONG_ARM: &[Clip] = &[Clip(0, 0.0, 16, 5.0, true), Clip(1, 0.0, 21, 2.5, false)];
 /// The number that the code has for the kind of stadium, and its models.
 fn models(s: &Stadium, night: bool) -> Option<(usize, Vec<Model>)> {
     match s.id {
-        "peach-ice-garden" if night => Some((1, vec![File(97), Pieces(99, 14), File(98), File(100)])),
+        "peach-ice-garden" if night => Some((1, vec![File(97), Pieces(99, 14), File(98), File(100), Dark(98)])),
         "peach-ice-garden" => Some((1, vec![File(97), Pieces(99, 14)])),
-        "wario-city" => Some((2, vec![File(66), File(70), File(71), Water, File(67), File(72)])),
-        "bowser-jr-playroom" => Some((3, vec![File(160), File(161), File(164), Pieces(165, 10), Posed(162, (0, 0.0), &[0]), File(163), File(167)])),
-        // King Bob-omb: as he flies, before and after a throw. His cup has its propeller for itself
-        "bowser-castle" => {
-            const KING: &[usize] = &[0, 2];
-            Some((
-                4,
-                vec![
-                    Posed(59, (0, 0.0), KING),
-                    Posed(60, (0, 45.0), KING),
-                    Posed(60, (0, 62.0), KING),
-                    Posed(59, (0, 0.0), &[1]),
-                    Posed(58, (0, 0.0), &[0, 1]),
-                    Posed(61, (0, 0.0), &[0]),
-                    File(62),
-                ],
-            ))
+        "wario-city" => Some((2, vec![File(66), File(70), Alive(71, &[0], REEL), Water, File(67), File(72), Alive(69, &[1], RATTLE), Again(2), Again(2), Again(2), Again(2)])),
+        "bowser-jr-playroom" => {
+            let chomp = Alive(163, &[0], &[Clip(0, 0.0, 10, 1.0, true)]);
+            Some((3, vec![File(160), File(161), File(164), Pieces(165, 10), Posed(162, (0, 0.0), &[0]), chomp, File(167)]))
         }
+        // King Bob-omb, whose cup has its propeller for itself
+        "bowser-castle" => Some((
+            4,
+            vec![
+                Both((59, 60), &[0, 2], BOMBER),
+                Posed(59, (0, 0.0), &[1]),
+                Posed(58, (0, 0.0), &[0, 1]),
+                Posed(61, (0, 0.0), &[0]),
+                File(62),
+                // the Podoboos that jump onto the field, each at a time of its own; those behind the wall; the drops
+                Alive(62, &[0, 1], PODOBOO),
+                Again(5),
+                Again(5),
+                Again(5),
+                Again(5),
+                Alive(64, &[0, 1], PODOBOO),
+            ],
+        )),
+        // Of the train only the wheels move, so they are models of their own. Those of all cars are alike
         "yoshi-park" if night => {
-            let plant = |clip, time| Posed(74, (clip, time), &[0]);
-            Some((5, vec![Posed(73, (0, 0.0), &[0]), plant(4, 0.0), plant(0, 8.0), plant(0, 15.0), plant(2, 30.0), plant(5, 28.0), File(83), File(84)]))
+            let mut all = vec![Posed(73, (0, 0.0), &[0]), Alive(74, &[0], PLANT), Again(1), Again(1), Again(1), Again(1), Again(1)];
+            all.extend([Only(83, &[0, 3, 4, 5]), Only(84, &[0]), Alive(83, &[1, 2], WHEELS), Alive(84, &[1, 2], WHEELS), Again(10), Again(10), Again(10)]);
+            Some((5, all))
         }
-        "yoshi-park" => Some((5, vec![Posed(73, (0, 0.0), &[0]), File(80), File(81), File(82)])),
+        "yoshi-park" => {
+            let mut all = vec![Posed(73, (0, 0.0), &[0])];
+            all.extend([80, 81, 82].map(|n| Only(n, &[0])));
+            all.extend([Alive(80, &[1, 2], WHEELS), Alive(81, &[1, 2], WHEELS), Again(5)]);
+            Some((5, all))
+        }
         "dk-jungle" => {
             let barrel = if night { 135 } else { 112 };
-            let mut all = vec![File(if night { 128 } else { 122 }), File(116), File(barrel), Pieces(113, 7)];
+            let flower = if night { Alive(128, &[0, 1, 2], NIGHT_FLOWER) } else { Alive(122, &[0, 1, 2], FLOWER) };
+            let mut all = vec![flower, Alive(116, &[0, 1], &[Clip(0, 0.0, 17, 1.0, false)]), File(barrel), Pieces(113, 7)];
             if night {
                 all.extend([File(134), File(117), Borrows(118, 117), Borrows(119, 117), File(121), File(120)]);
             }
             // it lasts for 30 frames: a picture for every second one
             all.extend((0..15).map(|i| Scent(if night { "aroma_a" } else { "aroma_b" }, 2.0 * i as f64 + 1.0)));
+            // the other cannon, and the other five flowers: the files of all six are the same
+            all.push(Again(1));
+            all.extend((1..6).map(|_| Again(0)));
             Some((6, all))
         }
-        "luigis-mansion" => {
-            let ghost = |n| [(0, 5.0), (0, 20.0), (1, 25.0), (1, 40.0)].map(|at| Posed(n, at, &[0, 1, 2, 3]));
-            Some((7, std::iter::once(File(136)).chain([139, 141, 143].into_iter().flat_map(ghost)).collect()))
-        }
-        "daisy-cruiser" if night => {
-            Some((8, vec![Posed(152, (0, 0.0), &[0, 1, 2]), Posed(152, (0, 12.0), &[0, 1, 2]), Moving(150, 80), Moving(151, 100), Moving(151, 100), Moving(153, 60), File(156)]))
-        }
-        "daisy-cruiser" => Some((8, std::iter::once(File(147)).chain([4.0, 10.0, 45.0].map(|t| Posed(148, (0, t), &[0, 1, 2, 3, 4, 5, 6, 7]))).collect())),
+        "luigis-mansion" => Some((7, vec![File(136), Alive(139, &[0], GHOST), Alive(141, &[0], GHOST), Alive(143, &[0], GHOST)])),
+        "daisy-cruiser" if night => Some((
+            8,
+            vec![
+                // the Cheep Cheeps: one that came back flaps behind the others, so a model for each
+                Alive(152, &[0, 1, 2], &[Clip(0, 0.0, 12, 23.0 / 12.0, true)]),
+                Again(0),
+                Alive(150, &[0], &[Clip(0, 0.0, 16, 5.0, true)]),
+                Alive(151, &[0], ARMS),
+                Again(3),
+                Alive(154, &[0], LONG_ARM),
+                Alive(156, &[0], &[Clip(0, 0.0, 20, 5.0, true)]),
+                Again(0),
+                Again(0),
+            ],
+        )),
+        // a table, three that can break at the same time, and one whose pieces lie. They lie still from 31 to the end of the animation at 40
+        "daisy-cruiser" => Some((8, vec![File(147), Alive(148, &[0, 1, 2, 3, 4, 5, 6, 7], &[Clip(0, 0.0, 32, 1.0, false)]), Again(1), Again(1), Again(1)])),
         _ => None,
     }
 }
@@ -90,7 +158,7 @@ pub fn has(s: &Stadium) -> bool {
 /// The sounds of a stadium, in the order of their numbers in the code.
 fn sounds_of(s: &Stadium) -> &'static [&'static str] {
     match s.id {
-        "peach-ice-garden" => &["stpc_bnd_freez", "stpc_br_freez", "stpc_ring", "stpc_switch"],
+        "peach-ice-garden" => &["stpc_bnd_freez", "stpc_br_freez", "stpc_ring", "stpc_switch", "stpc_spot", "stpc_spot_ball"],
         "wario-city" => &["stwa_water", "stwa_manhall_hit", "stwa_ball_accel"],
         "bowser-jr-playroom" => {
             &["stjr_cokkie1", "stjr_cokkie2", "stjr_wan_bark01", "stjr_wan_chainb", "stjr_move", "stjr_killer_fly", "stjr_killer_out", "stjr_solid", "stjr_dis", "bnd_iron_obj"]
@@ -122,7 +190,9 @@ pub fn sounds(s: &Stadium, a: &Archive) -> Res<Vec<Wave>> {
 }
 
 /// Super Sluggers lights some things while it draws them, the older game does not. So they get their light here, from above and in front.
-fn lit(objects: &mut [Object]) {
+/// `turns`: its pieces turn over as they move, and their light goes with them. So what is below is as light as what is above, and that as light as
+/// the whole table of Daisy Cruiser, which is white.
+fn lit(objects: &mut [Object], turns: bool) {
     // a thing with its own shades has more than one colour besides white
     for o in objects.iter_mut().filter(|o| o.colours.len() <= 2) {
         let mut normals = vec![[0.0; 3]; o.points.len()];
@@ -142,7 +212,8 @@ fn lit(objects: &mut [Object]) {
             .iter()
             .map(|n| {
                 // up is -y
-                let light = 0.62 + 0.38 * sign * dot(*n, unit([0.3, -0.8, -0.5])) / norm(*n).max(1e-9);
+                let above = sign * dot(*n, unit([0.3, -0.8, -0.5])) / norm(*n).max(1e-9);
+                let light = if turns { 0.8 + 0.25 * above.abs() } else { 0.62 + 0.38 * above };
                 let k = |most: f64| round(light.clamp(0.0, 1.0) * most) as u16;
                 (k(31.0) << 11 | k(63.0) << 5 | k(31.0)).to_be_bytes()
             })
@@ -153,11 +224,62 @@ fn lit(objects: &mut [Object]) {
 /// A thing with joints, as it stands at a time of one of its own animations, with light.
 pub fn posed(d: &[u8], clip: usize, time: f64) -> Res<(Vec<Object>, Vec<u8>)> {
     let (mut objects, textures) = pose(d, clip, time)?;
-    lit(&mut objects);
+    lit(&mut objects, false);
+    Ok((objects, textures))
+}
+/// The same for file `n` of the hazards, with the light that this one needs while it moves.
+fn posed_as(n: usize, d: &[u8], clip: usize, time: f64) -> Res<(Vec<Object>, Vec<u8>)> {
+    match n {
+        // the lids of the manholes have none where they stand still either
+        69 | 71 => pose(d, clip, time),
+        62 | 64 => shining(d, clip, time),
+        139 | 141 | 143 => ghost(d, clip, GHOST_TIMES[clip][time as usize]),
+        148 => {
+            let (mut objects, textures) = pose(d, clip, time)?;
+            lit(&mut objects, true);
+            Ok((objects, textures))
+        }
+        _ => posed(d, clip, time),
+    }
+}
+/// A ghost. As he goes up he turns round twice as a whole: that is left to the code (`SPIN` in loader/hazards), and only how he moves besides is kept.
+fn ghost(d: &[u8], clip: usize, time: f64) -> Res<(Vec<Object>, Vec<u8>)> {
+    let (mut objects, textures) = posed(d, clip, time)?;
+    if clip == 1 {
+        let (now, start) = (first_joint(d, clip, time)?, first_joint(d, clip, 0.0)?);
+        let m = mm(&now.r, &t(&start.r));
+        // up is -y in the points, so they turn the other way than the joint
+        let (a, up) = (atan2(m[0][2] - m[2][0], m[0][0] + m[2][2]), now.t[1] - start.t[1]);
+        objects.iter_mut().flat_map(|o| &mut o.points).for_each(|p| *p = [cos(a) * p[0] + sin(a) * p[2], p[1] + up, cos(a) * p[2] - sin(a) * p[0]]);
+    }
+    Ok((objects, textures))
+}
+/// Where the first joint of a thing is at a time of an animation. All others hang on it.
+fn first_joint(d: &[u8], clip: usize, time: f64) -> Res<Place> {
+    let rig = Rig::sluggers(&sluggers::Model::read(d.to_vec())?);
+    let Some(clip) = clips::read(&d[at(d, 20)..], clips::Game::Sluggers)?.into_iter().nth(clip) else { return fault("there is no such animation") };
+    Ok(rig.pose(&rig::poses(clip.at(time))).remove(0))
+}
+/// The two flat discs of a Podoboo or of a drop that falls off it. They shine by themselves. The front one is mirrored in the file, but not in the
+/// animation: what it shows is on the side of the other one.
+fn shining(d: &[u8], clip: usize, time: f64) -> Res<(Vec<Object>, Vec<u8>)> {
+    let (mut objects, textures) = pose(d, clip, time)?;
+    let front = |o: &Object, t: &Tri| {
+        let [a, b, c] = t.map(|c| o.points[c[0] as usize]);
+        cross(sub(b, a), sub(c, a))[2] > 0.0
+    };
+    let Some(way) = objects.first().and_then(|o| o.parts.first().map(|p| front(o, &p.tris[0]))) else { return fault("a Podoboo without a disc") };
+    for o in &mut objects {
+        let turned = o.parts.first().is_some_and(|p| front(o, &p.tris[0]) != way);
+        o.parts.iter_mut().flat_map(|p| &mut p.tris).filter(|_| turned).for_each(|t| t.swap(0, 1));
+    }
     Ok((objects, textures))
 }
 fn pose(d: &[u8], clip: usize, time: f64) -> Res<(Vec<Object>, Vec<u8>)> {
-    let m = sluggers::Model::read(d.to_vec())?;
+    let mut m = sluggers::Model::read(d.to_vec())?;
+    if m.face_shapes && at(d, 20) != 0 {
+        m.reshape(&clips::shapes(&d[at(d, 20)..], clip, time)?)?;
+    }
     let mut rig = Rig::sluggers(&m);
     // without a list of tracks, its animation counts the joints as they come in the file
     if rig.joints.iter().all(|j| j.id == u16::MAX) {
@@ -251,6 +373,18 @@ fn water(disc: &sluggers::Disc) -> Res<(Vec<Object>, Vec<u8>)> {
     o.parts.push(p);
     Ok((vec![o], textures))
 }
+fn dark(d: &[u8]) -> Res<(Vec<Object>, Vec<u8>)> {
+    let (objects, textures) = park::read(d, false)?;
+    let whole = |p: &&park::Part| p.ops == [0] && park::Picture::read(&textures, p.tex[0] as usize & 0x1FFF).pixels(&textures).is_ok_and(|q| q.px.iter().all(|c| c[3] == 255));
+    let Some(part) = objects.iter().flat_map(|o| &o.parts).find(whole).cloned() else { return fault("the darkness has no picture") };
+    let points = (0..8).map(|i| [0, 1, 2].map(|k| if i >> k & 1 == 1 { 150.0 } else { -150.0 })).collect();
+    let corner = |p: u32| [p, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let sides = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]];
+    let tris = sides.iter().flat_map(|s| [[s[0], s[1], s[2]], [s[0], s[2], s[3]]].map(|t| t.map(corner))).collect();
+    // both sides, mixed by alpha, whatever the depth is, and no depth of its own
+    let part = park::Part { mode: 0xF5, shadow: false, tris, ..part };
+    Ok((vec![Object { parts: vec![part], points, colour_format: 3, colours: vec![[0x00, 0x0F]], coords: vec![vec![[0.0, 0.0]]] }], textures))
+}
 
 /// The code with its list of places, and in front of it: where it starts, how many places, the kind of stadium and the number of models, its size.
 fn code(kind: usize, models: usize) -> Vec<u8> {
@@ -302,43 +436,75 @@ fn flames(park: &[u8]) -> Res<Vec<u8>> {
     }
     Ok(o.0)
 }
-/// Frames between two poses of something that moves smoothly.
-const EVERY: usize = 5;
 /// The pieces of a thing, of each its points in every pose.
 type Poses = Vec<Vec<Vec<[i16; 3]>>>;
-/// For `morph` in loader/hazards. First where the entry of each thing starts, then the entries: how many pieces, how many poses, and for each
-/// piece where its points are in the file, how many, and all its poses. `things`: where the geometry is in the file, the geometry, the poses.
-fn moving(things: &[(usize, &[u8], Poses)]) -> Res<Vec<u8>> {
+/// A model that moves smoothly: its number, its clips, its geometry, its poses.
+type Alives<'a> = (usize, &'a [Clip], &'a [u8], Poses);
+/// For `pose` in loader/hazards. First for each model where its entry starts, 0 for one that stands still. Then the entries: how many clips, for
+/// each its first pose, how many, the time between them and if it is a circle; how many pieces and poses; for each piece where its points are in
+/// the geometry, how many, and all its poses. `again`: models that share the entry of another one.
+fn moving(models: usize, things: &[Alives], again: &[(usize, usize)]) -> Res<Vec<u8>> {
     let mut o = Out::default();
-    o.zeros(4 * things.len());
-    for (i, (place, geometry, pieces)) in things.iter().enumerate() {
+    o.zeros(4 * models);
+    for (model, clips, geometry, pieces) in things {
         let entry = o.len();
-        o.put32(4 * i, entry);
-        o.w(pieces.len()).w(pieces.first().map_or(0, |p| p.len()));
+        o.put32(4 * model, entry);
+        o.w(clips.len());
+        let mut first = 0;
+        for Clip(_, _, n, step, circle) in *clips {
+            o.w(first).w(*n).w(step.to_bits() as usize).w(*circle as usize);
+            first += n;
+        }
+        // a piece that stands still in all of them needs no poses
+        let moves = |p: &[Vec<[i16; 3]>]| p.iter().any(|q| *q != p[0]);
+        o.w(pieces.iter().filter(|p| moves(p)).count()).w(first);
         for (k, poses) in pieces.iter().enumerate() {
-            let item = at(geometry, 0x14 + 8 * k);
-            let points = item + at(geometry, item + 0x34);
+            let points = places(geometry, k);
             let bytes = |p: &Vec<[i16; 3]>| p.iter().flatten().flat_map(|v| v.to_be_bytes()).collect::<Vec<_>>();
-            if geometry.get(points..points + 6 * poses[0].len()) != Some(&bytes(&poses[0])[..]) {
+            if poses.len() != first || geometry.get(points..points + 6 * poses[0].len()) != Some(&bytes(&poses[0])[..]) {
                 return fault("the points of a moving thing are not where they should be");
             }
-            o.w(place + points).w(poses[0].len());
+            if !moves(poses) {
+                continue;
+            }
+            o.w(points).w(poses[0].len());
             poses.iter().for_each(|p| {
                 o.bytes(&bytes(p));
             });
             o.align(4);
         }
     }
+    for (model, from) in again {
+        let entry = at(&o.0, 4 * from);
+        o.put32(4 * model, entry);
+    }
     Ok(o.0)
+}
+/// Where the points of a piece are in a geometry.
+fn places(geometry: &[u8], piece: usize) -> usize {
+    let item = at(geometry, 0x14 + 8 * piece);
+    item + at(geometry, item + 0x34)
 }
 /// The file with the hazards of a stadium. None: it has none. `park`: the finished file of the stadium.
 pub fn file(s: &Stadium, night: bool, disc: &sluggers::Disc, old: &baseball::Disc, park: &[u8]) -> Res<Option<Vec<u8>>> {
     let Some((kind, list)) = models(s, night) else { return Ok(None) };
     let mut all: Option<(Vec<Object>, Vec<u8>)> = None;
     let mut ends = vec![];
+    // what each model comes from: of `Pieces` there are several
+    let mut from_list: Vec<&Model> = vec![];
     // the other poses of each object, for what moves smoothly
     let mut poses: BTreeMap<usize, Vec<Vec<V3>>> = BTreeMap::new();
     for m in &list {
+        if let (Again(n), Some(all)) = (m, &mut all) {
+            let (from, to) = (if *n == 0 { 0 } else { ends[n - 1] }, ends[*n]);
+            for i in from..to {
+                poses.insert(all.0.len(), poses[&i].clone());
+                all.0.push(all.0[i].clone());
+            }
+            ends.push(all.0.len());
+            from_list.push(m);
+            continue;
+        }
         let mut one = match m {
             File(n) | Pieces(n, _) => park::read(&disc.file(THINGS, *n)?, false)?,
             Borrows(n, from) => (park::read(&disc.file(THINGS, *n)?, false)?.0, park::read(&disc.file(THINGS, *from)?, false)?.1),
@@ -348,15 +514,33 @@ pub fn file(s: &Stadium, night: bool, disc: &sluggers::Disc, old: &baseball::Dis
                 let seen = objects.into_iter().filter(|o| o.parts.iter().any(|p| !p.ops.is_empty()));
                 (seen.enumerate().filter(|(i, _)| some.contains(i)).map(|x| x.1).collect(), textures)
             }
-            Moving(n, frames) => {
-                let d = disc.file(THINGS, *n)?;
-                // a mark on the ground without a picture is left out
-                let at = |time: usize| posed(&d, 0, time as f64).map(|(o, t)| (o.into_iter().filter(|o| o.parts.iter().any(|p| !p.ops.is_empty())).take(1).collect::<Vec<_>>(), t));
-                let more = (EVERY..*frames).step_by(EVERY).map(|t| Ok(at(t)?.0.into_iter().flat_map(|o| o.points).collect())).collect::<Res<_>>()?;
-                poses.insert(ends.last().copied().unwrap_or(0), more);
-                at(0)?
+            Only(n, some) => {
+                let (objects, textures) = park::read(&disc.file(THINGS, *n)?, false)?;
+                (objects.into_iter().enumerate().filter(|(i, _)| some.contains(i)).map(|x| x.1).collect(), textures)
             }
+            Alive(n, some, clips) | Both((n, _), some, clips) => {
+                let other = if let Both((_, n), ..) = m { n } else { n };
+                let files = [(*n, disc.file(THINGS, *n)?), (*other, disc.file(THINGS, *other)?)];
+                // a mark on the ground without a picture is left out
+                let at = |k: usize, time: f64| {
+                    let (n, d) = &files[k.min(1)];
+                    posed_as(*n, d, clips[k].0, time).map(|(o, t)| {
+                        let seen = o.into_iter().filter(|o| o.parts.iter().any(|p| !p.ops.is_empty()));
+                        (seen.enumerate().filter(|(i, _)| some.contains(i)).map(|x| x.1).collect::<Vec<_>>(), t)
+                    })
+                };
+                let first = ends.last().copied().unwrap_or(0);
+                let times = clips.iter().enumerate().flat_map(|(k, c)| (0..c.2).map(move |i| (k, c.1 + i as f64 * c.3 as f64)));
+                for (k, time) in times.skip(1) {
+                    for (i, o) in at(k, time)?.0.into_iter().enumerate() {
+                        poses.entry(first + i).or_default().push(o.points);
+                    }
+                }
+                at(0, clips[0].1)?
+            }
+            Again(_) => return fault("there is nothing to show again"),
             Water => water(disc)?,
+            Dark(n) => dark(&disc.file(THINGS, *n)?)?,
             Scent(name, time) => scent(disc, name, *time)?,
         };
         shine(&mut one.0, &one.1);
@@ -370,11 +554,13 @@ pub fn file(s: &Stadium, night: bool, disc: &sluggers::Disc, old: &baseball::Dis
             Pieces(_, n) => ends.extend(end - n + 1..=end),
             _ => ends.push(end),
         }
+        from_list.resize(ends.len(), m);
         all = Some(sum);
     }
     let (objects, textures) = all.unwrap();
     let used: BTreeSet<usize> = objects.iter().flat_map(|o| &o.parts).flat_map(|p| p.pictures()).collect();
-    let mut parts = vec![code(kind | (night as usize) << 8, ends.len()), park::textures(&textures, &used)?];
+    let count = ends.len();
+    let mut parts = vec![code(kind | (night as usize) << 8, count), park::textures(&textures, &used)?];
     let (mut from, mut moves) = (0, vec![]);
     for (i, end) in ends.into_iter().enumerate() {
         let mut made = vec![];
@@ -383,24 +569,37 @@ pub fn file(s: &Stadium, night: bool, disc: &sluggers::Disc, old: &baseball::Dis
             made.extend(park::convert_moving(o, more, &o.parts.iter().map(|p| (p, p.tris.clone())).collect::<Vec<_>>(), 200, false)?);
         }
         if poses.contains_key(&from) {
-            moves.push((parts.len() + 1, made.iter().map(|m| m.poses.clone()).collect::<Vec<_>>()));
+            moves.push((i, parts.len() + 1, made.iter().map(|m| m.poses.clone()).collect::<Poses>()));
         }
         let bones: Vec<_> = made.iter().enumerate().map(|(i, m)| (i, m.shadow, m.place)).collect();
         let items: Vec<_> = made.iter().enumerate().map(|(k, m)| (format!("h{i}p{k}"), &m.data[..])).collect();
         parts.extend([park::actor(&bones, "hazard.gpc"), park::geometry(&items)]);
         from = end;
     }
+    let (mut things, mut again): (Vec<Alives>, _) = (vec![], vec![]);
+    for (i, part, pieces) in moves {
+        let geometry = &parts[part][..];
+        match from_list[i] {
+            Alive(_, _, clips) | Both(_, _, clips) => things.push((i, clips, geometry, pieces)),
+            Again(n) => {
+                // the same points in the same places
+                let first = things.iter().find(|t| t.0 == *n);
+                if !first.is_some_and(|t| t.3 == pieces && (0..pieces.len()).all(|k| places(t.2, k) == places(geometry, k))) {
+                    return fault("two things that should be alike are not");
+                }
+                again.push((i, *n));
+            }
+            _ => return fault("something moves that should not"),
+        }
+    }
+    let made = moving(count, &things, &again)?;
+    parts.push(made);
+    // what the code of a stadium wants besides comes behind that
     if s.id == "bowser-castle" {
         parts.push(some(&old.effects()?, &BLAST)?);
     }
     if s.glowing_lines() {
         parts.push(flames(park)?);
-    }
-    if !moves.is_empty() {
-        // where the parts will be, with this one
-        let mut start = align(4 * (parts.len() + 1), 32);
-        let starts: Vec<usize> = parts.iter().map(|p| (start, start += align(p.len(), 32)).0).collect();
-        parts.push(moving(&moves.into_iter().map(|(part, pieces)| (starts[part], &parts[part][..], pieces)).collect::<Vec<_>>())?);
     }
     let mut o = Out::default();
     o.zeros(align(4 * parts.len(), 32));
@@ -465,12 +664,14 @@ mod tests {
         let o = Object { parts: vec![part.clone()], points: points.clone(), colour_format: 0, colours: vec![[255; 2]], coords: vec![vec![[0.0, 0.0], [1.0, 0.5], [1.0, 1.0]]] };
         let made = park::convert_moving(&o, &[still], &[(&part, part.tris.clone())], 200, false).unwrap();
         let geometry = park::geometry(&[("h0p0".into(), &made[0].data)]);
-        let b = moving(&[(320, &geometry, vec![made[0].poses.clone()])]).unwrap();
-        // one thing, one piece, two poses, three points
-        let entry = at(&b, 0);
-        assert_eq!((entry, at(&b, 4), at(&b, 8), at(&b, 16), b.len()), (4, 1, 2, 3, 20 + 36));
-        assert_eq!(geometry[at(&b, 12) - 320..][..18], b[20..38]);
-        assert_ne!(b[20..38], b[38..56]);
+        let clips = [Clip(0, 0.0, 2, 5.0, true)];
+        let b = moving(3, &[(1, &clips, &geometry, vec![made[0].poses.clone()])], &[(2, 1)]).unwrap();
+        // three models, the first stands still and the others share their entry: one clip, one piece, two poses, three points
+        assert_eq!([0, 4, 8, 12, 16, 20, 28, 32, 36, 44].map(|i| at(&b, i)), [0, 12, 12, 1, 0, 2, 1, 1, 2, 3]);
+        assert_eq!((f32::from_bits(at(&b, 24) as u32), b.len()), (5.0, 48 + 36));
+        assert_eq!(geometry[at(&b, 40)..][..18], b[48..66]);
+        assert_ne!(b[48..66], b[66..84]);
+        assert!(moving(1, &[(0, &[Clip(0, 0.0, 3, 5.0, true)], &geometry, vec![made[0].poses.clone()])], &[]).is_err());
         assert!(park::convert_moving(&o, &[vec![]], &[(&part, part.tris.clone())], 200, false).is_err());
     }
     #[test]

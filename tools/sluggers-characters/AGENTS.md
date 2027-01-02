@@ -118,10 +118,10 @@ sluggers-characters build "MSSB.iso" "SLUGGERS.iso" --out "MOD" --json
 The two discs may be given in either order. Options: `--edited-sounds FOLDER` (see below), `--dolphin-tool PATH`, `--jobs N`. The mod always has all 17 characters and all ten stadiums; the options that left something out are gone since 2.0.0. It takes about 1.5 minutes on 6 processor cores, 0.8 GB of memory and 205 MB of disk space. Too little space is refused with exit code 4 before the work starts.
 
 ```
-{"ok": true, "folder": "MOD", "match_code": "0DDE480C", "characters": [...], "new_hitboxes": true, "own_voices": true, "edited_sounds": [], "notes": [], "differs_from_reference": [], "warnings": [], "exit_code": 0}
+{"ok": true, "folder": "MOD", "match_code": "73AC4A1C", "characters": [...], "new_hitboxes": true, "own_voices": true, "edited_sounds": [], "notes": [], "differs_from_reference": [], "warnings": [], "exit_code": 0}
 ```
 
-The versions 2.1.0 and 2.1.1 give `0DDE480C`, unless edited sounds are used. Mods of older versions do not play together with it: everybody has to build again. `warnings` names a Gecko code in Rio that would stop the game: tell your human.
+Version 2.1.2 gives `73AC4A1C`, unless edited sounds are used. Mods of older versions do not play together with it: everybody has to build again. `warnings` names a Gecko code in Rio that would stop the game: tell your human.
 
 If `differs_from_reference` is not empty, this computer got other results than the makers of the program. Playing alone is fine. Report it, and do not use it online unless the match codes are equal.
 

@@ -16,6 +16,7 @@ A Wii disc is encrypted. The program does not contain what unlocks it: your own 
 | `GUIDE.md` | for people: the steps, how to check the result, known problems |
 | `AGENTS.md` | the same for an AI agent. The program also prints it: `sluggers-characters agent-guide` |
 | `DEVELOPING.md` | for people who want to work on the program |
+| `MEMORY.md` | for people who write other mods or Gecko codes: which memory of the game this mod uses, and what is left |
 | `checksums` | SHA-256 of everything that comes out, to compare two computers. No game files |
 | `app` | the source code, in Rust. `cargo build --release` makes the program |
 | `loader` | the source of the code that runs inside the game, in C and assembler |

@@ -88,8 +88,6 @@ extern "C" {
 //= HAZARDS_OFF Hazardless
 //= DAY Day
 //= NIGHT Night
-//= LETTER_X X
-//= LETTER_Y Y
 
 // ---- the game's memory ----
 const TASK: u32 = 0x803C_BBCC; // pointer: +2 the screen, +4 its state
@@ -361,6 +359,7 @@ const LARGE: u32 = 0;
 const SMALL: u32 = 1;
 const MIDDLE: u32 = 1;
 const FLAT: u32 = 2;
+const ONCE: u32 = 8; // a picture: not once more beside itself
 /// Writes with the game's letters. `how`: 0 from x on, MIDDLE around it; FLAT without a shadow.
 #[inline(never)]
 unsafe fn write(t: u32, x: u32, y: u32, colour: u32, style: u32, how: u32) {
@@ -387,16 +386,32 @@ unsafe fn write(t: u32, x: u32, y: u32, colour: u32, style: u32, how: u32) {
     w8(BLOCK + 0x2E, 4); // between two lines
     w8(BLOCK + 0x2F, how & MIDDLE);
     DrawText(29);
-    // once more beside it, without the shadow: bolder, like the rest of the menu
-    w16(BLOCK + 0x10, x + 1);
-    w32(BLOCK + 0xC, 0);
-    w8(BLOCK + 0x34, 0);
-    DrawText(29);
+    if how & ONCE == 0 {
+        // once more beside it, without the shadow: bolder, like the rest of the menu
+        w16(BLOCK + 0x10, x + 1);
+        w32(BLOCK + 0xC, 0);
+        w8(BLOCK + 0x34, 0);
+        DrawText(29);
+    }
     let mut i = 0;
     while i < 0x38 {
         w32(BLOCK + i, r32(k + i));
         i = i + 4;
     }
+}
+/// The game's own pictures of the buttons, `controller_button_icons.dat`, 27 x 22, always there. In its texts they are the signs from 0x2D on:
+/// stick, A, B, X, Y, R, L, Z, a note.
+const ICON_STICK: u16 = 0;
+const ICON_X: u16 = 3;
+const ICON_Y: u16 = 4;
+#[allow(dead_code)]
+const ICON_Z: u16 = 7;
+unsafe fn icon(which: u16, x: u32, y: u32) {
+    let mut t: [u16; 2] = [0; 2];
+    let p = &raw mut t as u32;
+    w16(p, 0x4000 | 0x2D + which as u32);
+    w16(p + 2, 0x4000); // the end
+    write(p, x, y, WHITE, SMALL, FLAT | ONCE);
 }
 macro_rules! say { ($t:ident, $x:expr, $y:expr, $c:expr, $s:expr, $h:expr) => { write(&raw const $t as u32, $x, $y, $c, $s, $h) } }
 const WHITE: u32 = 0xFFFF_FFFF;
@@ -480,9 +495,10 @@ unsafe fn draw_page() {
     part(COMMON, 183, 2, 0.0, 0.0, 1.0, WHITE);
     part(COMMON, 234, 15, 0.0, 0.0, 1.0, WHITE);
     part(COMMON, 229, 399, 0.0, 0.0, 1.0, WHITE);
-    arrow(276.0, 424.0, 0.0 - 9.0);
-    arrow(282.0, 424.0, 9.0);
-    say!(CHANGE, 300, 415, WHITE, SMALL, 0);
+    arrow(260.0, 424.0, 0.0 - 9.0);
+    icon(ICON_STICK, 262, 413);
+    arrow(291.0, 424.0, 9.0);
+    say!(CHANGE, 308, 415, WHITE, SMALL, 0);
 }
 /// A triangle that points to the left or to the right.
 unsafe fn arrow(x: f32, y: f32, wide: f32) {
@@ -508,11 +524,10 @@ unsafe fn hazards_button() {
     }
 }
 /// A label in a corner of the picture: a button and what is chosen.
-unsafe fn corner(from: u32, wide: u32, letter: u32, word: u32, colour: u32) {
+unsafe fn corner(from: u32, wide: u32, button: u16, word: u32, colour: u32) {
     let x = from as f32;
     slab(x, 60.0, x + wide as f32, 83.0, 3.0, 0x1010_10A0, 0x1010_10A0);
-    slab(x + 5.0, 63.0, x + 26.0, 80.0, 4.0, 0xF0F0_F0FF, 0xD0D0_D0FF);
-    write(letter, from + 16, 62, 0x2020_20FF, SMALL, MIDDLE | FLAT);
+    icon(button, from + 4, 61);
     write(word, from + 34, 62, colour, SMALL, 0);
 }
 /// Has the place under the cursor a day and a night? On the page of the game only Mario Stadium.
@@ -530,10 +545,10 @@ unsafe fn has_night() -> bool {
 /// Day or night on the left, hazards or not on the right.
 unsafe fn draw_corners() {
     if has_night() {
-        corner(22, 92, &raw const LETTER_Y as u32, if r8(DARK) != 0 { &raw const NIGHT as u32 } else { &raw const DAY as u32 }, WHITE);
+        corner(22, 92, ICON_Y, if r8(DARK) != 0 { &raw const NIGHT as u32 } else { &raw const DAY as u32 }, WHITE);
     }
     let off = r32(SWITCH) == OFF;
-    corner(456, 162, &raw const LETTER_X as u32, if off { &raw const HAZARDS_OFF as u32 } else { &raw const HAZARDS_ON as u32 }, if off { ORANGE } else { WHITE });
+    corner(456, 162, ICON_X, if off { &raw const HAZARDS_OFF as u32 } else { &raw const HAZARDS_ON as u32 }, if off { ORANGE } else { WHITE });
 }
 /// The game's own stadiums without hazards. Each of them has another form for the minigames, where the hazards do not come by themselves, and
 /// asks for the kind of game (7 = a minigame) when it is loaded. Wario Palace has none, so its two hazards are changed: the whirlwind does

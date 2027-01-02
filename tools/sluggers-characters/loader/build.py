@@ -1,10 +1,10 @@
 """Builds ../app/data/loader.json, the loader's machine code for 1 to 19 new characters, and ../app/data/pages.json, the code for the
 extra pages of stadiums, from the files in this folder.
 
-    python3 build.py --dtk FOLDER            write both
-    python3 build.py --dtk FOLDER --check    only compare with them
+    python3 build.py            write both
+    python3 build.py --check    only compare with them
 
-FOLDER is a copy of https://github.com/ProjectRio/mssb-dtk with three of its tools in it. README.md says how to get them.
+It needs GCC for PowerPC with its assembler and linker: powerpc-linux-gnu-gcc. README.md says how to get it; on Windows, run this inside WSL.
 No disc is needed."""
 
 import argparse
@@ -56,19 +56,17 @@ GAME = dict(
     back_music=0x800A8D50,
 )
 MODULES = ["hitbox", "sound"]  # .c and .json; the order is also in module.h and in ../app/src/pack.rs
-FLAGS = "-nodefaults -proc gekko -align powerpc -enum int -fp hardware -Cpp_exceptions off -O4,s -inline off -nosyspath -str reuse -use_lmw_stmw on -sdata 0 -sdata2 0"
+# The code runs from any address and saves only the integer registers: no tables, no calls of memcpy, no floating point
+FLAGS = "-std=gnu89 -O2 -falign-functions=4 -falign-loops=4 -falign-jumps=4 -fno-inline -mcpu=750 -msoft-float -mno-sdata -mmultiple -ffreestanding -fno-builtin -fno-jump-tables -fno-strict-aliasing -fwrapv -fno-tree-loop-distribute-patterns -fno-common -fno-asynchronous-unwind-tables -fno-ident"
 
 
 class Tools:
     """The compiler and the assembler, working in a temporary folder."""
 
-    def __init__(self, folder, dtk):
+    def __init__(self, folder, gcc):
         self.folder = pathlib.Path(folder)
-        self.binutils = str(dtk / "build/binutils/powerpc-eabi-")
-        compiler = str(dtk / "build/compilers/GC/2.6/mwcceppc.exe")
-        # a Windows program: elsewhere, wibo starts it
-        self.compiler = [compiler] if sys.platform == "win32" else [str(dtk / "build/tools/wibo"), compiler]
-        for tool in [*self.compiler, self.binutils + "as"]:
+        self.binutils = next((str(gcc / p) for p in ("powerpc-linux-gnu-", "powerpc-eabi-") if (gcc / (p + "gcc")).is_file()), str(gcc / "powerpc-linux-gnu-"))
+        for tool in [self.binutils + "gcc", self.binutils + "as"]:
             if not any(pathlib.Path(tool + end).is_file() for end in ("", ".exe")):
                 sys.exit(f'Missing: {tool}\nREADME.md says how to get the tools.')
 
@@ -92,7 +90,8 @@ class Tools:
 
     def compile(self, text):
         (self.folder / "p.c").write_text(text)
-        self.run(*self.compiler, *FLAGS.split(), "-c", "p.c", "-o", "p.o")
+        self.run(self.binutils + "gcc", *FLAGS.split(), "-S", "p.c", "-o", "p.s")
+        self.run(self.binutils + "as", "-mgekko", "-mregnames", "-o", "p.o", "p.s")
         self.run(self.binutils + "ld", "-Ttext", "0", "-e", "lib", "-o", "p.elf", "p.o")
         for line in self.run(self.binutils + "objdump", "-h", "p.elf").splitlines():
             if re.search(r"\.(s?data2?|s?bss2?|rodata)\b", line) and int(line.split()[2], 16):
@@ -283,11 +282,11 @@ def pages(tools):
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("--dtk", type=pathlib.Path, required=True, help="folder of mssb-dtk")
+    a.add_argument("--gcc", type=pathlib.Path, default="/usr/bin", help="folder of the compiler, usually /usr/bin")
     a.add_argument("--check", action="store_true", help="write nothing, only compare")
     o = a.parse_args()
     with tempfile.TemporaryDirectory() as folder:
-        tools = Tools(folder, o.dtk.resolve())
+        tools = Tools(folder, o.gcc.resolve())
         new = {file: json.dumps(made, separators=(",", ":")) for file, made in [(LOADER, loader(tools)), (PAGES, pages(tools))]}
     for file, text in new.items():
         if not o.check:

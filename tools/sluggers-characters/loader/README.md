@@ -77,30 +77,19 @@ Numbers that are borrowed for a moment (a row of the stat table, the sizes in th
 
 ## Build it
 
-You need Python 3, and three tools that the decompilation project [mssb-dtk](https://github.com/ProjectRio/mssb-dtk) uses as well. Its own script fetches them:
+You need Python 3 and GCC for PowerPC, both free. On Ubuntu, or in WSL on Windows:
 
 ```
-git clone https://github.com/ProjectRio/mssb-dtk.git
-cd mssb-dtk
-mkdir -p build/tools
-python3 tools/download_tool.py wibo build/tools/wibo --tag 1.0.0-beta.5
-python3 tools/download_tool.py compilers build/compilers --tag 20250812
-python3 tools/download_tool.py binutils build/binutils --tag 2.42-1
+sudo apt install gcc-powerpc-linux-gnu binutils-powerpc-linux-gnu
 ```
-
-| Tool | Version | For |
-|---|---|---|
-| Metrowerks C compiler for GameCube, `GC/2.6/mwcceppc.exe` | 2.4.7 build 107 | the C files. It is not ours and not free software; we only name it |
-| wibo | 1.0.0-beta.5 | starts that Windows program on Linux |
-| GNU binutils for PowerPC | 2.42 | the assembler files |
 
 Then, in this folder:
 
 ```
-python3 build.py --dtk PATH/TO/mssb-dtk --check     # are the two files what this source gives?
-python3 build.py --dtk PATH/TO/mssb-dtk             # write them
+python3 build.py --check     # are the two files what this source gives?
+python3 build.py             # write them
 ```
 
-With these versions, the result is exactly the `loader.json` in this repository, byte for byte (SHA-256 `f4bcde3d...bb11e6`). Tried on 26 December 2026 on Linux x64, with tools fetched by the commands above. Everything in `loader.json` comes from the files in this folder. Other compilers and other systems were not tried.
+`--gcc FOLDER` if the compiler is somewhere else. The result here is from GCC 15.2.0 (Ubuntu 15.2.0-16ubuntu1). Another version can give other machine code for the C files, and so another match code. Up to version 2.1 the C files were compiled with a compiler that is not free. Everything in `loader.json` comes from the files in this folder.
 
 A change to the loader changes the match code of every mod. So raise the version of the program, and write new checksums as `../DEVELOPING.md` describes.
