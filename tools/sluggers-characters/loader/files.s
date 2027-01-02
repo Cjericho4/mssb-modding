@@ -261,6 +261,21 @@ TABLE:	.incbin "table.bin"
 	addi 3,7,K
 3:	mulli 4,3,19
 
+;@ 0x8001BA38  AnimateCharacter: after a strikeout or a walk, a new character does not slide
+# The game puts the pitcher where he stands, and his clip starts there. But for five frames it still mixes in how far he had come with the pitch, so he
+# hopped forward. All clips but those of pitchers and batters are free of that: 0 here. When a clip starts, the game looks at the mark of the one before
+# (+0x26C) and copies the new one (+0x26D) afterwards, so both are cleared. Nothing else reads them. r3 actor record, r4 clip.
+	li 0,1                          # the replaced instruction
+	lbz 5,0x253(3)
+	cmplwi 5,K
+	ble 1f
+	subi 5,4,0x44
+	cmplwi 5,1
+	bgt 1f
+	li 0,0
+	stb 0,0x26C(3)
+1:	nop
+
 # Special cases for one character's model (neck ties, fading, hidden bones, mirrored bone pairs, hand masks).
 # A new character with his own skeleton takes the default case. One with the base's skeleton (file ID above KOWN: a colour variant) keeps the
 # base's special cases, and original characters read their own ID as before.

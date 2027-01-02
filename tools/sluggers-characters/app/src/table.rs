@@ -314,6 +314,55 @@ fn windup(job: &Job, m: &Model) -> Res<f64> {
     Ok(best.1.max(2.0))
 }
 
+/// The wind-up of a quick pitch: from `from` to `to`, where it stands at `up` of its clip. If there is time before it, he goes on waiting as
+/// he did, and glides into it. Wiggler's clip jumps in its first moment, which Super Sluggers hides by mixing it with the one before.
+fn wind(from: f64, to: f64, up: f64) -> Vec<Part> {
+    if from < 3.0 {
+        return vec![own(9, 1, &[(0.0, 0.0), (from, 0.0), (to, up)])];
+    }
+    let from = from.min(to - 12.0);
+    let fade = 9.0;
+    vec![own(9, 0, &[(0.0, 0.0), (from + fade, from + fade)]), faded(9, 1, fade, &[(from, 0.0), (to, up)])]
+}
+/// A pitch that is over before the base character's goes on with the waiting clip that the game plays after it (10 and 11), so that he does not
+/// stand frozen. It is timed backwards from the end, because that clip starts from its beginning then.
+fn afterwards(job: &Job, e: &Entry) -> Res<Entry> {
+    let Some(mut e) = e.clone() else { return Ok(None) };
+    let (Some(l), Some(last)) = (e.length, e.parts.last_mut()) else { return Ok(Some(e)) };
+    let Some(over) = last.map.iter().position(|m| Some(m.1) == last.map.last().map(|z| z.1)) else { return Ok(Some(e)) };
+    let from = last.map[over].0;
+    if l - from < 3.0 {
+        return Ok(Some(e));
+    }
+    last.map.truncate(over + 1);
+    let n = job.clips(9)?[4].length();
+    let mut at = l - n * ((l - from) / n).ceil();
+    while at < l - 1e-9 {
+        // the first one starts in the middle of the clip
+        let start = at.max(from);
+        e.parts.push(faded(9, 4, if at <= from { (l - from).min(8.0) } else { 0.5 }, &[(start, start - at), (at + n, n)]));
+        at += n;
+    }
+    Ok(Some(e))
+}
+/// The stretch between two pitches comes out of the way he waits and goes back into it, because the game mixes the two for a moment only.
+fn stretch(job: &Job, e: &Entry) -> Res<Entry> {
+    let Some(e) = e else { return Ok(None) };
+    let l = e.length.filter(|l| *l != 0.0).ok_or(Fail::Fault("the stretch needs a length".into()))?;
+    let n = |f: usize, c: usize| -> Res<f64> { Ok(job.clips(f)?[c].length()) };
+    let (rest, a, z) = (n(9, 0)?, 2.0, l - 8.0);
+    let mut parts = vec![own(9, 0, &[(0.0, 0.0), (10.0, 10.0)])];
+    for (i, p) in e.parts.iter().enumerate() {
+        let map = match p.src {
+            Source::Own(f, c) if p.map.is_empty() => vec![(0.0, 0.0), (l, n(f, c)?)],
+            _ => p.map.clone(),
+        };
+        let map = map.iter().map(|(x, y)| (a + x * (l - 2.0 - a) / l, *y)).collect();
+        parts.push(Part { fade: if i == 0 { 8.0 } else { p.fade }, map, ..p.clone() });
+    }
+    parts.push(faded(9, 0, 8.0, &[(z, rest - 8.0), (l, rest)]));
+    Ok(fill(l, false, parts, &e.note))
+}
 /// Times in the character's own clips: the bat crosses the plate, the throwing hand and the pitching hand are fastest, the body is down.
 struct Own {
     swing: f64,
@@ -393,7 +442,8 @@ fn retimed(job: &Job, p: Own) -> Res<Table> {
     let w = 30.0 - a;
     let up = windup(job, &*job.own(0)?)?;
     let last = n(9, 6)?;
-    let parts = vec![own(9, 1, &[(0.0, 0.0), ((w - up * 1.6).max(0.0), 0.0), (w, up)]), faded(9, 6, 1.0, &[(w, 0.0), (30.0, a), (l.min(30.0 + last - a), last), (l + 0.01, last)])];
+    let mut parts = wind((w - up * 1.6).max(0.0), w, up);
+    parts.push(faded(9, 6, 1.0, &[(w, 0.0), (30.0, a), (l.min(30.0 + last - a), last), (l + 0.01, last)]));
     t.pitch.insert(3, fill(l, false, parts, "ball leaves at 30 for every character"));
     for (s, c) in [(2, 5), (4, 5), (5, 7), (6, 8), (9, 9)] {
         t.pitch.insert(s, one(9, c, bl(5, s)?));
@@ -404,7 +454,7 @@ fn retimed(job: &Job, p: Own) -> Res<Table> {
         own(9, 0, &[(0.0, 0.0), (8.0, 8.0)]),
         faded(6, 4, 6.0, &[(4.0, 0.0), (m, m - 4.0)]),
         faded(6, 4, 1.0, &[(m, 0.0), (l - 6.0, l - 6.0 - m)]),
-        faded(9, 0, 8.0, &[(l - 10.0, 0.0), (l, 10.0)]),
+        faded(9, 0, 8.0, &[(l - 10.0, n(9, 0)? - 10.0), (l, n(9, 0)?)]),
     ];
     t.pitch.insert(7, fill(l, false, parts, "GAP: no tired clip; the slumped pose, twice"));
     t.pitch.get_mut(&8).unwrap().as_mut().unwrap().length = Some(bl(5, 8)?);
@@ -505,7 +555,8 @@ fn baby_dk() -> Table {
         vec![own(9, 1, &[(0.0, 0.0), (30.0, 30.0)]), faded(9, 2, 1.0, &[(30.0, 0.0), (44.2, 14.2)]), faded(9, 3, 1.0, &[(44.2, 0.0), (50.0, 5.8), (71.0, 25.0), (76.0, 25.0)])];
     t.pitch.insert(1, fill(76.0, false, parts, "ball leaves at 50 for every character; his arm peaks there"));
     t.pitch.insert(2, one(9, 5, 43.0));
-    let parts = vec![own(9, 1, &[(0.0, 0.0), (14.0, 0.0), (27.5, 8.0)]), faded(9, 6, 1.0, &[(27.5, 0.0), (30.0, 2.5), (52.0, 20.0), (64.0, 20.0)])];
+    let mut parts = wind(14.0, 27.5, 8.0);
+    parts.push(faded(9, 6, 1.0, &[(27.5, 0.0), (30.0, 2.5), (52.0, 20.0), (64.0, 20.0)]));
     t.pitch.insert(3, fill(64.0, false, parts, "ball leaves at 30 for every character"));
     t.pitch.insert(4, one(9, 5, 44.0));
     t.pitch.insert(5, one(9, 7, 58.0));
@@ -514,7 +565,7 @@ fn baby_dk() -> Table {
         own(9, 0, &[(0.0, 0.0), (8.0, 8.0)]),
         faded(6, 4, 6.0, &[(4.0, 0.0), (30.0, 26.0)]),
         faded(6, 4, 1.0, &[(30.0, 0.0), (56.0, 26.0)]),
-        faded(9, 0, 8.0, &[(52.0, 0.0), (62.0, 10.0)]),
+        faded(9, 0, 8.0, &[(52.0, 30.0), (62.0, 40.0)]),
     ];
     t.pitch.insert(7, fill(62.0, false, parts, "GAP: no tired clip; his slumped pose, twice"));
     t.pitch.get_mut(&8).unwrap().as_mut().unwrap().length = Some(88.0);
@@ -575,7 +626,7 @@ fn tiny_kong(job: &Job) -> Res<Table> {
 
 /// The finished table of a character: per animation file, what fills each clip.
 pub fn table(job: &Job) -> Res<BTreeMap<usize, Bank>> {
-    let t = match job.c["clips"]["table"].as_str().unwrap() {
+    let mut t = match job.c["clips"]["table"].as_str().unwrap() {
         "funky" => funky_kong(),
         "kritter" => kritter(),
         "baby_dk" => baby_dk(),
@@ -587,5 +638,11 @@ pub fn table(job: &Job) -> Res<BTreeMap<usize, Bank>> {
         "tiny_kong" => tiny_kong(job)?,
         n => return fault(format!("no table {n}")),
     };
+    let e = stretch(job, &t.pitch[&8])?;
+    t.pitch.insert(8, e);
+    for k in [1, 3] {
+        let e = afterwards(job, &t.pitch[&k])?;
+        t.pitch.insert(k, e);
+    }
     Ok(BTreeMap::from([(2, t.bat), (3, t.run), (4, t.field), (5, t.pitch), (6, t.catch), (16, t.show.clone()), (17, t.show)]))
 }

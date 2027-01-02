@@ -488,8 +488,9 @@ impl<'a> Hands<'a> {
         path.reverse();
         Ok(path)
     }
-    /// A = the hand that holds the bat, used for batting, running and results. B = the other hand: free while batting, the throwing hand in
-    /// the field. G = the glove.
+    /// A = the left hand, B = the right one, which throws in the field; the other way round for left-handers. G = the glove. In the batting
+    /// clips most hold the bat with the left hand, Wiggler and Tiny Kong with the right one (`"hand": "R"` in the recipe): the hand whose
+    /// fingers stay closed in all of them.
     fn scripts(&self) -> Res<[Script; 3]> {
         let c = &self.c["bat"];
         let release = if self.c["release"].is_array() { v3(&self.c["release"]) } else { releases(self.job) };
@@ -500,25 +501,31 @@ impl<'a> Hands<'a> {
         for (row, (_, n)) in ROWS.into_iter().enumerate() {
             for i in 0..n {
                 let (l, looped, at) = self.clip(row, i)?;
+                if row == 0 {
+                    // the bat in one hand, the fingers of the other one as they are
+                    let held = at.iter().map(|s| if s.is_some_and(|s| loose.contains(&(s.0, s.1)) && s.2 < f(&c["loose_until"])) { 3 } else { 2 }).collect::<Vec<u8>>();
+                    let mut e = keys(&held, l, looped, &[]);
+                    if held.contains(&3) {
+                        // the bat slides from the loose place into the grip
+                        let when = |k: usize| at.iter().position(|s| s.is_some_and(|s| s.2 >= f(&c["slide"][k]))).unwrap();
+                        let end = round(l) as usize + 600;
+                        e = Entry { length: end, keys: vec![(0, 100, 3), (when(0), 100, 3), (when(1), 100, 2), (end, 100, 2)] };
+                    }
+                    let side = self.bat_side();
+                    let free = keys(&self.track(&at, 1 - side, &shapes)?, l, looped, &[]);
+                    let (left, right) = if side == 1 { (free, e) } else { (e, free) };
+                    b.put(row, i, right);
+                    a.put(row, i, left);
+                    g.put(row, i, glove_entry(row, i, l, looped));
+                    continue;
+                }
                 let right = self.track(&at, 1, &shapes)?;
                 if (2..=4).contains(&row) {
                     b.put(row, i, keys(&right, l, looped, &hold(row, i, &release)));
                     a.put(row, i, flat(0, 0));
                 } else {
                     b.put(row, i, keys(&right, l, looped, &[]));
-                    let path = if row == 0 {
-                        at.iter().map(|s| if s.is_some_and(|s| loose.contains(&(s.0, s.1)) && s.2 < f(&c["loose_until"])) { 3 } else { 2 }).collect()
-                    } else {
-                        self.track(&at, 0, &shapes)?
-                    };
-                    let mut e = keys(&path, l, looped, &[]);
-                    if row == 0 && path.contains(&3) {
-                        // the bat slides from the loose place into the grip
-                        let when = |k: usize| at.iter().position(|s| s.is_some_and(|s| s.2 >= f(&c["slide"][k]))).unwrap();
-                        let end = round(l) as usize + 600;
-                        e = Entry { length: end, keys: vec![(0, 100, 3), (when(0), 100, 3), (when(1), 100, 2), (end, 100, 2)] };
-                    }
-                    a.put(row, i, e);
+                    a.put(row, i, keys(&self.track(&at, 0, &shapes)?, l, looped, &[]));
                 }
                 g.put(row, i, glove_entry(row, i, l, looped));
             }
@@ -538,13 +545,19 @@ impl<'a> Hands<'a> {
     fn wrist_size(&self) -> f64 {
         self.c["wrist"]["size"].as_f64().unwrap_or(1.0)
     }
-    /// The bat in the hand, as in a moment of a batting clip.
+    /// The hand with the bat: 0 left, 1 right.
+    fn bat_side(&self) -> usize {
+        usize::from(self.c["bat"]["hand"] == "R")
+    }
+    /// The bat in the hand, as in a moment of a batting clip. From the right hand it is mirrored onto the left, like the fingers.
     fn bat(&self, m: &Model, v: &Value) -> Res<(Vec<V3>, Vec<V3>)> {
-        let p = poses(self.job.clips(7)?[u(&v[0])].at(f(&v[1]))).get(&2).copied().unwrap_or_default();
-        let j = &self.rig.joints[self.rig.ix(2)];
+        let joint = 2 + self.bat_side() as u16;
+        let p = poses(self.job.clips(7)?[u(&v[0])].at(f(&v[1]))).get(&joint).copied().unwrap_or_default();
+        let j = &self.rig.joints[self.rig.ix(joint)];
         let at = Place { r: p.turn.map_or(j.r, qmat), t: p.place.unwrap_or(j.t) };
         let x = &m.meshes[0];
-        Ok((x.points.iter().map(|p| mv(&FLIP, at.point(*p))).collect(), x.normals.iter().map(|n| mv(&FLIP, mv(&at.r, *n))).collect()))
+        let side = |p: V3| if joint == 3 { [p[0], -p[1], p[2]] } else { p };
+        Ok((x.points.iter().map(|p| side(mv(&FLIP, at.point(*p)))).collect(), x.normals.iter().map(|n| side(mv(&FLIP, mv(&at.r, *n)))).collect()))
     }
     /// A hand of Super Sluggers reaches 0.25 behind the wrist, blended onto the forearm. A stiff hand cannot do that: once the wrist
     /// bends, the open end sticks out of the sleeve. So the hidden ring goes on a ball about the wrist that carries on the hand's own wrist.
@@ -646,6 +659,10 @@ impl<'a> Hands<'a> {
         let slots: Vec<u32> = if several.is_empty() { vec![self.slot("bat")] } else { several.iter().map(|x| u(x) as u32).collect() };
         for (g, slot) in slots.iter().enumerate() {
             let mut t: Vec<[Ids; 3]> = m.meshes[0].groups[g].faces.iter().map(|t| t.map(|c| (c.p as usize, c.n.unwrap_or(0) as usize, c.t.unwrap_or(0) as usize))).collect();
+            if self.bat_side() == 1 {
+                // mirrored: the other way round
+                t.iter_mut().for_each(|t| t.swap(0, 2));
+            }
             let mut used: Vec<usize> = (0..held.len()).collect();
             if slots.len() > 1 {
                 used = t.iter().flatten().map(|v| v.0).collect::<BTreeSet<_>>().into_iter().collect();

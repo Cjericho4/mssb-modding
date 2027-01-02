@@ -22,8 +22,12 @@ const PATHS: [(usize, &[usize]); 2] = [(4, &[26, 27, 28, 38, 41]), (3, &[5, 6, 7
 const PITCHES: [(usize, usize, usize, f64); 2] = [(1, 2, 10, 50.0), (3, 4, 11, 30.0)];
 /// The back foot stands on the pitcher's rubber: from the middle this far to the side, and this far in front or behind.
 const RUBBER: (f64, [f64; 2]) = (0.25, [-0.12, 0.05]);
-/// Clips of the pitcher that begin and end where he waits, besides the pitches themselves.
-const WAITS: [usize; 2] = [0, 7];
+/// Clips of the pitcher on the rubber, besides the pitches themselves: waiting, tired, the stretch, taking the mound. Tired and the stretch
+/// begin and end where he waits.
+const WAITS: [usize; 4] = [0, 7, 8, 9];
+const BACK: [usize; 2] = [7, 8];
+/// After a strikeout, and after a walk. The game puts the pitcher where he stands at that moment, so these start in the middle, or he jumps.
+const VERDICTS: [usize; 2] = [5, 6];
 const CORE: [u16; 18] = [5, 6, 8, 9, 16, 17, 18, 19, 22, 23, 24, 25, 28, 29, 30, 32, 33, 34];
 
 /// One moment of a finished clip. Bones are in the order of `Converter::bones`.
@@ -546,7 +550,7 @@ impl<'a> Converter<'a> {
     pub fn banks(&self) -> Res<(BTreeMap<usize, Vec<u8>>, Used)> {
         let c = &self.job.c["clips"];
         let (mut out, mut used) = (BTreeMap::new(), Used::new());
-        type Done = (Entry, Option<f64>, Option<V3>, (bool, usize), (f64, bool, Frames));
+        type Done = (Entry, Option<f64>, Option<V3>, (bool, usize, bool), (f64, bool, Frames));
         let mut done: Vec<Done> = vec![];
         let (mut landed, mut stand) = ([[0.0; 3]; 2], [0.0; 3]);
         for f in LOADED {
@@ -568,7 +572,23 @@ impl<'a> Converter<'a> {
                 }
                 // which part of which pitch it is
                 let pitch = if f == 5 { PITCHES.iter().enumerate().find_map(|(i, p)| [p.0, p.1, p.2].iter().position(|c| *c == s).map(|k| (i, k))) } else { None };
-                let (still, on_path) = (e.is_none().then_some(length), (path.contains(&s), pitch.map_or(if f == 5 && WAITS.contains(&s) { 7 } else { 0 }, |p| 1 + 3 * p.0 + p.1)));
+                let (still, on_path) = (
+                    e.is_none().then_some(length),
+                    (
+                        path.contains(&s),
+                        pitch.map_or(
+                            if f != 5 || !WAITS.contains(&s) {
+                                0
+                            } else if BACK.contains(&s) {
+                                8
+                            } else {
+                                7
+                            },
+                            |p| 1 + 3 * p.0 + p.1,
+                        ),
+                        f == 5 && VERDICTS.contains(&s),
+                    ),
+                );
                 let known = done.iter().position(|d| d.0 == e && d.1 == still && d.2 == shift && d.3 == on_path);
                 let i = match known {
                     Some(i) => i,
@@ -583,6 +603,15 @@ impl<'a> Converter<'a> {
                             }
                             if on_path.1 > 0 {
                                 b.2.iter_mut().for_each(|x| x.1.hip = add(x.1.hip, stand));
+                            }
+                            if on_path.1 == 8 {
+                                // the steps of some clips do not quite lead back
+                                let by = Self::away(b.2[0].1.hip, &b.2[b.2.len() - 1..].to_vec());
+                                b.2.iter_mut().for_each(|x| x.1.hip = add(x.1.hip, scale(by, x.0 / length)));
+                            }
+                            if on_path.2 {
+                                let by = Self::away([0.0; 3], &b.2);
+                                b.2.iter_mut().for_each(|x| x.1.hip = add(x.1.hip, by));
                             }
                             match pitch {
                                 Some((i, 0)) => landed[i] = self.mound(PITCHES[i].3, &mut b.2),

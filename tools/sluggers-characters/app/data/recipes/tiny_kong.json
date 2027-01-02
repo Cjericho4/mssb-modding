@@ -368,9 +368,9 @@
   "shapes": {
    "0": ["R", 8, 13, 19, "auto, 2250 frames"],
    "1": ["R", 9, 3, 3, "holding the ball"],
-   "2": ["L", 7, 0, 0, "bat grip"],
-   "3": ["L", 7, 0, 0, "bat grip"],
-   "4": ["L", 7, 0, 0, "bat grip, empty"],
+   "2": ["R", 7, 0, 0, "bat grip"],
+   "3": ["R", 7, 0, 0, "bat grip"],
+   "4": ["L", 7, 0, 0, "the other hand on the bat"],
    "5": ["R", 11, 7, 3, "auto, 512 frames"],
    "6": ["R", 11, 3, 11, "auto, 864 frames"],
    "7": ["R", 6, 4, 2, "auto, 2063 frames"],
@@ -384,6 +384,7 @@
   "wrist": {"style": "round", "shape": 9, "size": 0.55},
   "bat": {
    "piece": "bat",
+   "hand": "R",
    "hold": [0, 0],
    "loose": [0, 0],
    "hide": [0.1, 0, 0.01],
