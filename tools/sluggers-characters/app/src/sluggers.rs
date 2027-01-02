@@ -478,6 +478,41 @@ impl Model {
         }
         self.skin = out;
     }
+    /// Adds so much of the other shapes to the points: how much moves comes from `clips::shapes`. For each shape the file has, of some points,
+    /// how far they are from the first shape.
+    pub fn reshape(&mut self, much: &[(usize, f64)]) -> Res<()> {
+        let b = &self.data;
+        let base = at(b, 24);
+        for g in (0..u16be(b, base + 2) as usize).map(|g| base + at(b, base + 8) + 12 * g) {
+            let (shapes, lists, size, first) = (u16be(b, g) as usize, u16be(b, g + 2) as usize, at(b, g + 4), at(b, g + 8));
+            for l in (0..lists).map(|i| base + first + size * i) {
+                let (count, mesh) = (at(b, l), b[l + 4] as usize);
+                // kind 1 are places, three numbers of two bytes each
+                if mesh >= self.meshes.len() || b[l + 5..l + 8] != [1, 3, 2] {
+                    return fault("a shape of an unknown kind");
+                }
+                // runs of points: the first one and how many
+                let mut points = vec![];
+                let mut run = base + at(b, l + 8);
+                while points.len() < count {
+                    let (from, n) = (u16be(b, run) as usize, u16be(b, run + 2) as usize);
+                    points.extend(from..from + n);
+                    run += 4;
+                }
+                let places = at(b, 4) + at(b, at(b, 4) + at(b, at(b, 4) + 16) + 8 * mesh);
+                let packed = b[places + at(b, places) + 6];
+                for (shape, k) in much {
+                    if *shape >= shapes || points.iter().any(|p| *p >= self.meshes[mesh].points.len()) {
+                        return fault("a shape that is not there");
+                    }
+                    for (p, v) in points.iter().zip(numbers(b, base + at(b, l + 12 + 4 * shape), count, 3, packed)) {
+                        self.meshes[mesh].points[*p] = add(self.meshes[mesh].points[*p], scale(v3(&v), *k));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
     pub fn joint(&self, track: u16) -> Option<usize> {
         self.bones.iter().position(|b| b.track == track)
     }

@@ -172,6 +172,7 @@ Files that you did not change, or that are missing, give the original sound. If 
 
 Bodies, hands, bats, gloves, animations and voices are their own, from Super Sluggers. The coloured Yoshis are the older game's Yoshi in the colours of Super Sluggers. Where Super Sluggers has no fitting animation (the lead-off walk, the long trophy scene, for some the wall climb), the character moves like the one he is based on.
 
+
 ### Stadiums
 
 All ten stadiums of Super Sluggers are in the mod. Building took a minute and a half on a computer with 6 processor cores, with 0.8 GB of memory, and the finished mod has 205 MB. The program looks for enough free space before it starts.
@@ -183,12 +184,13 @@ All ten stadiums of Super Sluggers are in the mod. Building took a minute and a 
 - **Otherwise the first page stays as it is.** All six stadiums of the game, the minigames, challenge mode and the demo are the original ones.
 - The pictures in the menu come from your Super Sluggers disc. That game has none of Toy Field, so the program draws it.
 - **All of them but Mario Stadium and Toy Field have their hazards from Super Sluggers,** with their sounds, places, times and speeds:
-  - **Peach Ice Garden:** five Freezies slide over the ice. A slow ball bounces off them, a fast one or a throw breaks them. Fielders have to run around them, and break one with a dive. A broken Freezie comes back in the next half inning. At night there are six star rings in the air: a ball that flies through one switches on spotlights that follow the ball and the fielders.
+  - **Throws** pass most hazards, as in Super Sluggers. They break Freezies, knock over tables and can go into a pipe if they are low.
+  - **Peach Ice Garden:** five Freezies slide over the ice. A slow ball bounces off them, a fast one or a throw breaks them. Fielders have to run around them, and break one with a dive. A broken Freezie comes back in the next half inning. At night there are six star rings in the air: a ball that flies through one makes the stadium go dark. For two seconds nobody sees the ball, and the fielders stop, all but the one you move and a few others. Then spotlights show the ball and the outfielders. It is light again after five seconds, or as soon as a fielder has the ball.
   - **Wario City:** eight arrows on the street. A ball that rolls over one shoots off in its direction, faster at night. With every batter they turn round. Under the five manholes there is water: for one batter in ten, at night one in five, the lids rattle. Then a ball that comes near makes them shoot up. A lid throws the ball back into the air, and the water knocks a fielder over.
   - **Bowser Jr. Playroom:** the ball wakes what is drawn on the floor, once in a play. A Bullet Bill comes out of the ground, loops the loop and flies at the ball; a Chain Chomp hops through the outfield for five seconds. Both throw fielders over. High in the wall are six Thwomps: they send the ball back like the wall, so a catch is no out then, and break. Behind each is a second one. In the next half inning all are whole again.
   - **Bowser Castle:** King Bob-omb flies over the outfield. If the ball comes near him, he throws a Bob-omb at a fielder. Podoboos jump onto the field where a fielder waits for the ball, and leave a fire. And the statue in the middle of the wall sometimes breathes fire at who stands below it, more often late in the game. Its mouth glows before.
   - **Yoshi Park:** a train runs in front of the wall: it throws fielders over, and the ball bounces off. A hit ball that falls into one of the open cars from above, before a fielder had it, is a home run, or a ground rule double if it was on the ground before. A ball that falls into one of the six pipes comes out of another one. At night Wiggler pulls the cars, with the same rules, and Piranha Plants live in the pipes: they snap at a ball that flies by, and another plant spits it out.
-  - **DK Jungle:** four to six flowers open when the ball comes near. By day their scent knocks fielders over, at night it makes them fast for three seconds. Cannons beside the outfield sometimes shoot a barrel to where the ball will land; at night it burns and leaves a trail of fire. And at night Donkey Kong stands on the temple. You hear his drums when he is awake, already before the pitch. A hit ball that comes to the middle of the outfield makes the ground shake there.
+  - **DK Jungle:** four to six flowers open when the ball comes near. By day their scent knocks fielders over, at night it makes them fast for three seconds. Cannons beside the outfield look after the ball and sometimes shoot a barrel to where it will land; at night it burns and leaves a trail of fire. And at night Donkey Kong stands on the temple. You hear his drums when he is awake, already before the pitch. A hit ball that comes to the middle of the outfield makes the ground shake there.
   - **Luigi's Mansion:** eight graves stand in the outfield. When the ball or a fielder touches one, it falls apart, and sometimes its ghost jumps out in front of the fielder who has the ball or is nearest to it. He falls over from fright. Only Boo and King Boo are not afraid. The graves are back in the next half inning.
   - **Daisy Cruiser:** by day ten tables stand on the deck, in another order each half inning. The ball bounces off them, fielders break them. At night Cheep Cheeps flop about on the deck and knock over who touches them. And when the teams change sides, Blooper may come up beside the ship and stay for that half inning: he pulls the ship to his side, so that it leans and the ball rolls there, and slaps long balls near him back to the infield.
   - The computer does not know the hazards.
@@ -231,7 +233,8 @@ All ten stadiums of Super Sluggers are in the mod. Building took a minute and a 
 
 The normal entry still starts the normal game.
 
-**With friends:** everybody builds from their own discs with the same version. The mod is always the same then, and so is the **match code** that the program shows: `0DDE480C` for the versions 2.1.0 and 2.1.1. Only edited sounds make another one, and then everybody needs the same ones, see part 4.
+**With friends:** everybody builds from their own discs with the same version. The mod is always the same then, and so is the **match code** that the program shows: `73AC4A1C` for version 2.1.2. Only edited sounds make another one, and then everybody needs the same ones, see part 4.
+
 
 **Version 2.1 does not play together with 2.0,** because *Random* and several hazards work in another way. Everybody has to build again.
 
@@ -320,7 +323,7 @@ The rest of this part is about older versions.
 
 **A `.wbfs`, a split one and a `.ciso`,** with version 2.1.1 on Linux and real discs: the mod had the right match code from each of them, and the exports were the same as from the `.iso`. On Windows, with a made-up disc image without a game: the converters of Dolphin 2612 and Project Rio 2.3.0 showed the box for the `.wbfs` and the `.ciso` itself, and took the copy that the program makes of them without a question. Every byte was right.
 
-**Version 2.1.2, on Linux and with real discs:** the mod in its three kinds and the export of all 77 characters, from the unpacked folder, the `.iso` and a `.wbfs`. Every file is the same as with 2.1.1.
+**Version 2.1.2 of the old program (Sluggers Characters), on Linux and with real discs:** the mod in its three kinds and the export of all 77 characters, from the unpacked folder, the `.iso` and a `.wbfs`. Every file is the same as with 2.1.1.
 
 **One stadium in the place of Mario Stadium, with version 2.2.0 on Windows 11 and real discs:** all ten were converted, and every triangle that was kept was found again in the finished file. In Project Rio 2.3.0, offline, all ten were played, each in part of a game against the computer: each alone, and Daisy Cruiser also in the mod with all 17 characters, but with none of them on a team.
 

@@ -164,6 +164,40 @@ fn key(b: &[u8], time: f64, mut o: usize, mut c: usize, packed: u8, kind: u8, mi
     Ok(k)
 }
 
+/// Some models of Super Sluggers' stadiums change their shape without joints: how much of each other shape is added at this time of a clip.
+pub fn shapes(b: &[u8], clip: usize, time: f64) -> Res<Vec<(usize, f64)>> {
+    if b.len() < 24 || clip >= u16be(b, 10) as usize {
+        return fault("there is no such animation");
+    }
+    let s = at(b, 4) + 12 * clip;
+    let mut out = vec![];
+    for o in (0..u16be(b, s + 8) as usize).map(|j| at(b, s + 4) + 16 * j) {
+        let (keys, total, id, mode) = (at(b, o + 4), u16be(b, o + 8) as usize, u16be(b, o + 10), b[o + 14] & 15);
+        // 0x4000 + the number of the shape, from 1. 0x8000 and up move pictures and colours
+        if id >> 8 != 0x40 || total == 0 {
+            continue;
+        }
+        if mode > 2 {
+            return fault(format!("a shape moves in the way {mode}"));
+        }
+        // of each key: how much, and the handles of the curve before and after it
+        let part = |k: usize, at: usize| u16be(b, keys + 12 * k + at) as i16 as f64 / (1u32 << (b[o + 12] & 15)) as f64;
+        let when = |k: usize| f32be(b, keys + 12 * k);
+        let after = (0..total).find(|k| time < when(*k)).unwrap_or(total);
+        let v = if after == 0 || after == total || mode == 0 {
+            part(after.max(1) - 1, 4)
+        } else {
+            let k = after - 1;
+            let (p, q, u) = (part(k, 4), part(after, 4), (time - when(k)) / (when(after) - when(k)));
+            let (r, s) = if mode == 2 { (p + part(k, 10), q + part(after, 8)) } else { (p + (q - p) / 3.0, q - (q - p) / 3.0) };
+            let w = 1.0 - u;
+            w * w * w * p + 3.0 * u * w * w * r + 3.0 * u * u * w * s + u * u * u * q
+        };
+        out.push((id as usize & 0xFF, v));
+    }
+    Ok(out)
+}
+
 /// The game's own way of easing in and out, with its odd step in the middle.
 fn eased(u: f64, mut a: f64, mut b: f64) -> f64 {
     if u == 0.0 || u == 1.0 || a + b == 0.0 {
@@ -250,5 +284,28 @@ impl Clip {
     /// (joint, pose) of every moving joint. If a joint has two tracks, the later one counts.
     pub fn at(&self, time: f64) -> Vec<(u16, Pose)> {
         self.tracks.iter().map(|t| (t.joint, t.at(time.min(t.length)))).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_shape_comes_and_goes() {
+        let mut o = Out::default();
+        // one clip with a track of a colour and one of shape 1: nothing at 0, all of it at 4, nothing at 8
+        o.w(0).w(24).w(1).zeros(12);
+        o.w(0).w(36).w(2 << 16);
+        for (track, kind) in [(0xC008, 0x3701_0000u32), (0x4001, 0x3E60_0200)] {
+            o.w(8.0f32.to_bits() as usize).w(68).w(3 << 16 | track).w(kind as usize);
+        }
+        for (time, much) in [(0.0f32, 0), (4.0, 0x4000), (8.0, 0)] {
+            o.w(time.to_bits() as usize).w(much << 16).w(0);
+        }
+        let much = |t: f64| shapes(&o.0, 0, t).unwrap();
+        assert_eq!([0.0, 1.0, 2.0, 4.0, 6.0, 9.0].map(much), [0.0, 0.15625, 0.5, 1.0, 0.5, 0.0].map(|v| vec![(1, v)]));
+        assert!(shapes(&o.0, 1, 0.0).is_err());
+        // the joints do not see it
+        assert!(read(&o.0, Game::Sluggers).is_err() || read(&o.0, Game::Sluggers).unwrap()[0].tracks.is_empty());
     }
 }

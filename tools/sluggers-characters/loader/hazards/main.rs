@@ -131,8 +131,9 @@ struct Obj {
     m3: i32,
     voice: i32,
     _more0: i32,
-    list: i32, // of object 0, for `morph`: what moves, and the file it is in
-    file: i32,
+    // what moves smoothly, see `act`: `_more0` which animations, and the time in this one and the one before. `then` of object 0: the file
+    now: f32,
+    then: f32,
 }
 #[repr(C)]
 struct Ray {
@@ -160,6 +161,8 @@ const BALL_WAS_DOWN: u32 = BALL + 0x1BC6; // it is settled that it is fair
 const BALL_BOUNCES: u32 = BALL + 0x1BD6; // u8: how often it was down before somebody had it
 const BALL_HELD: u32 = BALL + 0x1BF3; // since hold_ball
 const BALL_TOUCHED: u32 = BALL + 0x1BF1; // the ball has hit something of the stadium in this play
+const BALL_HOW_FOUL: u32 = BALL + 0x1BC7; // 0: it will not be foul
+const GUESS: u32 = 0x8089_09A4; // what the game expects of the hit: 2 fair, 3 foul, 4 a home run, 5 a fair bunt, 6 a foul bunt
 const PARK_FILE: u32 = 0x8036_E54C;
 const CAMERAS: u32 = 0x803C_639C;
 const LOGIC: u32 = 0x8089_298C;
@@ -169,12 +172,17 @@ const BATTER: u32 = LOGIC + 0xDC; // away, home
 const STATUS: u32 = LOGIC + 0x11E; // 0 before a play, 1 at bat, 2 the ball is live
 const FIELDERS: u32 = 0x8088_F368;
 const FIELDER: u32 = 0x268;
+const SPEED: u32 = 0x30; // x, z
 const DOWN: u32 = 0x210; // knocked out
 const BURNS: u32 = 0x20F;
 const INNINGS: u32 = 0x800E_8754; // of this game
 const ACTION: u32 = 0x259; // 2 = dive
 const THINGS: u32 = 0x8089_61C4; // the frame of the stadium objects
 const MODELS: u32 = 0x8036_E548 + 0x60 + 12;
+const BALL_MODELS: u32 = 0x8036_E548 + 0x60 + 4; // the table of the ball, its shadow and its markers, like ours at MODELS
+const SELECTED: u32 = 0x8089_2750 + 0xB0; // s16: the fielder that a player moves, or whom the computer sends to the ball
+const TRAIL: u32 = 0x8086_2788; // how strong the trail of the ball is, 0 to 255
+const TRAIL_ON: u32 = 0x8089_38D0;
 /// A Gecko code writes OFF here for stadiums without hazards, see GUIDE.md. Free memory of the game, behind the variable of the loader.
 const SWITCH: u32 = 0x803C_6650;
 const OFF: u32 = 0x4E4F_485A; // "NOHZ"
@@ -212,8 +220,21 @@ unsafe fn place(o: *mut Obj) { setTranslation(o, (*o).x, 0.0 - (*o).y, (*o).z) }
 unsafe fn live() -> bool { u8at(STATUS) == 2 && u8at(BALL_DEAD) == 0 }
 /// The ball flies or rolls and nobody has it.
 unsafe fn ball_is_free() -> bool { live() && u8at(BALL_STATE) != 1 && i16at(BALL_RESULT) < 3 }
+/// The same, and it is not a throw. In Super Sluggers a throw touches only what has a mark for it (0x8012E4F0): pipes, Freezies, tables, Cheep
+/// Cheeps, graves and the Bob-omb. It passes everything else.
+unsafe fn ball_is_hit() -> bool { ball_is_free() && u8at(BALL_STATE) != 2 }
+/// A batted ball has touched something of the stadium, and the play goes on, also where it would have been foul. The game has guessed at the hit
+/// that it will be foul, and then the batter stays where he is: he has to run now. If it does come down foul, it is foul as always.
+unsafe fn in_play() {
+    let guess = u8at(GUESS);
+    if u8at(BALL_STATE) == 0 && i16at(BALL_RESULT) >= 0 && (guess == 3 || guess == 6) {
+        put8(GUESS, guess - 1);
+        put8(BALL_HOW_FOUL, 0);
+    }
+}
 /// The ball goes another way from now on.
 unsafe fn send_ball(x: f32, y: f32, z: f32) {
+    in_play();
     putf(BALL_VX, x);
     putf(BALL_VX + 4, y);
     putf(BALL_VX + 8, z);
@@ -295,15 +316,15 @@ unsafe extern "C" fn load(file: *mut u32, what: u32) {
     let count = if off {
         1
     } else if kind == PEACH {
-        if night != 0 { 1 + FREEZIES + PIECES + RINGS + LIGHTS } else { 1 + FREEZIES + PIECES }
+        if night != 0 { DARK + 1 } else { 1 + FREEZIES + PIECES }
     } else if kind == WARIO {
         24
     } else if kind == PLAYROOM {
         LINK + LINKS
     } else if kind == CASTLE {
-        FLAME + FLAMES
+        DROP + 8 * DROPS
     } else if kind == PARK {
-        if night != 0 { PLANT + 6 + 5 } else { PLANT + 3 }
+        if night != 0 { PLANT + 6 + 2 * 5 } else { PLANT + 2 * 3 }
     } else if kind == JUNGLE {
         STAVE + STAVES + SCENTS + if night != 0 { FIRES + 7 } else { 0 }
     } else if kind == MANSION {
@@ -353,6 +374,7 @@ unsafe extern "C" fn load(file: *mut u32, what: u32) {
         i = i + 1;
     }
     (*obj(0)).spare = night as i32;
+    put32(&raw const (*obj(0)).then as u32, file as u32);
     if off {
         // object 0 alone, which shows nothing. Only the lines of the mansion still glow
         if kind == MANSION {
@@ -375,7 +397,7 @@ unsafe extern "C" fn load(file: *mut u32, what: u32) {
         castle_load(file, models);
         (*obj(0)).update = castle as u32;
     } else if kind == PARK {
-        park_load();
+        park_load(file, models);
         (*obj(0)).update = park as u32;
     } else if kind == JUNGLE {
         jungle_load(file);
@@ -393,13 +415,108 @@ trait Add1 { unsafe fn add(self, n: usize) -> Self; }
 impl Add1 for *mut u8 { #[inline(always)] unsafe fn add(self, n: usize) -> *mut u8 { (self as u32 + n as u32) as *mut u8 } }
 impl Add1 for *mut u32 { #[inline(always)] unsafe fn add(self, n: usize) -> *mut u32 { (self as u32 + 4 * n as u32) as *mut u32 } }
 
+// ---- What moves smoothly ----
+// `Alive` in hazards.rs keeps the points of a model in the poses of its animations. Here they slide from one to the next. What is drawn depends
+// only on the object, so a replay shows the same.
+
+/// One animation goes over into the next one in so many frames. Super Sluggers mixes them, too (0x8037FD78).
+const MIX: i32 = 8;
+/// From now on the object is at this time of animation `clip` of its model. Once per frame. In `_more0`: the animation + 1, 0 is none, the one
+/// before, and how many frames that is still mixed in.
+unsafe fn act(o: *mut Obj, clip: i32, time: f32) {
+    let was = (*o)._more0 & 0xFF;
+    if was != clip + 1 {
+        (*o).then = (*o).now;
+        (*o)._more0 = clip + 1 | was << 8 | if was == 0 { 0 } else { MIX << 16 };
+    } else if (*o)._more0 >> 16 > 0 {
+        (*o)._more0 = (*o)._more0 - 0x10000;
+    }
+    (*o).now = time;
+}
+/// The next `act` starts without mixing.
+unsafe fn rest(o: *mut Obj) { (*o)._more0 = 0 }
+/// -1: none.
+unsafe fn clip_of(o: *mut Obj) -> i32 { ((*o)._more0 & 0xFF) - 1 }
+/// What moves in model `n`: see `moving` in hazards.rs.
+unsafe fn moves_of(n: u32) -> u32 {
+    let file = u32at(&raw const (*obj(0)).then as u32);
+    let list = file + u32at(file + 4 * (2 + 2 * u8at(THINGS + 0x6D) as u32));
+    list + u32at(list + 4 * n)
+}
+/// Two poses of an animation and how far it is from one to the other.
+unsafe fn between_poses(entry: u32, clip: i32, time: f32) -> (u32, u32, f32) {
+    let c = entry + 4 + 16 * clip as u32;
+    let (first, n) = (u32at(c), u32at(c + 4));
+    let x = time / f32at(c + 8);
+    let k = x as i32 as u32;
+    let part = x - k as f32;
+    if u32at(c + 12) != 0 {
+        // in a circle
+        let k = k - whole(k as i32, n as i32) as u32 * n;
+        return (first + k, first + if k + 1 == n { 0 } else { k + 1 }, part);
+    }
+    if k + 1 >= n { (first + n - 1, first + n - 1, 0.0) } else { (first + k, first + k + 1, part) }
+}
+/// Puts the points of model `n` where they belong: as `act` says for this object. Only one object can show a model that moves, or all that show it
+/// are in the same pose.
+unsafe fn pose(o: *mut Obj, n: u32) {
+    let entry = moves_of(n);
+    let clips = (*o)._more0;
+    let now = between_poses(entry, (clips & 0xFF) - 1, (*o).now);
+    let mix = clips >> 16;
+    let then = if mix > 0 { between_poses(entry, (clips >> 8 & 0xFF) - 1, (*o).then) } else { now };
+    slide(n, entry, now, then, mix as f32 / (MIX + 1) as f32);
+}
+/// The same at this time of an animation, mixed with nothing.
+unsafe fn pose_at(n: u32, clip: i32, time: f32) {
+    let entry = moves_of(n);
+    let now = between_poses(entry, clip, time);
+    slide(n, entry, now, now, 0.0);
+}
+unsafe fn slide(n: u32, entry: u32, now: (u32, u32, f32), then: (u32, u32, f32), mix: f32) {
+    let file = u32at(&raw const (*obj(0)).then as u32);
+    // the game has made addresses of the places of the models; that of the poses is still a place in the file
+    let geometry = u32at(file + 4 * (3 + 2 * n));
+    let ((a, b, p), (c, d, q)) = (now, then);
+    let mut at = entry + 4 + 16 * u32at(entry);
+    let (mut pieces, poses) = (u32at(at), u32at(at + 4));
+    at = at + 8;
+    while pieces != 0 {
+        let (first, size) = (geometry + u32at(at), 6 * u32at(at + 4));
+        at = at + 8;
+        let (a, b, c, d) = (at + a * size, at + b * size, at + c * size, at + d * size);
+        let mut k = 0;
+        while k < size {
+            let x = i16at(a + k) as f32;
+            let mut x = x + (i16at(b + k) as f32 - x) * p;
+            if mix > 0.0 {
+                let y = i16at(c + k) as f32;
+                x = x + (y + (i16at(d + k) as f32 - y) * q - x) * mix;
+            }
+            put16(first + k, x as i32);
+            k = k + 2;
+        }
+        storeCache(first, size);
+        at = at + (poses * size + 3 >> 2 << 2);
+        pieces = pieces - 1;
+    }
+}
+
 // ---- Peach Ice Garden ----
-// Objects: 1 to 5 Freezies, 14 pieces of the last one that broke, at night 6 star rings and 9 spotlights. Models: Freezie, 14 pieces, ring, spotlight.
+// Objects: 1 to 5 Freezies, 14 pieces of the last one that broke, at night 6 star rings, 5 spotlights and the darkness. Models: Freezie, 14 pieces,
+// ring, spotlight, darkness.
 const FREEZIES: u32 = 5;
 const PIECES: u32 = 14;
 const NIGHTLY: u32 = 1 + FREEZIES + PIECES;
 const RINGS: u32 = 6;
-const LIGHTS: u32 = 9;
+const LIGHTS: u32 = 5;
+/// The last object: of those that do not fade with the distance the game draws the last one first, after the stadium. So the darkness lies on the
+/// stadium, and everything that comes behind it is as light as ever: spotlights, Freezies, players, the ball. Super Sluggers darkens its stadium only,
+/// too: it multiplies the colours of all that has a number above 0x1000A by 8/255 (0x802FB778), like the stadium (0x804B8084). Other models have 0x10000.
+const DARK: u32 = NIGHTLY + RINGS + LIGHTS;
+/// For so long the ball cannot be seen (0x807993F8), then it gets its light. All is over after this time (0x807993FC).
+const UNSEEN: i32 = 120;
+const LIGHTS_OUT: i32 = 300;
 
 unsafe fn freezie_place(i: u32) -> (f32, f32) {
     match_place(i, 20.0, 50.0, 35.0, 75.0)
@@ -445,6 +562,11 @@ unsafe fn peach_load(night: bool, file: *mut u32) {
         }
         i = i + 1;
     }
+    if night {
+        let o = obj(DARK);
+        model(o, 3 + PIECES);
+        (*o).before = unseen as u32;
+    }
     peach_new(3, night);
 }
 unsafe fn peach_new(what: i32, night: bool) {
@@ -474,6 +596,9 @@ unsafe fn peach_new(what: i32, night: bool) {
         i = i + 1;
     }
     (*obj(0)).m1 = 0;
+    if night {
+        show(obj(DARK), false);
+    }
 }
 /// How wide a Freezie is at this height. 5.2 m high, widest near the ground.
 fn freezie_width(y: f32) -> f32 { if y < 2.6 { 2.4 } else { 2.4 - (y - 2.6) * 0.75 } }
@@ -603,43 +728,135 @@ unsafe fn shatter(o: *mut Obj) {
     (*me).m2 = 50;
     sound(SOUND_SHATTER);
 }
-/// Star rings in the air. A ball that flies through one turns the spotlights on: they follow the ball and the fielders.
+/// Star rings in the air. When a batted ball flies through one, the lights of the stadium go out and all rings are gone. For two seconds nobody sees
+/// the ball, its trail or where it will come down. Then a spotlight finds it. It is light again as soon as a fielder has had the ball, or after five
+/// seconds, and after those another ring can do the same in this play. All at once, without fading: 0x802FD594, 0x802FEAF4, 0x802FD6F4. `m1`: for how long it is dark.
 unsafe fn rings(me: *mut Obj) {
-    if ball_is_free() && u8at(BALL_STATE) == 0 {
+    let t = (*me).m1;
+    if t > 0 {
+        if u8at(STATUS) != 2 || i16at(BALL_FIRST) != -1 || t >= LIGHTS_OUT {
+            (*me).m1 = 0;
+            sound(SOUND_LIGHTS);
+        } else {
+            (*me).m1 = t + 1;
+            if t == UNSEEN {
+                sound(SOUND_FOUND);
+            }
+        }
+    } else if ball_is_free() && u8at(BALL_STATE) == 0 && i16at(BALL_FIRST) == -1 {
         let (bx, by, bz) = (f32at(BALL), f32at(BALL + 4), f32at(BALL + 8));
         let mut i = 0;
         while i < RINGS {
             let o = obj(NIGHTLY + i);
-            if (*o).state == 0 && length(bx - (*o).x, by - (*o).y, bz - (*o).z) < 4.2 {
+            if (*me).m1 == 0 && (*o).state == 0 && length(bx - (*o).x, by - (*o).y, bz - (*o).z) < 4.2 {
                 (*o).state = 1;
-                show(o, false);
                 (*me).m1 = 1;
                 sound(SOUND_RING);
                 sound(SOUND_LIGHTS);
+                sound(SOUND_SEARCH);
             }
             i = i + 1;
         }
     }
-    let on = (*me).m1 != 0 && live();
+    let t = (*me).m1;
+    let mut i = 0;
+    while i < RINGS {
+        let o = obj(NIGHTLY + i);
+        show(o, t == 0 && (*o).state == 0);
+        i = i + 1;
+    }
+    // a box around the camera, so large that it does not matter if the camera jumps before the next picture. These heights have the same sign
+    let dark = obj(DARK);
+    setTranslation(dark, f32at(CAMERAS + 0x70), f32at(CAMERAS + 0x74), f32at(CAMERAS + 0x78));
+    show(dark, t > 0);
+    if t > 0 && t <= UNSEEN {
+        // as the game ends it itself
+        putf(TRAIL, 0.0);
+        put8(TRAIL_ON, 0);
+        if t < UNSEEN {
+            stand_still();
+        }
+    }
+    // the ball, whoever goes for it, and the three in the outfield (0x802FD084)
+    let chosen = i16at(SELECTED);
     let mut i = 0;
     while i < LIGHTS {
         let o = obj(NIGHTLY + RINGS + i);
-        // the ball, then all fielders but the catcher
-        let at = if i == 0 { BALL } else { FIELDERS + if i == 1 { 0 } else { i } * FIELDER };
-        (*o).x = f32at(at);
-        (*o).z = f32at(at + 8);
-        place(o);
+        let who = if i < 2 { chosen } else { 4 + i as i32 };
+        let on = if i == 0 { t > UNSEEN } else if i == 1 { t > 0 && chosen >= 0 && chosen < 9 } else { t > 0 && who != chosen };
+        if on {
+            let at = if i == 0 { BALL } else { FIELDERS + who as u32 * FIELDER };
+            (*o).x = f32at(at);
+            (*o).z = f32at(at + 8);
+            // one above the other, or they flicker where two meet. That of the ball is the highest
+            (*o).y = 0.03 * (LIGHTS - i) as f32;
+            place(o);
+        }
         show(o, on);
+        i = i + 1;
+    }
+}
+/// What a fielder is doing with his body, a byte each, 0 if nothing: a catch, a throw, a tag, knocked back, a jump, on a wall, burning, knocked down,
+/// pushed by a runner, under a fly ball, a dive, a running catch. All of that goes on in the dark until it is over.
+static BUSY: [u16; 17] = [0x1EC, 0x1ED, 0x1EE, 0x1F9, 0x1FD, 0x203, 0x205, 0x207, 0x20F, 0x210, 0x211, 0x252, 0x256, 0x259, 0x25A, 0x25E, 0x262];
+/// Tasks with which they go on in the dark, as in Super Sluggers, whose tasks have the same numbers (0x800E9D84): 1 covers a base, 5 and 11 the cutoff
+/// man, 6 to 8 an outfielder who cannot get the ball, 10 has the ball, 14 helps in the infield. And 17, off the field.
+const GO_ON: u32 = 1 << 1 | 7 << 6 | 1 << 5 | 1 << 11 | 1 << 10 | 1 << 14 | 1 << 17;
+const TASK: u32 = 0x1D3;
+const LOCKED: u32 = 0x1D2; // for so many frames after the hit he does not react
+const STUN: u32 = 0x1EF; // frames that he stands stunned, by a star hit. The game counts them down
+const PACE: u32 = 0x50; // how fast he is. By this the game chooses if he stands or runs
+const SINCE_HIT: u32 = BALL + 0x1B66; // s16
+/// Nobody sees the ball, so whoever is not after it stands still. Super Sluggers takes their tasks away. Here they keep them and are only stunned for
+/// the next frame, again and again, so there is nothing to put back: without a new one it is over by itself. Who is near the ball may catch it.
+unsafe fn stand_still() {
+    if !live() {
+        return;
+    }
+    let chosen = i16at(SELECTED);
+    let mut n = 0;
+    while n < 9 {
+        let f = FIELDERS + n * FIELDER;
+        let mut free = n as i32 == chosen || GO_ON >> (u8at(f + TASK) as u32 & 31) & 1 != 0 || i16at(SINCE_HIT) <= u8at(f + LOCKED) as i32;
+        free = free || f32at(BALL + 4) < 5.0 && length(f32at(BALL) - f32at(f), 0.0, f32at(BALL + 8) - f32at(f + 8)) < 6.0;
+        let mut i = 0;
+        while i < 17 {
+            free = free || u8at(f + i16at(&raw const BUSY as u32 + 2 * i) as u32) != 0;
+            i = i + 1;
+        }
+        if !free {
+            if u8at(f + STUN) < 2 {
+                put8(f + STUN, 2);
+            }
+            putf(f + PACE, 0.0);
+        }
+        n = n + 1;
+    }
+}
+/// The game calls this before it draws the darkness, and only then. In the first two seconds the ball, its shadow and the markers of the place where it
+/// comes down are left out of this picture. The game decides that anew for each one, so there is nothing to put back. 4 to 6 belong to the batter.
+unsafe extern "C" fn unseen(_dark: *mut Obj) {
+    let table = u32at(BALL_MODELS);
+    if table == 0 || (*obj(0)).m1 > UNSEEN {
+        return;
+    }
+    let mut i = 0;
+    while i < 17 {
+        if i < 4 || i > 6 {
+            put8(table + 0x34 + i * 0x90 + 0x6C, 0);
+        }
         i = i + 1;
     }
 }
 
 // ---- Wario City ----
-// Objects: 1 to 5 manholes (closed, or the open rim), 6 to 10 the lid that the water lifts, 11 to 15 the water, 16 to 23 arrows.
-// Models: closed manhole, rim, lid, water, arrow, lit arrow.
+// Objects: 1 to 5 manholes (closed, or the open rim), 6 to 10 the lid that rattles or that the water lifts, 11 to 15 the water, 16 to 23 arrows.
+// Models: closed manhole, rim, lid of the first manhole, water, arrow, lit arrow, rattling lid, lids of the others.
 const HOLES: u32 = 5;
 const ARROWS: u32 = 8;
 const SMALL: f32 = 0.7; // the manholes are drawn smaller than their models
+const DEEP: f32 = 0.4; // so far they lie in the ground
+const RATTLES: u32 = 6;
 
 unsafe fn hole_place(i: u32) -> (f32, f32) {
     if i == 0 { (50.0, 40.0) } else if i == 1 { (30.0, 75.0) } else if i == 2 { (0.0, 0.0 - 11.0) } else if i == 3 { (0.0 - 30.0, 75.0) } else { (0.0 - 50.0, 40.0) }
@@ -667,7 +884,7 @@ unsafe fn wario_load() {
             let o = obj(1 + i + k * HOLES);
             (*o).x = x;
             (*o).z = z;
-            (*o).y = 0.0 - 0.4;
+            (*o).y = 0.0 - DEEP;
             model(o, if k == 0 { 0 } else { k + 1 });
             setScale(o, SMALL, SMALL, SMALL);
             place(o);
@@ -721,10 +938,18 @@ unsafe fn hole_close(i: u32, state: i32) {
     (*o).time = 0;
     (*o).pause = 0;
     (*o).high = 0.0;
-    model(o, 0);
-    setRotation(o, 0.0, 0.0, 0.0);
+    // the lid of an armed one is a thing for itself
+    let armed = state == 1;
+    model(o, if armed { 1 } else { 0 });
     show(o, true);
-    show(lid, false);
+    model(lid, RATTLES);
+    (*lid).shadow = 0;
+    (*lid).y = 0.0 - DEEP;
+    place(lid);
+    if armed {
+        pose_at(RATTLES, 0, 0.0);
+    }
+    show(lid, armed);
     show(water, false);
 }
 unsafe extern "C" fn wario(me: *mut Obj) {
@@ -739,16 +964,23 @@ unsafe extern "C" fn wario(me: *mut Obj) {
     }
     arrows(me);
 }
-/// How far the lid moves in one frame, in cm: quickly up, then it dances on the water.
+/// How far the lid moves in one frame, in cm: quickly up, then it dances on the water. The same numbers as the table at 0x806A4FE8.
 fn rise(t: i32) -> i32 {
     if t < 40 {
         33 - t
+    } else if t >= 115 {
+        t - 115
     } else {
         // from -7 up to 13 and back in 40 frames
         let k = t - 40;
         let k = if k >= 40 { k - 40 } else { k };
         if k < 20 { k - 7 } else { 33 - k }
     }
+}
+/// And how far it falls: the table at 0x806A5060. 810 cm in 55 frames, as much as it has risen.
+fn fall(t: i32) -> i32 {
+    let k = t - whole(t, 9) * 9;
+    if k == 0 && t > 0 && t < 54 { 27 } else if k & 1 == 1 || t == 54 { 14 } else { 13 }
 }
 unsafe fn hole(i: u32) {
     let (o, lid, water) = (obj(1 + i), obj(1 + HOLES + i), obj(1 + 2 * HOLES + i));
@@ -760,19 +992,18 @@ unsafe fn hole(i: u32) {
     }
     let (bx, by, bz) = (f32at(BALL), f32at(BALL + 4), f32at(BALL + 8));
     let (dx, dz) = (bx - (*o).x, bz - (*o).z);
-    let free = ball_is_free();
+    let free = ball_is_hit();
+    let reels = if i == 0 { 2 } else { RATTLES + i };
     if (*o).state == 1 {
-        // armed: it rattles
+        // armed: it rattles, all of them alike
         (*o).time = (*o).time + 1;
-        let t = (*o).time & 31;
-        let shake = if t < 16 { if t & 2 == 0 { 1.6 } else { 0.0 - 1.6 } } else { 0.0 };
-        setRotation(o, shake, 0.0, shake * 0.6);
+        pose_at(RATTLES, 0, (*o).time as f32 * 0.5);
         if free && length(dx, by, dz) < 8.0 {
             (*o).state = 2;
             (*o).time = 0;
-            model(o, 1);
-            setRotation(o, 0.0, 0.0, 0.0);
-            show(lid, true);
+            pose_at(reels, 0, 0.0);
+            model(lid, reels);
+            (*lid).shadow = 1;
             show(water, true);
         }
         return;
@@ -792,10 +1023,9 @@ unsafe fn hole(i: u32) {
             (*o).time = 0;
         }
     } else {
-        (*o).high = before - (*o).was;
-        if t == 0 {
-            (*o).was = before / 55.0;
-            (*o).high = before - (*o).was;
+        // it rests for one frame
+        if t > 0 {
+            (*o).high = before - fall(t - 1) as f32 * 0.01;
         }
         if t >= 55 {
             hole_close(i, 0);
@@ -803,10 +1033,10 @@ unsafe fn hole(i: u32) {
         }
     }
     let high = (*o).high;
-    (*lid).y = high - 0.2;
+    (*lid).y = high - DEEP;
     place(lid);
-    setRotation(lid, 0.0, (*lid).turn, 0.0);
-    (*lid).turn = (*lid).turn + 2.0;
+    // its time runs on while it falls
+    pose_at(reels, 0, whole as f32 * 0.5);
     let k = if high > 0.2 { high } else { 0.2 };
     (*water).turn = (*water).turn + 7.0;
     setScale(water, SMALL, k, SMALL);
@@ -942,7 +1172,7 @@ unsafe fn knock(n: i32, x: f32, z: f32) {
 unsafe fn bounce_ball(x: f32, y: f32, z: f32, reach: f32, share: f32) -> bool {
     let (dx, dy, dz) = (f32at(BALL) - x, f32at(BALL + 4) - y, f32at(BALL + 8) - z);
     let d = length(dx, dy, dz);
-    if !ball_is_free() || d > reach || d < 0.01 {
+    if !ball_is_hit() || d > reach || d < 0.01 {
         return false;
     }
     let (vx, vy, vz) = (f32at(BALL_VX), f32at(BALL_VX + 4), f32at(BALL_VX + 8));
@@ -988,6 +1218,7 @@ unsafe fn fly_off(o: *mut Obj) -> bool {
 // ---- Bowser Jr. Playroom ----
 // Objects: 1 and 2 the drawings of Chain Chomp, 3 and 4 those of Bullet Bill, 5 to 16 the Thwomps, two in each of six places, then the
 // ten pieces of a broken one, Bullet Bill, Chain Chomp, his chain. Models: the drawings, Thwomp, 10 pieces, Bullet Bill, Chain Chomp, link.
+// Chain Chomp snaps and nods all the time, 10 units of his file each. Its second animation is the same as the first.
 const DRAWING: u32 = 1;
 const THWOMP: u32 = 5;
 const CRUMBS: u32 = 10;
@@ -1200,7 +1431,7 @@ unsafe fn drawings(me: *mut Obj) {
 }
 unsafe fn thwomp_hit(me: *mut Obj) {
     if (*me).m2 == 0 {
-        if !ball_is_free() {
+        if !ball_is_hit() {
             return;
         }
         let (bx, by, bz) = (f32at(BALL), f32at(BALL + 4), f32at(BALL + 8));
@@ -1365,11 +1596,13 @@ unsafe fn chomp() {
             (*o).state = 2;
             (*o).time = 0;
         }
+        pose_at(4 + CRUMBS, 0, 0.0);
         place(o);
         setRotation(o, 0.0, 90.0 - (*o).turn * DEGREES, 0.0);
         links(o, (*o).turn);
         return;
     }
+    pose_at(4 + CRUMBS, 0, t as f32 * 0.5);
     if t - 18 * whole(t, 18) == 1 {
         sound(SOUND_BARK);
     }
@@ -1464,8 +1697,9 @@ unsafe fn links(o: *mut Obj, a: f32) {
 
 // ---- Bowser Castle ----
 // Objects: 1 King Bob-omb in his flying cup, 2 its propeller, 3 his Bob-omb, 4 to 7 Podoboos that jump onto the field, 8 to 11 the fire where
-// they land, 12 to 15 those behind the wall, then the breath of the statue. Models: King Bob-omb, the same with his arm back, the same after
-// the throw, propeller, Bob-omb, the same without its spark, lava. Behind them the pictures of the explosion.
+// they land, 12 to 15 those behind the wall, then the breath of the statue, then four drops for each Podoboo. Models: King Bob-omb, his
+// propeller, Bob-omb, the same without its spark, lava, four Podoboos, those behind the wall, the drops. Behind them the pictures of the
+// explosion.
 const KING: u32 = 1;
 const PROPELLER: u32 = 2;
 const BOMB: u32 = 3;
@@ -1474,17 +1708,33 @@ const FIRE: u32 = 8;
 const BEHIND: u32 = 12;
 const FLAME: u32 = 16;
 const FLAMES: u32 = 8;
-const LAVA: u32 = 6;
+const DROP: u32 = FLAME + FLAMES;
+const DROPS: u32 = 4;
+const LAVA: u32 = 4;
+const JUMPER: u32 = 5;
+const JUMPER_BEHIND: u32 = JUMPER + 4;
+const DROPLET: u32 = JUMPER + 5;
+// The animations of King Bob-omb, in the order of `BOMBER` in hazards.rs. Time in them is in units of 1/30 second.
+const FLY: i32 = 0;
+const THROW: i32 = 1;
+/// How many frames the Bob-omb is in his hand.
+const LIFT: i32 = 60;
+/// Where his hand is while he throws, every four frames, like the poses: how far to the side, how high, and how far ahead, plus 2 m, in
+/// 0.01 m. Joint 30 of file 60, two times as big.
+static HAND: [u16; 48] = [
+    260, 216, 255, 263, 223, 254, 271, 238, 249, 280, 258, 239, 287, 282, 221, 287, 303, 195, 281, 318, 166, 270, 326, 138, //
+    259, 327, 116, 252, 324, 102, 247, 319, 92, 243, 311, 82, 239, 303, 74, 235, 295, 66, 232, 287, 60, 229, 280, 55,
+];
 
 unsafe fn castle_load(file: *mut u32, models: u32) {
-    let blast = file as u32 + *file.add(2 + 2 * models as usize);
+    let blast = file as u32 + *file.add(3 + 2 * models as usize);
     readPictures(blast);
     (*obj(BOMB))._more0 = blast as i32; // m3 is its turning when it is knocked away
     model(obj(KING), 0);
-    model(obj(PROPELLER), 3);
+    model(obj(PROPELLER), 1);
     setScale(obj(KING), 2.0, 2.0, 2.0);
     setScale(obj(PROPELLER), 2.0, 2.0, 2.0);
-    model(obj(BOMB), 4);
+    model(obj(BOMB), 2);
     (*obj(KING)).shadow = 1;
     (*obj(BOMB)).shadow = 1;
     let mut i = PODOBOO;
@@ -1495,7 +1745,14 @@ unsafe fn castle_load(file: *mut u32, models: u32) {
     let mut i = 0;
     while i < 4 {
         (*obj(PODOBOO + i)).shadow = 1;
+        model(obj(PODOBOO + i), JUMPER + i);
+        model(obj(BEHIND + i), JUMPER_BEHIND);
         (*obj(BEHIND + i)).time = 20 + random(41);
+        i = i + 1;
+    }
+    let mut i = 0;
+    while i < 8 * DROPS {
+        model(obj(DROP + i), DROPLET);
         i = i + 1;
     }
     castle_new(3);
@@ -1516,7 +1773,6 @@ unsafe fn castle_new(what: i32) {
         // he flies his round to the left or to the right
         (*king).spare = if coin() { 1 } else { 0 - 1 };
     }
-    model(king, 0);
     let mut i = BOMB;
     while i < BEHIND {
         let o = obj(i);
@@ -1536,10 +1792,15 @@ unsafe extern "C" fn castle(me: *mut Obj) {
     }
     king();
     bomb();
+    // those behind the wall glow all the time, so all at once, and the drops with them
+    glows(obj(BEHIND), JUMPER_BEHIND);
+    pose_at(DROPLET, 0, (*obj(BEHIND)).now);
     let mut i = 0;
     while i < 4 {
         podoboo(i);
+        drops(obj(PODOBOO + i), i, (*obj(PODOBOO + i)).state == 2, live());
         behind(i);
+        drops(obj(BEHIND + i), 4 + i, (*obj(BEHIND + i)).time == 0, true);
         i = i + 1;
     }
     breath(me);
@@ -1549,6 +1810,10 @@ unsafe fn king() {
     // the clock of his bobbing: a second
     (*o).m0 = if (*o).m0 >= 59 { 0 } else { (*o).m0 + 1 };
     (*o).y = 5.5 + 0.5 * sine(2.0 * PI * (*o).m0 as f32 * 0.016666668);
+    if (*o).state == 3 && !live() {
+        (*o).state = 0;
+        show(obj(BOMB), false);
+    }
     let throwing = (*o).state == 3;
     let wish;
     if throwing {
@@ -1578,15 +1843,27 @@ unsafe fn king() {
     if (*o).turn < 0.0 - PI {
         (*o).turn = (*o).turn + 2.0 * PI;
     }
+    if throwing {
+        act(o, THROW, ((*o).time + 1) as f32 * 0.5);
+    } else {
+        act(o, FLY, if clip_of(o) == FLY { (*o).now + 0.5 } else { 0.0 });
+        if (*o).now >= 40.0 {
+            (*o).now = (*o).now - 40.0;
+        }
+    }
+    pose(o, 0);
     place(o);
     setRotation(o, 0.0, 0.0 - (*o).turn * DEGREES, 0.0);
     show(o, true);
-    (*p).turn = (*p).turn + 25.0;
-    if (*p).turn > 360.0 {
-        (*p).turn = (*p).turn - 360.0;
+    let (s, c) = (sine((*o).turn), cosine((*o).turn));
+    // in both animations the propeller turns by 9 degrees a unit, round an axis 0.16 m ahead of his middle
+    (*p).turn = (*p).turn + 0.07853982;
+    if (*p).turn > PI {
+        (*p).turn = (*p).turn - 2.0 * PI;
     }
-    setTranslation(p, (*o).x, 0.0 - (*o).y, (*o).z);
-    setRotation(p, 0.0, (*p).turn, 0.0);
+    let way = (*o).turn + (*p).turn;
+    setTranslation(p, (*o).x + 0.16 * (s - sine(way)), 0.0 - (*o).y, (*o).z - 0.16 * (c - cosine(way)));
+    setRotation(p, 0.0, 0.0 - way * DEGREES, 0.0);
     show(p, true);
     if (*o).pause > 0 {
         (*o).pause = (*o).pause - 1;
@@ -1620,24 +1897,20 @@ unsafe fn king() {
         (*o).was = z * k;
         (*o).state = 3;
         (*o).time = 0;
-        model(o, 1);
         return;
     }
-    let (s, c) = (sine((*o).turn), cosine((*o).turn));
-    if (*o).time < 60 {
-        // the Bob-omb in his hand
-        let up = (*o).time as f32 * 0.016666668;
-        (*b).x = (*o).x + 3.0 * c + 0.8 * s;
-        (*b).y = (*o).y + 2.4 + 1.6 * up;
-        (*b).z = (*o).z + 3.0 * s - 0.8 * c;
-        (*b).turn = (*o).turn;
-        place(b);
-        setRotation(b, 0.0, 0.0 - (*b).turn * DEGREES, 0.0);
-        model(b, 4);
-        show(b, true);
-        return;
-    }
-    if (*o).time == 60 {
+    // the Bob-omb in his hand
+    let t = (*o).time;
+    let (side, ahead) = (hand(t, 0), hand(t, 4) - 2.0);
+    (*b).x = (*o).x - side * c + ahead * s;
+    (*b).y = (*o).y + hand(t, 2);
+    (*b).z = (*o).z - side * s - ahead * c;
+    (*b).turn = (*o).turn;
+    place(b);
+    setRotation(b, 0.0, 0.0 - (*b).turn * DEGREES, 0.0);
+    model(b, 2);
+    show(b, true);
+    if t >= LIFT {
         // 45 frames in the air, and down where he aimed
         (*b).high = ((*o).high - (*b).x) / 45.0;
         (*b).was = ((*o).was - (*b).z) / 45.0;
@@ -1646,15 +1919,18 @@ unsafe fn king() {
         (*b).time = 0;
         (*b).pause = 0;
         (*b).turn = angle((*b).high, 0.0 - (*b).was);
-        model(o, 2);
         sound(SOUND_THROW);
-        return;
-    }
-    if (*o).time >= 90 {
-        model(o, 0);
+        // and he flies on
         (*o).state = 4;
         (*o).time = 0;
     }
+}
+/// See `HAND`. `which`: 0 to the side, 2 high, 4 ahead.
+unsafe fn hand(t: i32, which: u32) -> f32 {
+    let k = whole(t, 4);
+    let m = &raw const HAND as u32 + 6 * k as u32 + which;
+    let n = if t < LIFT { m + 6 } else { m };
+    (i16at(m) as f32 + (i16at(n) - i16at(m)) as f32 * (t - 4 * k) as f32 * 0.25) * 0.01
 }
 unsafe fn bomb() {
     let o = obj(BOMB);
@@ -1718,7 +1994,7 @@ unsafe fn bomb() {
                 (*o).z = z;
             }
         }
-        model(o, if t & 4 == 0 { 4 } else { 5 });
+        model(o, if t & 4 == 0 { 2 } else { 3 });
         if t >= 45 {
             show(o, false);
             (*o).state = 3;
@@ -1769,6 +2045,62 @@ unsafe fn hang(o: *mut Obj, x: f32, y: f32, z: f32, size: f32) {
     setScale(o, size, size, size);
     show(o, true);
 }
+/// A Podoboo or a drop of it. Its discs always look to the camera, as in Super Sluggers (the mark 0x8000 at their joints, 0x804EEF14).
+unsafe fn face(o: *mut Obj, size: f32) {
+    place(o);
+    let (x, y, z) = (f32at(CAMERAS + 0x70) - f32at(CAMERAS + 0x7C), f32at(CAMERAS + 0x80) - f32at(CAMERAS + 0x74), f32at(CAMERAS + 0x78) - f32at(CAMERAS + 0x84));
+    look(o, x, z, angle(y, length(x, 0.0, z)));
+    setScale(o, size, size, size);
+    show(o, true);
+}
+/// Its animation takes 200 frames and begins again. It stands still while the Podoboo is not there.
+unsafe fn glows(o: *mut Obj, n: u32) {
+    let t = (*o).now + 0.5;
+    (*o).now = if t >= 100.0 { t - 100.0 } else { t };
+    pose_at(n, 0, (*o).now);
+}
+/// What falls off a Podoboo in the air (0x802F1430): a drop every 3 to 12 frames. It moves up to 5 cm a frame to each side, a little slower each time,
+/// and is gone after 20 frames. Super Sluggers takes all that by chance; here the same numbers come in turns. `i`: which Podoboo.
+unsafe fn drops(o: *mut Obj, i: u32, flies: bool, on: bool) {
+    if flies {
+        (*o).m1 = (*o).m1 - 1;
+        if (*o).m1 <= 0 {
+            let n = (*o).m2;
+            (*o).m2 = if n >= 19 { 0 } else { n + 1 };
+            (*o).m1 = 3 + tenth(7 * n + 3 * i as i32);
+            let d = obj(DROP + DROPS * i + (n as u32 & 3));
+            (*d).time = 20;
+            (*d).x = (*o).x;
+            (*d).y = (*o).y;
+            (*d).z = (*o).z;
+            (*d).high = aside(3 * n + i as i32);
+            (*d).turn = aside(7 * n + 5 * i as i32 + 2);
+            (*d).was = aside(9 * n + 7 * i as i32 + 5);
+        }
+    }
+    let mut k = 0;
+    while k < DROPS {
+        let d = obj(DROP + DROPS * i + k);
+        let left = if on { (*d).time - 1 } else { 0 };
+        if left > 0 {
+            (*d).time = left;
+            (*d).x = (*d).x + (*d).high;
+            (*d).y = (*d).y + (*d).turn;
+            (*d).z = (*d).z + (*d).was;
+            (*d).high = (*d).high * 0.99;
+            (*d).turn = (*d).turn * 0.99;
+            (*d).was = (*d).was * 0.99;
+            face(d, 0.05 * left as f32);
+        } else {
+            (*d).time = 0;
+            show(d, false);
+        }
+        k = k + 1;
+    }
+}
+/// The last figure of a number.
+fn tenth(n: i32) -> i32 { n - 10 * whole(n, 10) }
+fn aside(n: i32) -> f32 { (tenth(n) as f32 - 4.5) * 0.011 }
 unsafe fn podoboo(i: u32) {
     let (o, fire) = (obj(PODOBOO + i), obj(FIRE + i));
     if !live() {
@@ -1800,6 +2132,7 @@ unsafe fn podoboo(i: u32) {
         (*o).high = speed * sine(a);
         (*o).was = speed * cosine(a);
         (*o).m0 = 9500; // upwards, in 1/10000
+        (*o).m1 = 1;
         (*o).state = 2;
         return;
     }
@@ -1808,7 +2141,8 @@ unsafe fn podoboo(i: u32) {
         (*o).x = (*o).x + (*o).high;
         (*o).y = (*o).y + (*o).m0 as f32 * 0.0001;
         (*o).z = (*o).z - (*o).was;
-        hang(o, (*o).x, (*o).y, (*o).z, 1.0);
+        glows(o, JUMPER + i);
+        face(o, 1.0);
         if (*o).y <= 0.0 {
             show(o, false);
             (*o).state = 3;
@@ -1857,7 +2191,7 @@ unsafe fn behind(i: u32) {
     (*o).x = (*o).x - 0.05 * sine(a);
     (*o).y = (*o).y + (*o).m0 as f32 * 0.0001;
     (*o).z = (*o).z + 0.05 * cosine(a);
-    hang(o, (*o).x, (*o).y, (*o).z, 1.0);
+    face(o, 1.0);
     if (*o).y < 0.0 - 2.0 {
         show(o, false);
         (*o).time = 20 + random(41);
@@ -1938,22 +2272,37 @@ unsafe fn push_out(x: f32, z: f32, reach: f32) {
         let (dx, dz) = (f32at(f) - x, f32at(f + 8) - z);
         let d = length(dx, 0.0, dz);
         if d < reach && d > 0.01 {
-            // out of it and a bit along it, so that who runs straight at it comes round
-            putf(f, x + (dx - dz * 0.02) * reach / d);
-            putf(f + 8, z + (dz + dx * 0.02) * reach / d);
+            // out of it and a bit along it, so that who runs straight at it comes round: to the side that he runs to already. Always to the
+            // same side, he would run in place where that and his own way cancel each other
+            let (vx, vz) = (f32at(f + SPEED), f32at(f + SPEED + 4));
+            let side = if vx == 0.0 && vz == 0.0 { 0.0 } else if dx * vz - dz * vx < 0.0 { 0.0 - 0.02 } else { 0.02 };
+            putf(f, x + (dx - dz * side) * reach / d);
+            putf(f + 8, z + (dz + dx * side) * reach / d);
         }
         k = k + 1;
     }
 }
 
 // ---- Yoshi Park ----
-// Objects: 1 to 6 pipes, at night 7 to 12 the plants in them, then the train. Models: pipe, at night the plant five times (waiting, mouth
-// open, down, chewing, spitting), engine, cars (by day two kinds).
+// Objects: 1 to 6 pipes, at night 7 to 12 the plants in them, then the train, then the wheels of its engine and of each car. Models: pipe, at
+// night a plant for each pipe, engine, cars (by day two kinds), the wheels of the engine and of each car.
 const PIPE: u32 = 1;
 const PLANT: u32 = 7;
-/// From the ball in one pipe to the ball out of the other: 12 frames, 45, 24.
-const INSIDE: i32 = 57;
-const OUTSIDE: i32 = 81;
+/// By day, from the ball in one pipe to the ball out of the other: 12 frames, 45, 12 (0x807995E8 to 0x807995EF), and one for each step.
+const INSIDE: i32 = 59;
+const OUTSIDE: i32 = 72;
+/// At night it is longer, because the plants take their time (0x80304854 and 0x80306184): 24 frames, 45, then the other plant comes up for 50
+/// and swings for 65. If a plant has eaten the ball, it ends its snap first and chews for 30.
+const AWAY: i32 = 72;
+const UP: i32 = 50;
+const SWING: i32 = 65;
+const SNAPS: i32 = 30;
+const CHEWS: i32 = 30;
+const SINKS: i32 = 24;
+/// A thrown ball is out again after 45 frames (0x807995F0), and only touches a pipe up to this height (0x80645224): higher ones pass.
+const THROWN: i32 = 0x10000;
+const THROWN_OUTSIDE: i32 = 45;
+const THROWN_BELOW: f32 = 1.5;
 
 fn pipe_place(i: u32) -> (f32, f32) {
     let (x, z) = if i < 2 { (30.0, 16.0) } else if i < 4 { (22.0, 70.0) } else { (38.0, 48.0) };
@@ -1965,8 +2314,10 @@ fn pipe_way(i: u32) -> i32 {
 }
 unsafe fn cars(me: *mut Obj) -> u32 { if (*me).spare != 0 { 5 } else { 3 } }
 unsafe fn train(me: *mut Obj) -> u32 { if (*me).spare != 0 { PLANT + 6 } else { PLANT } }
+/// The first model with wheels.
+unsafe fn wheels(me: *mut Obj) -> u32 { if (*me).spare != 0 { 9 } else { 4 } }
 
-unsafe fn park_load() {
+unsafe fn park_load(file: *mut u32, models: u32) {
     let me = obj(0);
     let mut i = 0;
     while i < 6 {
@@ -1979,14 +2330,16 @@ unsafe fn park_load() {
             (*p).x = x;
             (*p).z = z;
             (*p).shadow = 1;
+            model(p, 1 + i);
         }
         i = i + 1;
     }
     let mut i = 0;
     while i < cars(me) {
         let o = obj(train(me) + i);
-        model(o, if (*me).spare != 0 { if i == 0 { 6 } else { 7 } } else { 1 + i });
+        model(o, if (*me).spare != 0 { if i == 0 { 7 } else { 8 } } else { 1 + i });
         (*o).shadow = 1;
+        model(obj(train(me) + cars(me) + i), wheels(me) + i);
         i = i + 1;
     }
     (*me).m2 = 0;
@@ -2002,6 +2355,7 @@ unsafe fn park_new() {
     while (*me).spare != 0 && i < 6 {
         let p = obj(PLANT + i);
         (*p).state = 0;
+        rest(p);
         show(p, false);
         i = i + 1;
     }
@@ -2033,12 +2387,25 @@ unsafe fn swallow(me: *mut Obj, i: u32) {
     let k = if k >= i { k + 1 } else { k };
     (*me).m0 = 1;
     (*me).m1 = (i | k << 8) as i32;
+    (*me).was = 0.0;
     (*me).high = (pipe_way(k) + random(45) - 22) as f32 / DEGREES;
+    in_play();
     cancelAllFielderCatches();
     hold_ball();
     if (*me).spare == 0 {
         sound(SOUND_PIPE);
     }
+}
+/// A throw that hits a pipe goes in, too, but always comes out of one of the two beside the infield, and towards it (0x80305C38).
+unsafe fn swallow_throw(me: *mut Obj, i: u32) {
+    let k = random(2) as u32;
+    let k = if k == i { 1 - k } else { k };
+    (*me).m0 = 1;
+    (*me).m1 = (i | k << 8) as i32 | THROWN;
+    (*me).high = if k == 0 { 280.0 } else { 80.0 } / DEGREES;
+    cancelAllFielderCatches();
+    hold_ball();
+    sound(SOUND_PIPE);
 }
 unsafe fn in_pipe(me: *mut Obj) {
     let t = (*me).m0 + 1;
@@ -2048,24 +2415,39 @@ unsafe fn in_pipe(me: *mut Obj) {
         ballFree();
         return;
     }
-    let (from, to) = ((*me).m1 as u32 & 0xFF, (*me).m1 as u32 >> 8);
-    let (x, z) = pipe_place(if t < INSIDE { from } else { to });
+    let (from, to) = ((*me).m1 as u32 & 0xFF, (*me).m1 as u32 >> 8 & 0xFF);
+    let thrown = (*me).m1 & THROWN != 0;
+    let night = (*me).spare != 0;
+    // `was`: what the plant that has eaten it still has to do
+    let away = (*me).was as i32 + AWAY;
+    let (x, z) = pipe_place(if t < if thrown { THROWN_OUTSIDE } else if night { away } else { INSIDE } { from } else { to });
     putf(BALL, x);
     putf(BALL + 4, 1.5);
     putf(BALL + 8, z);
     putf(BALL_VX, 0.0);
     putf(BALL_VX + 4, 0.0);
     putf(BALL_VX + 8, 0.0);
-    if t == INSIDE {
-        if (*me).spare == 0 {
+    if thrown {
+        if t >= THROWN_OUTSIDE {
+            (*me).m0 = 0;
+            (*me).m3 = 30;
+            putf(BALL + 4, 3.0);
+            send_ball(0.14 * sine((*me).high), 0.09, 0.14 * cosine((*me).high));
             sound(SOUND_PIPE);
-        } else {
-            let p = obj(PLANT + to);
-            (*p).state = 6;
-            (*p).time = 0;
         }
+        return;
     }
-    if t < OUTSIDE {
+    if t == INSIDE && !night {
+        sound(SOUND_PIPE);
+    }
+    if t == away && night {
+        let p = obj(PLANT + to);
+        // who is up already only turns round
+        (*p).spare = ((*p).state != 0) as i32;
+        (*p).state = 6;
+        (*p).time = 0;
+    }
+    if t < if night { away + UP + SWING } else { OUTSIDE } {
         return;
     }
     (*me).m0 = 0;
@@ -2088,7 +2470,8 @@ unsafe fn pipes(me: *mut Obj) {
     }
     let (bx, by, bz) = (f32at(BALL), f32at(BALL + 4), f32at(BALL + 8));
     let (vx, vy, vz) = (f32at(BALL_VX), f32at(BALL_VX + 4), f32at(BALL_VX + 8));
-    let free = ball_is_free() && (*me).m3 == 0 && by < 3.2;
+    let thrown = u8at(BALL_STATE) == 2;
+    let free = ball_is_free() && (*me).m3 == 0 && by < if thrown { THROWN_BELOW } else { 3.2 };
     let mut i = 0;
     while i < 6 {
         let (x, z) = pipe_place(i);
@@ -2097,7 +2480,9 @@ unsafe fn pipes(me: *mut Obj) {
         let d = length(dx, 0.0, dz);
         if free && d < 1.95 {
             // from above it falls in, else it bounces off
-            if by - vy >= 2.9 && vy < 0.0 && u8at(BALL_STATE) == 0 {
+            if thrown {
+                swallow_throw(me, i);
+            } else if by - vy >= 2.9 && vy < 0.0 && u8at(BALL_STATE) == 0 {
                 swallow(me, i);
             } else {
                 let d = if d > 0.05 { d } else { 0.05 };
@@ -2115,8 +2500,18 @@ unsafe fn pipes(me: *mut Obj) {
         i = i + 1;
     }
 }
+// The animations of a plant, in the order of `PLANT` in hazards.rs. Time in them is in units of 1/30 second.
+const SNAP: i32 = 0;
+const SINK: i32 = 1;
+const CHEW: i32 = 2;
+const RISE: i32 = 3;
+const SWAY: i32 = 4;
+const SPIT: i32 = 5;
+/// Where the mouth is while he snaps, every four frames: how far ahead, plus 3, and how high, in 0.1 m. From the joint
+/// between the jaws.
+static MOUTH: [u16; 18] = [43, 67, 23, 78, 5, 73, 25, 81, 57, 67, 61, 38, 54, 27, 51, 26, 53, 29];
 /// Plants: 0 in the pipe, 1 coming up, 2 looking for the ball, 3 snapping, 4 chewing, 5 going down, 6 coming up with the ball of another
-/// pipe, 7 spitting.
+/// pipe and spitting. `spare`: in 3 he has the ball, in 6 he was up already.
 unsafe fn plant(me: *mut Obj, i: u32) {
     let o = obj(PLANT + i);
     let t = (*o).time + 1;
@@ -2127,88 +2522,105 @@ unsafe fn plant(me: *mut Obj, i: u32) {
     let far = length(dx, 0.0, dz);
     let loose = live() && u8at(BALL_STATE) == 0 && i16at(BALL_RESULT) >= 0 && i16at(BALL_RESULT) < 2 && (*me).m0 == 0;
     let mut go = state;
-    let mut up = 0.0;
     let mut look_at = 0;
-    let mut kind = 1;
     if state == 0 {
         if !loose || far >= 20.0 || (*me).m3 > 0 {
             return;
         }
         (*o).turn = angle(dx, 0.0 - dz);
         go = 1;
+        act(o, RISE, 0.0);
         sound(SOUND_PLANT);
-    } else if state == 1 || state == 6 {
-        up = if t < 10 { (10 - t) as f32 * 0.7 } else { 0.0 };
-        if state == 1 {
-            look_at = 1;
-            if t >= 10 {
-                go = 2;
-            }
-        } else {
-            (*o).turn = (*me).high;
-            (*o).turn = angle(sine((*me).high), 0.0 - cosine((*me).high));
-            if t >= OUTSIDE - INSIDE {
-                go = 7;
-            }
+    } else if state == 1 {
+        look_at = 1;
+        act(o, RISE, t as f32 * 0.5);
+        if t >= UP {
+            go = 2;
         }
     } else if state == 2 {
         look_at = 1;
+        act(o, SWAY, if clip_of(o) == SWAY { (*o).now + 0.5 } else { 0.0 });
         if !loose || far > 20.0 {
             go = 5;
         } else if t > 0 && far < 7.0 && by > 1.5 && by < 10.0 {
             go = 3;
+            (*o).spare = 0;
         }
     } else if state == 3 {
         look_at = 1;
-        kind = if t < 9 { 2 } else if t < 20 { 3 } else { 1 };
-        // his head comes down from 7 m to 2 m and goes up again
-        let k = if t < 15 { t as f32 / 15.0 } else { (30 - t) as f32 / 15.0 };
+        act(o, SNAP, t as f32 * 0.5);
+        let k = whole(t, 4) as u32;
+        let p = (t - 4 * k as i32) as f32 * 0.25;
+        let m = &raw const MOUTH as u32 + 4 * k;
+        let n = if k < 8 { m + 4 } else { m };
+        let ahead = (i16at(m) as f32 + (i16at(n) - i16at(m)) as f32 * p) * 0.1 - 3.0;
+        let high = (i16at(m + 2) as f32 + (i16at(n + 2) - i16at(m + 2)) as f32 * p) * 0.1;
         let (s, c) = (sine((*o).turn), cosine((*o).turn));
-        let ahead = 1.7 + 0.8 * k;
-        if loose && length(dx - s * ahead, by - (7.0 - 5.0 * k), dz + c * ahead) < 1.9 {
+        if loose && length(dx - s * ahead, by - high, dz + c * ahead) < 1.68 {
             swallow(me, i);
-            sound(SOUND_EAT);
-            go = 4;
-        } else if t >= 30 {
-            go = 2;
+            (*me).was = (SNAPS - t + CHEWS) as f32;
+            (*o).spare = 1;
+        }
+        if t >= SNAPS {
+            go = if (*o).spare != 0 { 4 } else { 2 };
+            if go == 4 {
+                sound(SOUND_EAT);
+            }
         }
     } else if state == 4 {
-        kind = if t < 6 { 3 } else { 4 };
-        if t >= 36 {
+        act(o, CHEW, t as f32 * 0.5);
+        if t >= CHEWS {
             go = 5;
         }
-    } else if state == 7 {
-        kind = 5;
-        if t >= 40 {
+    } else if state == 6 {
+        let way = angle(sine((*me).high), 0.0 - cosine((*me).high));
+        if (*o).spare == 0 {
+            (*o).turn = way;
+        } else {
+            turn_to(o, way);
+        }
+        if t > UP {
+            act(o, SPIT, (t - UP) as f32 * 0.5);
+        } else if (*o).spare != 0 {
+            act(o, SWAY, if clip_of(o) == SWAY { (*o).now + 0.5 } else { 0.0 });
+        } else {
+            act(o, RISE, t as f32 * 0.5);
+        }
+        if t >= UP + SWING {
             go = 5;
         }
     } else {
-        up = t as f32 * 0.5;
-        if t >= 14 {
+        act(o, SINK, t as f32 * 0.5);
+        if t >= SINKS {
             (*o).state = 0;
+            rest(o);
             show(o, false);
             return;
         }
     }
     if look_at != 0 && far > 0.1 {
-        let mut d = angle(dx, 0.0 - dz) - (*o).turn;
-        if d > PI {
-            d = d - 2.0 * PI;
-        }
-        if d < 0.0 - PI {
-            d = d + 2.0 * PI;
-        }
-        (*o).turn = (*o).turn + between(d, 0.0 - 0.3, 0.3);
+        turn_to(o, angle(dx, 0.0 - dz));
     }
     if go != state {
         (*o).state = go;
         // after a snap that missed, he waits
         (*o).time = if state == 3 && go == 2 { 0 - 60 } else { 0 };
     }
-    model(o, kind);
-    setTranslation(o, (*o).x, 0.0 - 2.72 + up, (*o).z);
+    pose(o, 1 + i);
+    setTranslation(o, (*o).x, 0.0 - 2.72, (*o).z);
     setRotation(o, 0.0, 0.0 - (*o).turn * DEGREES, 0.0);
-    show(o, go != 0 && state != 0);
+    show(o, true);
+}
+/// By 0.3 a frame at most.
+unsafe fn turn_to(o: *mut Obj, way: f32) {
+    let mut d = way - (*o).turn;
+    if d > PI {
+        d = d - 2.0 * PI;
+    }
+    if d < 0.0 - PI {
+        d = d + 2.0 * PI;
+    }
+    (*o).turn = (*o).turn + between(d, 0.0 - 0.3, 0.3);
 }
 /// The railway: from the left tunnel to the right one in front of the wall. u: 0 to 1, before and after that in the tunnels.
 unsafe fn rail(u: f32) -> (f32, f32) {
@@ -2219,6 +2631,8 @@ unsafe fn rail(u: f32) -> (f32, f32) {
     // x: 0.956 to the side, 0.291 outwards
     (x + far * 0.956, z + abs(far) * 0.291)
 }
+/// The wheels go round once in so many units of 1/30 second.
+const LAP: f32 = 60.0;
 unsafe fn ride(me: *mut Obj) {
     let night = (*me).spare != 0;
     let across = if night { 450.0 } else { 600.0 };
@@ -2239,10 +2653,23 @@ unsafe fn ride(me: *mut Obj) {
         (*o).x = x;
         (*o).z = z;
         place(o);
-        setRotation(o, 0.0, 90.0 - angle(s, 0.0 - c) * DEGREES, 0.0);
+        let way = 90.0 - angle(s, 0.0 - c) * DEGREES;
+        setRotation(o, 0.0, way, 0.0);
         let seen = abs(x) < 66.0;
         show(o, seen);
+        // The wheels turn while the car is shown (0x80302CC4), those of the engine already in the left tunnel (0x803030A4)
+        let w = obj(train(me) + cars(me) + i);
+        if seen || i == 0 && x < 0.0 {
+            let time = (*w).now + 0.5;
+            act(w, 0, if time < LAP { time } else { time - LAP });
+        }
+        show(w, seen);
         if seen {
+            (*w).x = x;
+            (*w).z = z;
+            place(w);
+            setRotation(w, 0.0, way, 0.0);
+            pose(w, wheels(me) + i);
             car(me, o, s, c, i > 0);
             // the ball in this car rides along. In the tunnel it stays where it is
             if (*o).state != 0 && u8at(BALL_HELD) != 0 {
@@ -2282,7 +2709,7 @@ unsafe fn car(me: *mut Obj, o: *mut Obj, s: f32, c: f32, open: bool) {
     }
     let (dx, dz) = (f32at(BALL) - (*o).x, f32at(BALL + 8) - (*o).z);
     let (along, beside) = (dx * s + dz * c, dx * c - dz * s);
-    if !ball_is_free() || (*o).pause > 0 || (*me).m0 > 0 || f32at(BALL + 4) > top || abs(along) > half + 0.2 || abs(beside) > 2.1 {
+    if !ball_is_hit() || (*o).pause > 0 || (*me).m0 > 0 || f32at(BALL + 4) > top || abs(along) > half + 0.2 || abs(beside) > 2.1 {
         return;
     }
     // Into an open car from above, before a fielder had it: a home run, or a ground rule double if it was down before. As in Super Sluggers,
@@ -2319,7 +2746,7 @@ unsafe fn car(me: *mut Obj, o: *mut Obj, s: f32, c: f32, open: bool) {
 // ---- DK Jungle ----
 // Objects: 1 to 6 flowers, 7 and 8 the cannons, 9 their barrel, 10 to 9 + STAVES its pieces; at night then 12 fires and Donkey Kong: his
 // body, his two arms, three drums and their feet. Last the scent of each flower. Models: flower, cannon, barrel, the pieces; at night fire,
-// body, arms, drum, feet; then the 15 pictures of the scent.
+// body, arms, drum, feet; then the 15 pictures of the scent, the other cannon, and last the other five flowers.
 const FLOWER: u32 = 1;
 const CANNON: u32 = 7;
 const BARREL: u32 = 9;
@@ -2340,7 +2767,7 @@ unsafe fn jungle_load(file: *mut u32) {
     let mut i = 0;
     while i < 6 {
         let (o, (x, z)) = (obj(FLOWER + i), flower_place(i));
-        model(o, 0);
+        model(o, flower_model(me, i));
         (*o).x = x;
         (*o).z = z;
         setTranslation(o, x, 0.0, z);
@@ -2349,12 +2776,14 @@ unsafe fn jungle_load(file: *mut u32) {
     let mut i = 0;
     while i < 2 {
         let o = obj(CANNON + i);
-        model(o, 1);
+        model(o, cannon_model(me, i));
         (*o).x = if i == 0 { 0.0 - 39.0 } else { 39.0 };
         (*o).y = 4.0;
         (*o).z = 93.5;
         place(o);
         aim(o, 0.0, 40.0);
+        act(o, 0, RECOIL);
+        pose(o, cannon_model(me, i));
         show(o, true);
         i = i + 1;
     }
@@ -2434,8 +2863,7 @@ const OWN: u32 = 0xE0;
 const GROUND: u32 = 0x10; // how high the ground under him is
 const REACH: u32 = 0xF4;
 unsafe fn aim(o: *mut Obj, x: f32, z: f32) {
-    let l = length(x - (*o).x, 0.0, z - (*o).z);
-    look(o, (x - (*o).x) / l, (z - (*o).z) / l, 0.0);
+    look(o, x - (*o).x, z - (*o).z, 0.0);
 }
 unsafe fn jungle_new(what: i32) {
     let me = obj(0);
@@ -2456,7 +2884,6 @@ unsafe fn jungle_new(what: i32) {
         let o = obj(FLOWER + i);
         (*o).state = 0;
         show(o, (*o).spare != 0);
-        setScale(o, 1.0, 1.0, 1.0);
         i = i + 1;
     }
     // 1: a cannon may shoot in this play
@@ -2465,8 +2892,9 @@ unsafe fn jungle_new(what: i32) {
         // Donkey Kong is awake at 12 of 100 batters
         (*me).m1 = if (*me).spare != 0 && random(100) < 12 { 1 } else { 0 };
     }
-    (*me).m2 = 0;
     (*me).m3 = 0;
+    (*obj(CANNON)).state = 0;
+    (*obj(CANNON + 1)).state = 0;
     (*obj(BARREL)).state = 0;
     show(obj(BARREL), false);
     let mut i = 0;
@@ -2477,7 +2905,7 @@ unsafe fn jungle_new(what: i32) {
     }
     let mut n = 0;
     while n < 9 {
-        (*obj(n)).voice = if n == 0 { (*me).voice } else { 0 };
+        (*obj(FLOWER + n)).voice = 0;
         n = n + 1;
     }
     (*me)._more0 = 0;
@@ -2490,12 +2918,16 @@ unsafe extern "C" fn jungle(me: *mut Obj) {
     }
     let mut i = 0;
     while i < 6 {
-        flower(me, obj(FLOWER + i));
+        let o = obj(FLOWER + i);
+        flower(me, o);
+        if (*o).spare != 0 {
+            breathe(o, flower_model(me, i), (*me).spare != 0);
+        }
         i = i + 1;
     }
     scents(me);
     fast(me);
-    cannon(me);
+    cannons(me);
     barrel(me);
     staves();
     if (*me).spare != 0 {
@@ -2508,6 +2940,10 @@ unsafe fn flower(me: *mut Obj, o: *mut Obj) {
     if (*o).spare == 0 {
         return;
     }
+    if (*o).state == 2 {
+        (*o).time = (*o).time + 1;
+        return;
+    }
     if !live() || (*o).state == 0 {
         let near_ball = length(f32at(BALL) - (*o).x, f32at(BALL + 4), f32at(BALL + 8) - (*o).z) < 8.0;
         if live() && near_ball && u8at(BALL_STATE) == 0 && i16at(BALL_RESULT) >= 0 && i16at(BALL_RESULT) < 2 {
@@ -2518,50 +2954,56 @@ unsafe fn flower(me: *mut Obj, o: *mut Obj) {
     }
     (*o).time = (*o).time + 1;
     let t = (*o).time;
-    if (*o).state == 1 {
-        // it swells
-        let k = t as f32 / 48.0;
-        let w = 1.0 + 0.1 * sine(t as f32 * 0.6) * k;
-        setScale(o, w, 1.0 + 1.2 * k, w);
-        if t >= 48 {
-            (*o).state = 2;
-            (*o).time = 0;
-            sound(SOUND_SCENT);
-            let night = (*me).spare != 0;
-            let s = scent(me, (*o).index as u32 - FLOWER);
-            (*s).time = 1;
-            // Super Sluggers has it at the foot of the flower. But it spreads upwards from there, and seen from the cameras of this game it
-            // hangs behind the flower. Nearer to the camera, and a bit to the left, it comes out of it. And 1.2 m higher (minus is up here), or the ground cuts it off
-            let (cx, cz) = (f32at(CAMERAS + 0x70) - (*o).x, f32at(CAMERAS + 0x78) - (*o).z);
-            let l = length(cx, 0.0, cz);
-            let k = if l > 6.0 { 5.2 / l } else { 0.0 };
-            setTranslation(s, (*o).x + cx * k - 0.35, 0.0 - 1.2, (*o).z + cz * k);
-            setRotation(s, 0.0 - 25.0, 0.0, 0.0);
-            let mut n = 0;
-            while n < 9 {
-                let f = FIELDERS + n * FIELDER;
-                if length(f32at(f) - (*o).x, 0.0, f32at(f + 8) - (*o).z) < 4.5 && f32at(f + 4) < if night { 4.5 } else { 2.0 } && u8at(f + DOWN) == 0 {
-                    if night {
-                        (*obj(FLOWER + n)).voice = 180;
-                        sound(SOUND_FAST);
-                    } else {
-                        knock(n as i32, (*o).x, (*o).z);
-                        sound(SOUND_DIZZY);
-                    }
+    if t >= 48 {
+        (*o).state = 2;
+        (*o).time = 0;
+        sound(SOUND_SCENT);
+        let night = (*me).spare != 0;
+        let s = scent(me, (*o).index as u32 - FLOWER);
+        (*s).time = 1;
+        // Super Sluggers has it at the foot of the flower. But it spreads upwards from there, and seen from the cameras of this game it
+        // hangs behind the flower. Nearer to the camera, and a bit to the left, it comes out of it. And 1.2 m higher (minus is up here), or the ground cuts it off
+        let (cx, cz) = (f32at(CAMERAS + 0x70) - (*o).x, f32at(CAMERAS + 0x78) - (*o).z);
+        let l = length(cx, 0.0, cz);
+        let k = if l > 6.0 { 5.2 / l } else { 0.0 };
+        setTranslation(s, (*o).x + cx * k - 0.35, 0.0 - 1.2, (*o).z + cz * k);
+        setRotation(s, 0.0 - 25.0, 0.0, 0.0);
+        let mut n = 0;
+        while n < 9 {
+            let f = FIELDERS + n * FIELDER;
+            if length(f32at(f) - (*o).x, 0.0, f32at(f + 8) - (*o).z) < 4.5 && f32at(f + 4) < if night { 4.5 } else { 2.0 } && u8at(f + DOWN) == 0 {
+                if night {
+                    (*obj(FLOWER + n)).voice = 180;
+                    sound(SOUND_FAST);
+                } else {
+                    knock(n as i32, (*o).x, (*o).z);
+                    sound(SOUND_DIZZY);
                 }
-                n = n + 1;
             }
+            n = n + 1;
         }
-    } else if t <= 40 {
-        // and bursts
-        let k = 1.0 - t as f32 / 40.0;
-        setScale(o, 1.0 + 0.5 * k, 1.0 + 0.6 * k * k, 1.0 + 0.5 * k);
     }
 }
+unsafe fn flower_model(me: *mut Obj, i: u32) -> u32 { if i == 0 { 0 } else { 18 + STAVES + i + if (*me).spare != 0 { 6 } else { 0 } } }
+/// By day it closes for the breath and opens wide from a bud as it puffs: the second clip, which starts there without mixing, as in Super Sluggers
+/// (0x802EAF54). At night it blows itself up, and goes down again in the same time. All clips run with half the speed, 0.5 per frame.
+unsafe fn breathe(o: *mut Obj, n: u32, night: bool) {
+    let t = (*o).time as f32 * 0.5;
+    if (*o).state == 0 {
+        pose_at(n, 0, 0.0);
+    } else if (*o).state == 1 {
+        pose_at(n, 0, t);
+    } else if night {
+        pose_at(n, 0, if t < 20.0 { 20.0 - t } else { 0.0 });
+    } else {
+        pose_at(n, 1, t);
+    }
+}
+unsafe fn scent_model(me: *mut Obj) -> u32 { 3 + STAVES + if (*me).spare != 0 { 6 } else { 0 } }
 unsafe fn scent(me: *mut Obj, i: u32) -> *mut Obj { obj(STAVE + STAVES + i + if (*me).spare != 0 { FIRES + 7 } else { 0 }) }
 /// The clouds that shoot out of the flowers: 30 frames, from the 8th on they fade.
 unsafe fn scents(me: *mut Obj) {
-    let first = 3 + STAVES + if (*me).spare != 0 { 6 } else { 0 };
+    let first = scent_model(me);
     let mut i = 0;
     while i < SCENTS {
         let o = scent(me, i);
@@ -2596,46 +3038,80 @@ unsafe fn fast(me: *mut Obj) {
         n = n + 1;
     }
 }
-/// The cannon on the side where the ball will land shoots a barrel there, as soon as the ball falls.
-unsafe fn cannon(me: *mut Obj) {
-    if (*me).m0 == 0 || !live() || u8at(BALL_STATE) != 0 || i16at(BALL_RESULT) != 0 {
+/// How long the animation of a cannon is: it draws in, shoots forwards and swings until it stands.
+const RECOIL: f32 = 16.0;
+unsafe fn cannon_model(me: *mut Obj, i: u32) -> u32 { if i == 0 { 1 } else { scent_model(me) + 15 } }
+/// The cannon on the side where the ball will land shoots a barrel there, as soon as the ball falls and is more than 40 m from home base
+/// (0x802E8E84). Until then both look after the ball, as long as nobody had it. Cannons: 0 looking, 1 about to shoot, 2 has shot, or will not any
+/// more, 3 chosen, but the ball is too near.
+unsafe fn cannons(me: *mut Obj) {
+    let mut i = 0;
+    while i < 2 {
+        let o = obj(CANNON + i);
+        if ((*o).state == 0 || (*o).state == 3) && u8at(BALL_STATE) == 0 && i16at(BALL_FIRST) == -1 {
+            aim(o, f32at(BALL), f32at(BALL + 8));
+        }
+        // it goes on behind the shot and stays as it ends
+        act(o, 0, if (*o).now < RECOIL { (*o).now + 0.5 } else { RECOIL });
+        if (*o).state == 1 {
+            (*o).time = (*o).time + 1;
+            if (*o).time >= 12 {
+                (*o).state = 2;
+                if live() {
+                    shoot(o, i as i32);
+                }
+            }
+        }
+        i = i + 1;
+    }
+    choose(me);
+    let mut i = 0;
+    while i < 2 {
+        let o = obj(CANNON + i);
+        if (*o).state == 3 {
+            start(o);
+        }
+        pose(o, cannon_model(me, i));
+        i = i + 1;
+    }
+}
+unsafe fn choose(me: *mut Obj) {
+    if (*me).m0 == 0 || !live() || u8at(BALL_STATE) != 0 || i16at(BALL_RESULT) != 0 || f32at(BALL_VX + 4) >= 0.0 {
         return;
     }
+    (*me).m0 = 0;
     let (x, z) = (f32at(LANDING), f32at(LANDING + 4));
     let far = length(x, 0.0, z);
-    if (*me).m0 == 1 {
-        if f32at(BALL_VX + 4) >= 0.0 {
-            return;
-        }
-        if far < 40.0 || far > 75.0 || z < abs(x) {
-            (*me).m0 = 0;
-            return;
-        }
-        let side = if abs(x) < far * 0.0872 { if coin() { 0 } else { 1 } } else if x < 0.0 { 0 } else { 1 };
-        (*me).m0 = 2 + side as i32;
-        (*me).m2 = 0;
-    }
-    let o = obj(CANNON + (*me).m0 as u32 - 2);
-    let z = if z < 45.0 { 45.0 } else { z };
-    aim(o, x, z);
-    (*me).m2 = (*me).m2 + 1;
-    let t = (*me).m2;
-    // it draws breath
-    let k = 1.0 + 0.08 * sine(PI * t as f32 / 12.0);
-    setScale(o, k, 2.0 - k, k);
-    if t < 12 {
+    if far < 40.0 || far > 75.0 || z < abs(x) {
         return;
     }
-    setScale(o, 1.0, 1.0, 1.0);
-    (*me).m0 = 0;
+    let side = if abs(x) < far * 0.0872 { if coin() { 0 } else { 1 } } else if x < 0.0 { 0 } else { 1 };
+    (*obj(CANNON + side)).state = 3;
+}
+/// A chosen cannon begins to shoot, if the ball is far enough. Who has the ball before that is spared.
+unsafe fn start(o: *mut Obj) {
+    if !live() || i16at(BALL_FIRST) != -1 {
+        (*o).state = 2;
+        return;
+    }
+    if length(f32at(BALL), 0.0, f32at(BALL + 8)) <= 40.0 {
+        return;
+    }
+    (*o).state = 1;
+    (*o).time = 0;
+    act(o, 0, 0.0);
+    // where the barrel will go
+    let (b, z) = (obj(BARREL), f32at(LANDING + 4));
+    (*b).high = f32at(LANDING);
+    (*b).was = if z < 45.0 { 45.0 } else { z };
+}
+unsafe fn shoot(o: *mut Obj, side: i32) {
     let b = obj(BARREL);
     (*b).x = (*o).x;
     (*b).y = (*o).y + 9.2;
     (*b).z = (*o).z;
-    (*b).high = x;
-    (*b).was = z;
     (*b).m0 = 6000; // up, in 1/10000
-    (*b).m1 = if (*o).x < 0.0 { 0 } else { 1 };
+    (*b).m1 = side;
     (*b).time = 0;
     (*b).pause = 0;
     (*b).spare = 0;
@@ -2735,7 +3211,7 @@ unsafe fn barrel(me: *mut Obj) {
         smash(o);
         return;
     }
-    if (*o).pause == 0 && ball_is_free() && length(f32at(BALL) - x, f32at(BALL + 4) - y, f32at(BALL + 8) - z) < 2.4 {
+    if (*o).pause == 0 && ball_is_hit() && length(f32at(BALL) - x, f32at(BALL + 4) - y, f32at(BALL + 8) - z) < 2.4 {
         let up = between(abs(f32at(BALL_VX + 4)) * 0.8, 0.15, 0.5);
         send_ball(0.0 - f32at(BALL_VX), up, 0.0 - f32at(BALL_VX + 8));
         (*o).pause = 10;
@@ -2875,9 +3351,20 @@ unsafe fn donkey(me: *mut Obj) {
 }
 
 // ---- Luigi's Mansion ----
-// Objects: 1 to 8 graves, then three ghosts. Models: grave, four of each ghost: two while he frightens, two as he goes.
+// Objects: 1 to 8 graves, then three ghosts. Models: grave, a ghost of each kind. The ghosts move smoothly, see `pose`.
 const GRAVE: u32 = 1;
 const GHOST: u32 = 9;
+/// What a ghost does, as `GHOST` in hazards.rs has it: he waves, over and over, and turns on his way up.
+const WAVE: i32 = 0;
+const LEAVE: i32 = 1;
+/// At which frames the poses are, 10 of waving, then 9 of leaving: `GHOST_TIMES` in hazards.rs. Behind each the end.
+static POSES: [u16; 21] = [0, 9, 17, 24, 28, 33, 41, 48, 53, 56, 60, 0, 5, 10, 19, 27, 36, 46, 59, 99, 100];
+/// As he leaves he turns round twice and goes up as a whole, which the poses leave out. Every four frames: how far he has turned, plus 20, in
+/// 0.1 degrees, then how high he is, plus 0.2 m, in 0.01 m. Joint 0 of animation 1.
+static SPIN: [u16; 52] = [
+    200, 157, 101, 86, 128, 243, 377, 543, 742, 984, 1208, 1480, 1820, 2125, 2369, 2665, 3012, 3424, 3816, 4236, 4705, 5223, 5801, 6419, 7046, 7728, //
+    20, 65, 101, 118, 122, 117, 96, 70, 47, 25, 11, 10, 10, 15, 26, 43, 65, 88, 113, 139, 164, 189, 214, 240, 266, 291,
+];
 const CHARACTER: u32 = 0x17A; // s16 of a fielder
 const HOLDER: u32 = BALL + 0x1B78; // s16: the fielder with the ball, -1 = nobody
 
@@ -2924,7 +3411,7 @@ unsafe extern "C" fn glow(me: *mut Obj) {
     }
 }
 unsafe fn lines_load(file: *mut u32, models: u32) {
-    (*obj(0))._more0 = (file as u32 + *file.add(2 + 2 * models as usize)) as i32;
+    (*obj(0))._more0 = (file as u32 + *file.add(3 + 2 * models as usize)) as i32;
 }
 unsafe fn mansion_load(file: *mut u32, models: u32) {
     lines_load(file, models);
@@ -3029,8 +3516,6 @@ unsafe fn ghost(i: u32) {
     }
     (*o).time = (*o).time + 1;
     let t = (*o).time;
-    let mut kind = 0;
-    let mut up = 0.0;
     if (*o).state == 1 {
         let n = (*o).m0;
         let f = FIELDERS + n as u32 * FIELDER;
@@ -3049,37 +3534,64 @@ unsafe fn ghost(i: u32) {
         let l = if l > 0.001 { l } else { 0.001 };
         (*o).x = x + 2.0 * s / l;
         (*o).z = z + 2.0 * c / l;
-        look(o, 0.0 - s / l, 0.0 - c / l, 0.0);
+        // he looks at him
+        (*o).turn = 0.0 - angle(0.0 - s / l, c / l) * DEGREES;
         (*o).state = 2;
         (*o).time = 0;
+        rest(o);
+        act(o, WAVE, 0.0);
         sound(SOUND_GHOST + i);
         knock(n, (*o).x, (*o).z);
     } else if (*o).state == 2 {
-        kind = if t & 16 == 0 { 0 } else { 1 };
-        up = 0.2 + 0.2 * sine(t as f32 * 0.15);
         if t >= 90 {
             (*o).state = 3;
             (*o).time = 0;
+            act(o, LEAVE, 0.0);
+        } else {
+            act(o, WAVE, ghost_time(WAVE, t));
         }
     } else {
-        kind = if t & 16 == 0 { 2 } else { 3 };
-        up = if t < 40 { 0.2 } else { 0.2 + (t - 40) as f32 * (t - 40) as f32 * 0.006 };
         if t >= 100 {
             (*o).state = 0;
             show(o, false);
             return;
         }
+        act(o, LEAVE, ghost_time(LEAVE, t));
     }
-    model(o, 1 + 4 * i + kind);
-    setTranslation(o, (*o).x, 0.0 - up, (*o).z);
+    model(o, 1 + i);
+    pose(o, 1 + i);
+    let (turned, up) = if (*o).state == 3 { (spin((*o).time, 0) * 0.1 - 20.0, spin((*o).time, 52) * 0.01 - 0.2) } else { (0.0, 0.0) };
+    setTranslation(o, (*o).x, 0.0 - 1.0 - up, (*o).z);
+    setRotation(o, 0.0, (*o).turn - turned, 0.0);
     show(o, true);
+}
+/// The time of an animation as its poses count it: 1.5 is halfway from the second to the third one. Waving takes 60 frames and begins again.
+unsafe fn ghost_time(clip: i32, t: i32) -> f32 {
+    let t = if clip == WAVE { t - 60 * whole(t, 60) } else { t };
+    let mut at = &raw const POSES as u32 + 22 * clip as u32;
+    let mut k = 0;
+    while t >= i16at(at + 2) {
+        at = at + 2;
+        k = k + 1;
+    }
+    k as f32 + (t - i16at(at)) as f32 / (i16at(at + 2) - i16at(at)) as f32
+}
+/// See `SPIN`. `which`: 0 how far he has turned, 52 how high he is.
+unsafe fn spin(t: i32, which: u32) -> f32 {
+    let k = whole(t, 4);
+    let m = &raw const SPIN as u32 + 2 * k as u32 + which;
+    i16at(m) as f32 + (i16at(m + 2) - i16at(m)) as f32 * (t - 4 * k) as f32 * 0.25
 }
 
 // ---- Daisy Cruiser ----
-// Day: objects 1 to 10 are tables. Models: table, three as it breaks.
+// Day: objects 1 to 10 are tables. Models: table, three that break, each for one table, and the pieces as they lie in the end, for all others.
 // Night: 1 to 4 Cheep Cheeps, then Blooper, two of his arms, the long arm, the waves. Models: Cheep Cheep (2), Blooper, an arm, the other arm, the
-// long arm, the waves. The middle four move smoothly, see `morph`.
+// long arm, the waves, Cheep Cheep (2 more). All of them move smoothly, see `pose`.
 const TABLES: u32 = 10;
+const BREAKING: i32 = 3;
+const LYING: u32 = 1 + BREAKING as u32;
+/// From this frame on the pieces lie still.
+const SETTLED: i32 = 62;
 /// The state of the game between the score and the first batter of a half inning.
 const VERSUS: u8 = 22;
 const FISH: u32 = 1;
@@ -3103,46 +3615,19 @@ fn table_place(way: i32, i: u32) -> (f32, f32) {
     };
     if i & 1 == 0 { (x, z) } else { (0.0 - x, z) }
 }
-/// A thing that moves smoothly: its points slide from pose to pose, one every five frames, and from the last one to the first. `n`: its number in the
-/// list, see `moving` in hazards.rs. `time`: a frame of its animation, 0 or more. What is drawn depends on it alone, so a replay shows the same.
-unsafe fn morph(n: u32, time: i32) {
-    let file = (*obj(0)).file as u32;
-    let list = (*obj(0)).list as u32;
-    let mut at = list + u32at(list + 4 * n);
-    let (mut pieces, poses) = (u32at(at), u32at(at + 4));
-    let k = whole(time, 5);
-    let part = (time - 5 * k) as f32 * 0.2;
-    let k = (k - whole(k, poses as i32) * poses as i32) as u32;
-    let next = if k + 1 == poses { 0 } else { k + 1 };
-    at = at + 8;
-    while pieces != 0 {
-        let (first, size) = (file + u32at(at), 6 * u32at(at + 4));
-        at = at + 8;
-        let (a, b) = (at + k * size, at + next * size);
-        let mut i = 0;
-        while i < size {
-            let x = i16at(a + i);
-            put16(first + i, x + ((i16at(b + i) - x) as f32 * part) as i32);
-            i = i + 2;
-        }
-        storeCache(first, size);
-        at = at + (poses * size + 3 >> 2 << 2);
-        pieces = pieces - 1;
-    }
-}
 unsafe fn ship_load(file: *mut u32, models: u32) {
     let me = obj(0);
     if (*me).spare == 0 {
+        pose_at(LYING, 0, SETTLED as f32 * 0.5);
         ship_new(3, true);
         return;
     }
     let mut i = 0;
     while i < 4 {
         (*obj(FISH + i)).shadow = 1;
+        model(obj(FISH + i), fish_model(i));
         i = i + 1;
     }
-    (*me).file = file as i32;
-    (*me).list = (file as u32 + *file.add(2 + 2 * models as usize)) as i32;
     let b = obj(BLOOPER);
     setScale(b, 1.8, 1.8, 1.8);
     let mut i = 0;
@@ -3150,15 +3635,42 @@ unsafe fn ship_load(file: *mut u32, models: u32) {
         model(obj(BLOOPER + i), 2 + i);
         i = i + 1;
     }
-    setScale(obj(WAVES), 1.3, 1.3, 1.3);
+    // which colours of the waves are not clear: those fade, the edges stay clear
+    let (list, count) = wave_colours();
+    let mut i = 0;
+    while i < count {
+        if u8at(list + 2 * i + 1) & 15 != 0 {
+            (*obj(WAVES)).m0 = (*obj(WAVES)).m0 | 1 << i as i32;
+        }
+        i = i + 1;
+    }
     ship_new(3, true);
+}
+/// Where the colours of the waves are, and how many: two bytes each, the last four bits say how strong. The game has made these addresses.
+unsafe fn wave_colours() -> (u32, u32) {
+    let file = u32at(&raw const (*obj(0)).then as u32);
+    let geometry = u32at(file + 4 * (3 + 2 * 6));
+    let colours = u32at(u32at(u32at(geometry + 0x10)) + 4);
+    (u32at(colours), i16at(colours + 4) as u32)
+}
+/// Draws the waves so strong, 0 to 15. `alpha` of an object does nothing with our models: the game uses it only for what it lights itself
+/// (`DOVARender`), and ours have their light in their colours.
+unsafe fn fade_waves(strong: u8) {
+    let (list, count) = wave_colours();
+    let mut i = 0;
+    while i < count {
+        if (*obj(WAVES)).m0 >> i as i32 & 1 != 0 {
+            let a = list + 2 * i + 1;
+            put8(a, u8at(a) & 0xF0 | strong);
+        }
+        i = i + 1;
+    }
+    storeCache(list, 2 * count);
+    show(obj(WAVES), strong != 0);
 }
 /// `what`: see `begin`. `first`: the first half inning of the match.
 unsafe fn ship_new(what: i32, first: bool) {
     let me = obj(0);
-    // 1: the long arm has hit in this play
-    (*me).m2 = 0;
-    (*me).m3 = 0;
     if (*me).spare == 0 {
         if what == 3 {
             let way = random(5);
@@ -3177,6 +3689,10 @@ unsafe fn ship_new(what: i32, first: bool) {
         }
         return;
     }
+    // the long arm may hit again, and stands in its place
+    (*me).m2 = 0;
+    (*me).m3 = 0;
+    (*obj(LONG_ARM)).m2 = 0;
     if what < 3 {
         return;
     }
@@ -3243,7 +3759,7 @@ unsafe extern "C" fn ship(me: *mut Obj) {
         return;
     }
     while i < 4 {
-        fish(obj(FISH + i));
+        fish(obj(FISH + i), fish_model(i));
         i = i + 1;
     }
     blooper(me);
@@ -3283,6 +3799,42 @@ unsafe fn lean(me: *mut Obj) {
         i = i + 1;
     }
 }
+/// A table breaks. It gets a model for itself that no other one has now: its number is in `m0`. Three within a second are rare enough, but for a
+/// fourth one the pieces of the first lie down at once.
+unsafe fn break_table(o: *mut Obj) {
+    let (mut free, mut longest, mut n) = (0, 0 - 1, 1);
+    while n <= BREAKING {
+        let (mut i, mut used) = (0, 0 - 1);
+        while i < TABLES {
+            let other = obj(1 + i);
+            if (*other).state == 1 && (*other).m0 == n {
+                used = (*other).time;
+            }
+            i = i + 1;
+        }
+        let used = if used < 0 { 1000 } else { used };
+        if used > longest {
+            longest = used;
+            free = n;
+        }
+        n = n + 1;
+    }
+    let mut i = 0;
+    while i < TABLES {
+        let other = obj(1 + i);
+        if (*other).state == 1 && (*other).m0 == free {
+            (*other).m0 = 0;
+            model(other, LYING);
+        }
+        i = i + 1;
+    }
+    (*o).state = 1;
+    (*o).time = 0;
+    (*o).m0 = free;
+    model(o, free as u32);
+    pose_at(free as u32, 0, 0.0);
+    sound(SOUND_TABLE);
+}
 /// Tables: 0 stands, 1 breaks, 2 gone.
 unsafe fn table(o: *mut Obj) {
     if (*o).state == 2 {
@@ -3291,7 +3843,14 @@ unsafe fn table(o: *mut Obj) {
     (*o).time = (*o).time + 1;
     let t = (*o).time;
     if (*o).state == 1 {
-        model(o, if t < 5 { 1 } else if t < 12 { 2 } else { 3 });
+        if t >= SETTLED {
+            (*o).m0 = 0;
+        }
+        let n = (*o).m0 as u32;
+        model(o, if n == 0 { LYING } else { n });
+        if n != 0 {
+            pose_at(n, 0, t as f32 * 0.5);
+        }
         show(o, t < 78 || t & 1 == 0);
         if t >= 108 {
             (*o).state = 2;
@@ -3306,15 +3865,15 @@ unsafe fn table(o: *mut Obj) {
         return;
     }
     let (x, z) = ((*o).x, (*o).z);
-    if near(x, z, 2.5) >= 0 {
-        (*o).state = 1;
-        (*o).time = 0;
-        sound(SOUND_TABLE);
-        return;
-    }
     let (dx, by, dz) = (f32at(BALL) - x, f32at(BALL + 4), f32at(BALL + 8) - z);
     let d = length(dx, 0.0, dz);
-    if (*o).pause > 0 || !ball_is_free() || d > 2.4 || by > 2.0 {
+    // a throw at the height of its top knocks it over, too, and goes on
+    let thrown = u8at(BALL_STATE) == 2;
+    if near(x, z, 2.5) >= 0 || thrown && d < 2.3 && by > 1.4 && by < 1.85 {
+        break_table(o);
+        return;
+    }
+    if (*o).pause > 0 || !ball_is_hit() || d > 2.4 || by > 2.0 {
         return;
     }
     let (vx, vy, vz) = (f32at(BALL_VX), f32at(BALL_VX + 4), f32at(BALL_VX + 8));
@@ -3335,11 +3894,18 @@ unsafe fn table(o: *mut Obj) {
     (*o).pause = 10;
     sound(SOUND_WOOD);
 }
-/// Cheep Cheeps on the deck: 1 flops about in its circle, 2 is gone with a puff.
-unsafe fn fish(o: *mut Obj) {
+/// The length of the Cheep Cheeps' only animation.
+const FLAP: f32 = 23.0;
+fn fish_model(i: u32) -> u32 { if i < 2 { i } else { 5 + i } }
+/// Cheep Cheeps on the deck: 1 flops about in its circle, 2 is gone with a puff. The fins flap all the time, whatever it does (0x80372830: half a
+/// unit per frame). Only while it is gone they stand still (0x8037281C), so then it is behind the others.
+unsafe fn fish(o: *mut Obj, n: u32) {
     if (*o).state == 0 {
         return;
     }
+    let flap = (*o).now + 0.5;
+    act(o, 0, if flap < FLAP { flap } else { flap - FLAP });
+    pose(o, n);
     (*o).time = (*o).time + 1;
     let t = (*o).time;
     if (*o).state == 2 {
@@ -3365,7 +3931,6 @@ unsafe fn fish(o: *mut Obj) {
         (*o).m2 = (((*o).m1 as f32 * 0.01 + r * cosine(a) - (*o).z) / air * 10000.0) as i32;
         setRotation(o, 0.0, random(360) as f32, 0.0);
     }
-    model(o, if t & 8 == 0 { 0 } else { 1 });
     place(o);
     show(o, true);
     if !live() {
@@ -3381,6 +3946,9 @@ unsafe fn fish(o: *mut Obj) {
         sound(SOUND_FISH);
     }
 }
+/// His long arm in the animation that sways, every ten units of its time: how far the ball of the hand is in front of the foot, and how high, in
+/// 0.1 m. From joint 33, which Super Sluggers takes, too (0x80645888).
+static ARM_HAND: [u16; 18] = [166, 392, 158, 410, 132, 447, 97, 479, 78, 492, 97, 479, 132, 447, 158, 410, 166, 392];
 /// Blooper: `m0` = 0 not there, 1 comes up, 2 leans on the ship, 3 is there, 4 lets go, 5 sinks. `m1` counts, `high` = his side, `was` = how far
 /// the ship leans, 0 to 1.
 unsafe fn blooper(me: *mut Obj) {
@@ -3390,6 +3958,7 @@ unsafe fn blooper(me: *mut Obj) {
     if state == 0 {
         let mut i = 0;
         while i < 5 {
+            rest(obj(BLOOPER + i));
             show(obj(BLOOPER + i), false);
             i = i + 1;
         }
@@ -3400,15 +3969,22 @@ unsafe fn blooper(me: *mut Obj) {
     }
     (*me).m1 = (*me).m1 + 1;
     let t = (*me).m1;
-    let (mut y, mut arms, mut go) = (0.0 - 10.0, 0.0 - 27.0, state);
+    let (mut y, mut go) = (0.0 - 10.0, state);
+    // the animations of the two arms, half a unit per frame: 3 comes up, 0 waves and comes down on the deck, 1 lies there, 2 goes. Of 1 Super
+    // Sluggers shows the first moment only. And of the long arm: 1 comes up, 0 sways. It goes as it comes, backwards: that is its animation 2
+    let half = t as f32 * 0.5;
+    let (mut clip, mut time) = (1, 0.0);
+    let (mut long, mut long_time) = (0, 0.0);
     if state == 1 {
         y = t as f32 / 120.0 * 50.0 - 60.0;
-        arms = 0.0 - 80.0;
+        (clip, time) = if t <= 100 { (3, half) } else { (0, (t - 100) as f32) };
+        (long, long_time) = (1, half);
         if t >= 120 {
             go = 2;
         }
     } else if state == 2 {
-        arms = between(t as f32 - 30.0, 0.0, 53.0) - 80.0;
+        // 70 frames less than there, see below. So they wave twice as fast, until they come down: that is 10 frames after the ship begins to lean
+        (clip, time) = (0, if t < 30 { (t + 20) as f32 } else { half + 35.0 });
         // sooner than in Super Sluggers, where it begins after 110 frames: all is done while the score is shown
         if t == 40 {
             sound(SOUND_LEAN);
@@ -3424,38 +4000,46 @@ unsafe fn blooper(me: *mut Obj) {
             sound(SOUND_WAVE);
         }
         (*me).was = between(1.0 - t as f32 / 70.0, 0.0, 1.0);
-        arms = 0.0 - 27.0 - between(t as f32 - 20.0, 0.0, 53.0);
+        (clip, time) = (2, half);
+        (long, long_time) = (1, 50.0 - half);
         if t >= 90 {
             go = 5;
         }
     } else if state == 5 {
-        arms = 0.0 - 80.0;
+        clip = 0 - 1;
+        (long, long_time) = (1, between(5.0 - half, 0.0, 5.0));
         y = 0.0 - 10.0 - t as f32 / 60.0 * 50.0;
         if t >= 60 {
             go = 0;
         }
     }
-    // he looks at home base
+    // he moves slower than the others, 0.3 units per frame (0x802DDC64), and is turned by 50 degrees (0x802DDD8C), so he looks past home base, into
+    // the field. Once he is up he stays at this height: all that moves then is his animation
     (*me)._more0 = (*me)._more0 + 1;
     let clock = (*me)._more0;
-    let sway = sine(clock as f32 * 0.05);
-    morph(0, clock);
-    afloat(me, b, 85.0 * side, 0.0 - y - sway, 132.0);
-    look(b, 0.0 - side * 0.541, 0.0 - 0.841, 0.0);
+    pose_at(2, 0, clock as f32 * 0.3);
+    afloat(me, b, 85.0 * side, 0.0 - y, 132.0);
+    setRotation(b, 0.0, 50.0 * side, 0.0);
     show(b, true);
     afloat(me, obj(WAVES), 85.0 * side, 7.5, 132.0);
-    setRotation(obj(WAVES), 0.0, clock as f32 * 0.5, 0.0);
-    show(obj(WAVES), true);
+    // they roll in 200 frames, are a little askew, and come and go with him
+    fade_waves(if state == 1 { whole(15 * t + 60, 120) as u8 } else if state == 5 { whole(15 * (60 - t) + 30, 60) as u8 } else { 15 });
+    pose_at(6, 0, clock as f32 * 0.5);
+    setRotation(obj(WAVES), 0.0, 0.0, 0.0 - 3.44 * side);
     let mut i = 0;
     while i < 2 {
         let o = obj(BLOOPER + 1 + i);
-        morph(1 + i, clock + 30 * i as i32);
-        afloat(me, o, 85.0 * side, 0.0 - arms, if i == 0 { 110.0 } else { 154.0 });
-        look(o, 0.0 - side, 0.0, 0.05 * sway);
-        show(o, arms > 0.0 - 79.0);
+        if clip >= 0 {
+            act(o, clip, time);
+            pose(o, 3 + i);
+        }
+        // each is turned away from the other one a little
+        afloat(me, o, 90.0 * side, 27.0, if i == 0 { 110.0 } else { 154.0 });
+        setRotation(o, 0.0, if i == 0 { 80.0 * side } else { 100.0 * side }, 0.0);
+        show(o, clip >= 0);
         i = i + 1;
     }
-    long_arm(me, arms);
+    long_arm(me, long, long_time);
     if go != state {
         (*me).m0 = go;
         (*me).m1 = 0;
@@ -3465,34 +4049,44 @@ unsafe fn blooper(me: *mut Obj) {
         putf(BALL_VX, f32at(BALL_VX) + side * (*me).was * 0.0004);
     }
 }
-/// The long arm hits a ball that comes near him in the air, once in a play: back to the infield. `m3` of object 0 counts.
-unsafe fn long_arm(me: *mut Obj, height: f32) {
+/// The long arm sways and always turns to the ball. Once in a play it hits a ball that comes near him in the air: back to the infield. Its hand
+/// needs 30 frames to the ball, it stays there until frame 100 and goes back in 30. In Super Sluggers it goes only 18 m towards the ball and
+/// often misses it. `m2` of object 0: it has hit, `m3`: for how long it is out. In the arm: `m0` how long it sways, `m1` the same for its foot,
+/// `m2` how far it is out, `x`, `high`, `z` the way.
+unsafe fn long_arm(me: *mut Obj, clip: i32, time: f32) {
     let o = obj(LONG_ARM);
     let side = (*me).high;
+    (*o).m0 = if clip != 0 || (*o).m0 >= 159 { 0 } else { (*o).m0 + 1 };
+    act(o, clip, if clip == 0 { (*o).m0 as f32 * 0.5 } else { time });
+    pose(o, 5);
+    let there = (*me).m0 == 3;
+    if there {
+        (*o).m1 = if (*o).m1 >= 599 { 0 } else { (*o).m1 + 1 };
+    }
     let (x, z) = (72.0 * side, 68.0);
     let (bx, by, bz) = (f32at(BALL), f32at(BALL + 4), f32at(BALL + 8));
-    let flies = live() && u8at(BALL_STATE) == 0 && i16at(BALL_RESULT) == 0;
-    let (dx, dz) = (x - bx, z - bz);
-    let far = length(dx, 0.0, dz);
-    let far = if far > 0.1 { far } else { 0.1 };
-    if (*me).m3 == 0 {
-        morph(3, 0);
-        afloat(me, o, x, 0.0 - height + 9.0, z);
-        look(o, 0.0 - side, 0.0, 0.0);
-        show(o, height > 0.0 - 79.0);
-        if (*me).m0 == 3 && flies && (*me).m2 == 0 && length(bx, 0.0, bz) > 45.0 && by > 0.0 && by < 50.0 && far < 38.0 {
-            (*me).m3 = 1;
-        }
-        return;
-    }
+    let flies = there && live() && u8at(BALL_STATE) == 0 && i16at(BALL_RESULT) == 0;
+    // its hand hangs over to one side of the model
+    let turn = angle(bx - x, z - bz);
+    setRotation(o, 0.0, 0.0 - turn * DEGREES - 90.0, 0.0);
+    let foot = z - 5.0 * sine((*o).m1 as f32 * 0.010472);
     let t = (*me).m3 + 1;
-    (*me).m3 = if t >= 70 { 0 } else { t };
-    if t <= 30 {
-        // his hand comes to the ball: it is 54 m in front of his arm's foot and 20 m above it
-        (*o).x = bx + dx / far * 52.0;
-        (*o).y = by - 20.0;
-        (*o).z = bz + dz / far * 52.0;
-        (*o).turn = angle(dx / far, dz / far);
+    if t > 1 {
+        (*me).m3 = t;
+        (*o).m2 = if t < 30 { t } else { 30 };
+        if t <= 30 && flies {
+            let k = whole((*o).m0, 20) as u32;
+            let p = ((*o).m0 - 20 * k as i32) as f32 * 0.05;
+            let m = &raw const ARM_HAND as u32 + 4 * k;
+            let ahead = (i16at(m) as f32 + (i16at(m + 4) - i16at(m)) as f32 * p) * 0.1;
+            let high = (i16at(m + 2) as f32 + (i16at(m + 6) - i16at(m + 2)) as f32 * p) * 0.1;
+            let (s, c) = (sine(turn), 0.0 - cosine(turn));
+            // the arm does not lean with the ship, see `afloat`. And the hand is 6.6 m beside its foot
+            let a = askew(me);
+            (*o).x = bx * cosine(a) + by * sine(a) - s * ahead - c * 6.6 - x;
+            (*o).high = by * cosine(a) - bx * sine(a) - high + 36.0;
+            (*o).z = bz - c * ahead + s * 6.6 - foot;
+        }
         if t == 30 && flies {
             (*me).m2 = 1;
             let (vx, vy, vz) = (f32at(BALL_VX), f32at(BALL_VX + 4), f32at(BALL_VX + 8));
@@ -3502,10 +4096,17 @@ unsafe fn long_arm(me: *mut Obj, height: f32) {
             send_ball(0.0 - bx * k, 0.0 - by * k, (40.0 - bz) * k);
             sound(SOUND_HAND);
         }
+        if t >= 100 {
+            (*me).m2 = 1;
+            (*me).m3 = 0;
+        }
+    } else if (*o).m2 > 0 {
+        (*o).m2 = (*o).m2 - 1;
+    } else if flies && (*me).m2 == 0 && length(bx, 0.0, bz) > 45.0 && by > 0.0 && by < 50.0 && length(x - bx, 0.0, z - bz) < 38.0 {
+        (*me).m3 = 1;
     }
-    morph(3, if t < 60 { t } else { 0 });
-    setTranslation(o, (*o).x, 0.0 - (*o).y, (*o).z);
-    look(o, 0.0 - sine((*o).turn), 0.0 - cosine((*o).turn), 0.0);
+    let out = (*o).m2 as f32 / 30.0;
+    afloat(me, o, x + (*o).x * out, 36.0 - (*o).high * out, foot + (*o).z * out);
     show(o, true);
 }
 
@@ -3515,6 +4116,8 @@ const SOUND_BOUNCE: u32 = 0x3000;
 const SOUND_SHATTER: u32 = 0x3001;
 const SOUND_RING: u32 = 0x3002;
 const SOUND_LIGHTS: u32 = 0x3003;
+const SOUND_SEARCH: u32 = 0x3004;
+const SOUND_FOUND: u32 = 0x3005;
 
 const SOUND_WATER: u32 = 0x3000;
 const SOUND_SPLASH: u32 = 0x3001;
