@@ -19,6 +19,9 @@ const SHARED: usize = 6;
 
 /// His head, from the front.
 fn head(job: &Job) -> Res<Picture> {
+    if let Some(m) = job.mii()? {
+        return Ok(m.icon(CELL[0], CELL[1])); // the sheet has none for them: Super Sluggers draws them too
+    }
     let missing = || Fail::Fault("the heads in Super Sluggers' menu are at another place than expected".into());
     let c = job.folder.checked_sub(18 + SHARED).ok_or_else(missing)?;
     let b = job.sluggers.file(HEADS.0, HEADS.1)?;
@@ -188,6 +191,12 @@ fn letters(b: &[u8]) -> HashMap<char, Ink> {
             })
             .collect(),
     ); // no stock name has one
+    if let Some(g) = out.get(&'G').filter(|_| !out.contains_key(&'O')) {
+        // nor this one: the left half of a G, and the same mirrored
+        let half = g[0].len().div_ceil(2);
+        let round = g.iter().map(|r| r[..half].iter().chain(r[..g[0].len() - half].iter().rev()).copied().collect()).collect();
+        out.insert('O', round);
+    }
     out
 }
 fn write_name(name: &str, font: &HashMap<char, Ink>) -> Res<Ink> {

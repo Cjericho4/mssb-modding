@@ -3,6 +3,7 @@ use crate::baseball;
 use crate::clips::{self, Clip, Game};
 use crate::fail::*;
 use crate::gpc;
+use crate::mii;
 use crate::num::*;
 use crate::sluggers::{self, Model, Picture};
 use serde_json::Value;
@@ -10,7 +11,7 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-pub const RECIPES: [(&str, &str); 17] = [
+pub const RECIPES: [(&str, &str); 29] = [
     ("funky", include_str!("../data/recipes/funky.json")),
     ("kritter", include_str!("../data/recipes/kritter.json")),
     ("blue_kritter", include_str!("../data/recipes/blue_kritter.json")),
@@ -23,6 +24,18 @@ pub const RECIPES: [(&str, &str); 17] = [
     ("king_k_rool", include_str!("../data/recipes/king_k_rool.json")),
     ("blooper", include_str!("../data/recipes/blooper.json")),
     ("wiggler", include_str!("../data/recipes/wiggler.json")),
+    ("red_mii", include_str!("../data/recipes/red_mii.json")),
+    ("orange_mii", include_str!("../data/recipes/orange_mii.json")),
+    ("yellow_mii", include_str!("../data/recipes/yellow_mii.json")),
+    ("light_green_mii", include_str!("../data/recipes/light_green_mii.json")),
+    ("green_mii", include_str!("../data/recipes/green_mii.json")),
+    ("blue_mii", include_str!("../data/recipes/blue_mii.json")),
+    ("light_blue_mii", include_str!("../data/recipes/light_blue_mii.json")),
+    ("pink_mii", include_str!("../data/recipes/pink_mii.json")),
+    ("purple_mii", include_str!("../data/recipes/purple_mii.json")),
+    ("brown_mii", include_str!("../data/recipes/brown_mii.json")),
+    ("white_mii", include_str!("../data/recipes/white_mii.json")),
+    ("black_mii", include_str!("../data/recipes/black_mii.json")),
     ("red_yoshi", include_str!("../data/recipes/red_yoshi.json")),
     ("blue_yoshi", include_str!("../data/recipes/blue_yoshi.json")),
     ("yellow_yoshi", include_str!("../data/recipes/yellow_yoshi.json")),
@@ -50,6 +63,7 @@ pub struct Job<'a> {
     clips: Kept<usize, Vec<Clip>>,
     bodies: Kept<(usize, usize), Vec<u8>>,
     pub near: OnceCell<Vec<u8>>,
+    head: OnceCell<Option<Rc<mii::Head>>>,
 }
 fn kept<K: std::hash::Hash + Eq + Copy, T>(m: &Kept<K, T>, k: K, make: impl FnOnce() -> Res<T>) -> Res<Rc<T>> {
     if let Some(v) = m.borrow().get(&k) {
@@ -69,6 +83,7 @@ impl<'a> Job<'a> {
             c = recipe(like);
             c["name"] = own["name"].clone();
             c["route"] = own["route"].clone();
+            c["mii"] = own["mii"].clone();
         }
         let num = |v: &Value| v.as_u64().unwrap() as usize;
         let base = num(&own["base"]);
@@ -85,6 +100,7 @@ impl<'a> Job<'a> {
             clips: Kept::default(),
             bodies: Kept::default(),
             near: OnceCell::new(),
+            head: OnceCell::new(),
         }
     }
     /// A model of Super Sluggers.
@@ -105,11 +121,26 @@ impl<'a> Job<'a> {
     pub fn stock(&self, c: usize, t: usize) -> Res<Rc<Vec<u8>>> {
         kept(&self.bodies, (c, t), || self.baseball.file(self.baseball.entry(c, t)))
     }
+    /// The head of a Mii: his recipe says which of the ready-made ones.
+    pub fn mii(&self) -> Res<Option<Rc<mii::Head>>> {
+        if self.head.get().is_none() {
+            let made = match self.c["mii"].as_u64() {
+                Some(n) => Some(Rc::new(mii::head(&mii::Mii::ready(self.sluggers, n as usize)?, self.sluggers)?)),
+                None => None,
+            };
+            let _ = self.head.set(made);
+        }
+        Ok(self.head.get().cloned().flatten())
+    }
     pub fn hand(&self, k: usize) -> Res<gpc::HandFile> {
         gpc::read_hand(&self.baseball.file(self.baseball.hand_entry(self.pattern, k))?)
     }
     /// Full-size picture of the near model, the bat or the glove.
     pub fn picture(&self, folder: usize, file: &str, i: usize) -> Res<Picture> {
+        if file == "mii" {
+            let head = self.mii()?.ok_or_else(|| Fail::Fault("a picture of a Mii, but no Mii".into()))?;
+            return Ok(if i == 0 { head.picture.clone() } else { head.line.clone() });
+        }
         let f = match file {
             "near" => 0,
             "bat" => 2,

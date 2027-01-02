@@ -623,6 +623,31 @@ fn tiny_kong(job: &Job) -> Res<Table> {
     t.field.insert(41, one(6, 40, 20.0)); // the base cannot climb and has only a still pose here
     Ok(t)
 }
+/// Both bodies of the Miis have clips of their own for batting and throwing, so the moments are measured.
+fn mii(job: &Job) -> Res<Table> {
+    let rig = Rig::sluggers(&*job.own(0)?);
+    let hand = rig.ix(25);
+    let clips = [(6, 21), (6, 22), (6, 23), (9, 3), (9, 6)].map(|(f, c)| job.clips(f).map(|l| peak(&rig, hand, &l[c])));
+    let [throw, long, lob, charge, quick] = clips;
+    let mut t = retimed(job, Own { swing: 3.0, swipe: 3.0, throw: throw?, long: long?, lob: lob?, charge: charge?, quick: quick?, down: 12.0, walls: false })?;
+    // every other character has two clips more here: a jump for the captain, and standing after it. These are what he does after a good play
+    t.show.insert(1, one(8, 10, 60.0));
+    t.show.insert(2, round_(8, 11));
+    // file 12 is another one here, too: 22 clips, half of them lying, made for other places than the menus
+    let (f, c) = idle(job);
+    for k in [0, 6, 9] {
+        t.show.insert(k, round_(f, c));
+    }
+    t.field.insert(34, fill(None, true, vec![own(6, 6, &[])], "no run with the arms out in front; the normal run"));
+    let wait = vec![own(9, 4, &[(0.0, 0.0), (35.0, 35.0)]), faded(9, 4, 1.0, &[(35.0, 0.0), (70.0, 35.0)])];
+    t.pitch.insert(8, fill(70.0, false, wait, "no stretch; his waiting clip, twice"));
+    Ok(t)
+}
+
+/// The clip in which he just stands.
+pub fn idle(job: &Job) -> (usize, usize) {
+    if job.c["clips"]["table"] == "mii" { (8, 9) } else { (12, 0) }
+}
 
 /// The finished table of a character: per animation file, what fills each clip.
 pub fn table(job: &Job) -> Res<BTreeMap<usize, Bank>> {
@@ -636,6 +661,7 @@ pub fn table(job: &Job) -> Res<BTreeMap<usize, Bank>> {
         "wiggler" => wiggler(job)?,
         "king_k_rool" => king_k_rool(job)?,
         "tiny_kong" => tiny_kong(job)?,
+        "mii" => mii(job)?,
         n => return fault(format!("no table {n}")),
     };
     let e = stretch(job, &t.pitch[&8])?;

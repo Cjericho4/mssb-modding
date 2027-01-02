@@ -15,7 +15,7 @@ use std::process::ExitCode;
 const HELP: &str = "MSSB + Sluggers DLC
 
 Takes characters out of your own Mario Super Sluggers disc (Wii, USA), as files for Blender with their sounds,
-and adds 17 of them to your own Mario Superstar Baseball (GameCube, USA) for Project Rio, with a stadium if you like.
+and adds 17 of them and 12 Miis to your own Mario Superstar Baseball (GameCube, USA) for Project Rio, with a stadium if you like.
 Both discs are only read. Only the window goes online, to ask GitHub for other versions of this program. With --no-updates it does not.
 With --own-list the window shows a list of its own for choosing files, not the one of the system.
 
@@ -35,7 +35,7 @@ In the commands, \"sluggers-characters\" stands for this program file, which you
   sounds  SLUGGERS WHO [WHO ...]            only the sounds, as .wav files to hear or edit. Same places and names as with \"export\"
              --out FOLDER                   default: sluggers_characters
              --jobs N                       characters at a time
-  build   MSSB SLUGGERS                     make the mod for Project Rio: all 17 characters and all ten stadiums. Everybody
+  build   MSSB SLUGGERS                     make the mod for Project Rio: all characters and all ten stadiums. Everybody
                                             with this version gets the same match code. Who can be picked twice is a setting
                                             in the game: \"Mods\" in the main menu. The order of the discs does not matter
              --out FOLDER                   default: custom_characters

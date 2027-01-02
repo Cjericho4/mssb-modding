@@ -127,6 +127,8 @@ impl Layout {
 pub struct Tex {
     pub w: usize,
     pub h: usize,
+    /// The console's number for how the pixels are stored: 14 packed, 2 grey and how solid, four bits each.
+    pub kind: usize,
     pub data: Vec<u8>,
 }
 #[derive(Clone, Debug, Default)]
@@ -411,7 +413,7 @@ pub fn write_pictures(list: &[Tex]) -> Vec<u8> {
         let from = o.align(32);
         o.bytes(&t.data);
         let mut h = Out::default();
-        h.w(from).w(0).h(t.h).h(t.w).w(0x01010101).w(0).w(14).zeros(8);
+        h.w(from).w(0).h(t.h).h(t.w).w(0x01010101).w(0).w(t.kind).zeros(8);
         o.put(table + 0x20 * i, &h.0);
     }
     o.0

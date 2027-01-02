@@ -20,6 +20,7 @@
   {"at": "80021638", "original": "7C601A14", "call": "sound_menu"},
   {"at": "80021848", "original": "38C00000", "call": "sound_file"},
   {"at": "800C836C", "original": "9421FFE0", "call": "sound_start"},
+  {"at": "806F2D68", "original": "9421FFE0", "guard": ["806F2D6C", "7C0802A6"], "call": "sound_practice"},
   {"at": "806CC6C0", "original": "2C030002", "guard": ["806CC6C4", "40820030"], "call": "sound_contact"},
   {"at": "806CF2B4", "original": "9421FFF0", "guard": ["806CF2B8", "7C0802A6"], "call": "sound_voice"}
  ]

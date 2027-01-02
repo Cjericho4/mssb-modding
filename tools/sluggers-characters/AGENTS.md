@@ -3,7 +3,7 @@
 You are helping your human with characters from their own copy of Mario Super Sluggers (Wii, USA). One program does two jobs:
 
 - **Export:** a character as a `.glb` file for Blender, with his sounds as `.wav` files. Or only the sounds.
-- **Mod:** 17 characters added to Mario Superstar Baseball (GameCube, USA) for Project Rio.
+- **Mod:** 17 characters and 12 Miis added to Mario Superstar Baseball (GameCube, USA) for Project Rio.
 
 This file is complete: you do not need the web. `sluggers-characters agent-guide` prints it.
 
@@ -115,13 +115,13 @@ How to put edited sounds into the mod: step 4c, `--edited-sounds`.
 sluggers-characters build "MSSB.iso" "SLUGGERS.iso" --out "MOD" --json
 ```
 
-The two discs may be given in either order. Options: `--edited-sounds FOLDER` (see below), `--dolphin-tool PATH`, `--jobs N`. The mod always has all 17 characters and all ten stadiums; the options that left something out are gone since 2.0.0. It takes about 1.5 minutes on 6 processor cores, 0.8 GB of memory and 205 MB of disk space. Too little space is refused with exit code 4 before the work starts.
+The two discs may be given in either order. Options: `--edited-sounds FOLDER` (see below), `--dolphin-tool PATH`, `--jobs N`. The mod always has all 17 characters, 12 Miis and all ten stadiums; the options that left something out are gone since 2.0.0. It takes about 1.5 minutes on 6 processor cores, 0.8 GB of memory and 205 MB of disk space. Too little space is refused with exit code 4 before the work starts.
 
 ```
-{"ok": true, "folder": "MOD", "match_code": "73AC4A1C", "characters": [...], "new_hitboxes": true, "own_voices": true, "edited_sounds": [], "notes": [], "differs_from_reference": [], "warnings": [], "exit_code": 0}
+{"ok": true, "folder": "MOD", "match_code": "B2834595", "characters": [...], "new_hitboxes": true, "own_voices": true, "edited_sounds": [], "notes": [], "differs_from_reference": [], "warnings": [], "exit_code": 0}
 ```
 
-Version 2.1.2 gives `73AC4A1C`, unless edited sounds are used. Mods of older versions do not play together with it: everybody has to build again. `warnings` names a Gecko code in Rio that would stop the game: tell your human.
+Version 2.2.0 gives `B2834595`, unless edited sounds are used. Mods of older versions do not play together with it: everybody has to build again. `warnings` names a Gecko code in Rio that would stop the game: tell your human.
 
 If `differs_from_reference` is not empty, this computer got other results than the makers of the program. Playing alone is fine. Report it, and do not use it online unless the match codes are equal.
 
@@ -139,7 +139,7 @@ The answer has `stadiums` (their names) and `stadium_qualities`: for each, how c
 - Online, everybody needs the same edited file. The same edit made twice is not enough: two sound programs, or two versions of one, give different samples and another match code. A voice that your human recorded may be sent to friends as a file. Sounds from the game may not, edited or not (rule 3): they are only for playing alone or at the same computer, and for online games everybody builds without them.
 - Do not fetch sounds from the web for this. Use only sounds from your human's own discs, or others that they may use.
 
-**5. Put it into Rio.** Your human does this in Rio's window: Options, Configuration, Paths, Add, the folder `MOD`. Do not edit Rio's settings files, and do not copy anything into Rio's folders: the mod works from its own folder. The new entry has the maker "with ...". On the team screen, X shows the second page and L changes the colour of Kritter and Yoshi.
+**5. Put it into Rio.** Your human does this in Rio's window: Options, Configuration, Paths, Add, the folder `MOD`. Do not edit Rio's settings files, and do not copy anything into Rio's folders: the mod works from its own folder. The new entry has the maker "with ...". On the team screen, X shows the second page and L changes the colour of Kritter, Yoshi and Mii.
 
 **6. Check later**
 
@@ -199,4 +199,4 @@ Rio must be closed. It deletes only the four files that `build` made; `left` nam
 - The hand is not a child of the forearm. It ends a separate twist chain that starts at the collar.
 - Up to five joints per point, so `JOINTS_1` and `WEIGHTS_1` may be present.
 - In the `.json`, `name_is_a_guess: true` marks clip names that are guesses. Do not state them as facts.
-- Not exported: facial expressions, the highlight layer as a material, Miis, music and announcers.
+- Not exported: facial expressions, the highlight layer as a material, Miis (they are only in the mod), music and announcers.

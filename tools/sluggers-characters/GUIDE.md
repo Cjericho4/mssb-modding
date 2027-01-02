@@ -3,7 +3,7 @@
 **MSSB + Sluggers DLC** does two things with your own discs:
 
 - **Export for Blender:** any of the 77 characters, with bones, textures, animations and his sounds. Or only the sounds.
-- **Build the mod:** 17 characters, with their own voices, on a second page of the team screen in Mario Superstar Baseball, for Project Rio. Nobody is replaced. The ten stadiums of Super Sluggers come along on pages of their own, with their music, nights and hazards.
+- **Build the mod:** 17 characters with their own voices, and Miis in 12 colours, on a second page of the team screen in Mario Superstar Baseball, for Project Rio. Nobody is replaced. The ten stadiums of Super Sluggers come along on pages of their own, with their music, nights and hazards.
 
 The program contains no game files. It reads your discs and never changes them. **What it writes contains Nintendo's work and is for your own use. Do not share or upload it.** Your friends make their own.
 
@@ -30,7 +30,7 @@ Start `MSSB + Sluggers DLC` (up to version 1.0: `sluggers-characters`). Its wind
 Windows and macOS may warn that they do not know the program, because it is not signed. On Windows: *More info*, *Run anyway*. On a Mac: right-click it, *Open*; if that is refused, *System Settings, Privacy & Security, Open Anyway*.
 
 1. **Choose your discs.** The files that the program uses from them are checked byte by byte. If they were changed, or it is another version, it refuses and says why. A Wii disc image that only Dolphin can open is an exception: "Looks right" means only that it is the right game. Whether DolphinTool can open it, and whether its files are unchanged, shows when you export or build. The same is true for `check` in a terminal. If there is no DolphinTool at all, both say so at once.
-2. **For Blender, choose characters.** The mod always has all 17 new characters and all ten stadiums.
+2. **For Blender, choose characters.** The mod always has all 17 new characters, all 12 Miis and all ten stadiums.
 3. Press **Export for Blender**, **Only the sounds** or **Build the mod**.
 
 The exports take seconds, the mod a few minutes. The sounds always come along; *With the sounds* is ticked at the start. Take the tick away if you want the models alone.
@@ -163,6 +163,7 @@ Files that you did not change, or that are missing, give the original sound. If 
 | Character | Timing and cameras of |
 |---|---|
 | Funky Kong, Wiggler, Kritter and his three colours | Donkey Kong |
+| all Miis | Mario |
 | Baby DK, Baby Daisy | Baby Mario |
 | Baby Peach | Baby Luigi |
 | Tiny Kong | Daisy |
@@ -172,6 +173,7 @@ Files that you did not change, or that are missing, give the original sound. If 
 
 Bodies, hands, bats, gloves, animations and voices are their own, from Super Sluggers. The coloured Yoshis are the older game's Yoshi in the colours of Super Sluggers. Where Super Sluggers has no fitting animation (the lead-off walk, the long trophy scene, for some the wall climb), the character moves like the one he is based on.
 
+**Miis:** 12 of them, one for each shirt colour, on one square; **L** changes the colour. They are the ready-made Miis of Super Sluggers, so each face comes twice. Their heads are put together from the parts on your disc, and so are their pictures. Boys bat right, girls left, and all of them throw right. A Mii gets on well with everybody of his colour, a red one with Mario and the red Yoshi, and each has numbers of his own with the other colours. They have no voice, as in Super Sluggers.
 
 ### Stadiums
 
@@ -210,13 +212,13 @@ All ten stadiums of Super Sluggers are in the mod. Building took a minute and a 
 
 | Choice | New characters | Characters of Superstar Baseball |
 |---|---|---|
-| MSSB (at the start) | one colour: one Kritter, one coloured Yoshi | one colour |
+| MSSB (at the start) | one colour: one Kritter, one coloured Yoshi, one Mii | one colour |
 | Hybrid | every colour once | one colour |
 | MSS | every colour once | every colour once: Toads, Bros, Nokis, Piantas, Koopas, Paratroopas, Magikoopas, Shy Guys, Dry Bones |
 
 **Yoshis are Variants of Captain Yoshi** only counts with *MSSB*. *No* (at the start): captain Yoshi and the coloured Yoshis are two characters, so he and one of them can be picked. *Yes*: only one of them all.
 
-**Duplicates and Variants Have Chemistry:** *No* (at the start): as in the older game, a character and his other colours are neutral to each other. *Yes*: they have good chemistry, and so has a character with himself if you play with duplicates. It is what Project Rio's Gecko code of that name does, and it counts for the new characters too: the Kritters with each other, and the coloured Yoshis with each other and with captain Yoshi, whatever you chose above. You do not need the Gecko code then. If it is on anyway, the new characters follow it, also with *No*.
+**Duplicates and Variants Have Chemistry:** *No* (at the start): as in the older game, a character and his other colours are neutral to each other. *Yes*: they have good chemistry, and so has a character with himself if you play with duplicates. It is what Project Rio's Gecko code of that name does, and it counts for the new characters too: the Kritters with each other, and the coloured Yoshis with each other and with captain Yoshi, whatever you chose above. Miis of different colours are not variants of each other here: only a Mii with another of the same colour changes, and two colours keep the numbers they have. You do not need the Gecko code then. If it is on anyway, the new characters follow it, also with *No*.
 
 - With *MSS*, a square stays open until all its colours are taken. Its picture stays the same; the name and the numbers beside it show the colour you get. **L** goes to the next free one, also on a character who is already in the team.
 - *Random* follows this setting. It takes the new characters too, and any colour that may still be picked. As in the older game it fills a team in one of three ways: by chemistry with the captain, two of each class, or anybody.
@@ -227,14 +229,16 @@ All ten stadiums of Super Sluggers are in the mod. Building took a minute and a 
 
 1. In Rio: *Options, Configuration, Paths, Add*, and choose the folder that the program shows at the end.
 2. The game list has a second *Mario Superstar Baseball*. Its maker says "with ...". Start that one.
-3. On the team screen press **X** for the second page. **L** changes the colour of Kritter and Yoshi.
+3. On the team screen press **X** for the second page. **L** changes the colour of Kritter, Yoshi and Mii.
 4. On *Select Ball Park* press **Down** for the new stadiums.
 5. **Mods** in the main menu has the settings, see part 5.
+6. **Practice:** in *Free Play* press **Z** where you choose a character. There, **X** changes the hands as before, and **L** the colour. The new characters have their own numbers, hitboxes and voices there too. The lessons keep their own characters.
 
 The normal entry still starts the normal game.
 
-**With friends:** everybody builds from their own discs with the same version. The mod is always the same then, and so is the **match code** that the program shows: `73AC4A1C` for version 2.1.2. Only edited sounds make another one, and then everybody needs the same ones, see part 4.
+**With friends:** everybody builds from their own discs with the same version. The mod is always the same then, and so is the **match code** that the program shows: `B2834595` for version 2.2.0. Only edited sounds make another one, and then everybody needs the same ones, see part 4.
 
+**Version 2.2 does not play together with 2.1,** because the Miis are new. Everybody has to build again.
 
 **Version 2.1 does not play together with 2.0,** because *Random* and several hazards work in another way. Everybody has to build again.
 
@@ -255,7 +259,7 @@ The folder and the place of the disc may be different on each computer.
 1. **Host the right game.** Rio's window for hosting shows both games with the same name, *Mario Superstar Baseball (GYQE01)*, and not the maker. The easy way: before you host, take the folder of the normal game out of Rio's *Paths*, so that only the one with the new characters is left. Do not move or delete the disc image itself. Choose *No Game Mode*, without *Public Match*.
 2. In the lobby, everybody must have *OK* under *Game Status*. **"Wrong hash"** means that this player has another mod, or none, or that you hosted the normal game. Do not start then. Compare the match codes.
 3. **Check it on the team screen.** If X does not open a second page, it is the normal game. Stop and host again.
-4. A new character can only be on one team, like everybody else. Two colours of Kritter or Yoshi can be on different teams.
+4. A new character can only be on one team, like everybody else. Two colours of Kritter, Yoshi or Mii can be on different teams.
 
 **Hitboxes:** each new character except the Yoshis has his own hitbox.
 
@@ -269,7 +273,7 @@ Batting, pitching, speed, chemistry and hitboxes are in one readable file. This 
 sluggers-characters numbers my_numbers.json
 ```
 
-They are the same for everybody. Character stats, chemistry and hitboxes by clutch, used with permission. Only the body heights and the numbers for being hit by a pitch are ours. The file says for every character what comes from whom.
+They are the same for everybody. Character stats, chemistry and hitboxes by clutch, used with permission. Only the body heights and the numbers for being hit by a pitch are ours; the Miis have Mario's. The file says for every character what comes from whom.
 
 `sluggers-characters --help` lists everything else that works without the window.
 

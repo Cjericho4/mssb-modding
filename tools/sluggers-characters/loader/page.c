@@ -8,7 +8,7 @@
  * match, the statistics) nobody ever sees a stand-in.
  *
  * Words: a "custom" is a new character. His "base" is the original character whose place he takes. His "mark" is his number
- * in this mod, from 1 up to 19. "Stock" means as in the original game. A "scope" is the time in which stand-ins are in
+ * in this mod, from 1 up to 32. "Stock" means as in the original game. A "scope" is the time in which stand-ins are in
  * place. "Rio" is the emulator Project Rio.
  *
  * Rules for this file: the code runs from an address that is not known when it is compiled. So no static variables, no
@@ -24,13 +24,13 @@ typedef int s32;
 #define U16(a)     (*(volatile u16*)(a))
 #define S16(a)     (*(volatile s16*)(a))
 #define U32(a)     (*(volatile u32*)(a))
-#define MAXC       20
+#define MAXC       33 /* 32 and one, because the marks begin with 1 */
 #define MAXG       8 /* colour groups: several customs on one square, L changes the colour */
-#define STATE_SIZE 0x1400
+#define STATE_SIZE 0x1E00
 typedef struct {
     u32 magic, n, glue, lib, state, def, art, pages;
 } Tab;
-/* One per new character, 0xC0 bytes, written by the program (app/src/pack.rs). */
+/* One per new character, 0xD0 bytes, written by the program (app/src/pack.rs). */
 typedef struct {
     u8 base, cell, page, npatch;
     u8 cap;                                      /* chemistry taken from the base is at most this */
@@ -39,11 +39,12 @@ typedef struct {
     u8 rule;                                     /* 1 = "each": every colour can be picked once */
     u32 art;                                     /* offset of his pictures: 0 head, 1 name, 2 face */
     u16 tHead, tName, tGrid, tHud, tSmall, pad2; /* numbers of the base's pictures in the game's picture files */
-    u8 pad3[8];
+    u8 kin;                                      /* like group, but only colours that are variants: not the Miis. loader/menu reads it */
+    u8 pad3[7];
     u8 patch[80]; /* pairs: offset in the row of numbers, value */
     u8 chem[54];  /* with the original characters. 255 = as the base */
-    u8 pair[20];  /* with the new ones. 255 = as the base */
-    u8 pad4[6];
+    u8 pair[32];  /* with the new ones. 255 = as the base */
+    u8 pad4[10];
 } Def;
 typedef struct {
     u8 init, depth, active, page;
@@ -61,6 +62,10 @@ typedef struct {
     u8 gsel[MAXG + 1]; /* the colour that each group shows, as a mark. One for both players, as the game's own groups */
     u8 lpress, zero;
     u8 picked; /* who has just been picked, for sound.c */
+    /* Practice Mode. prac: the new character who is under the cursor or chosen there, a mark. pnew: it has just changed. prowOf, prow: his
+     * base's row of numbers, while his own are in the table. voice, load: see sound_practice() */
+    u8 prac, pnew, prowOf, voice[2], load;
+    u8 prow[0xA0];
 } State;
 /* Places in the game's memory. */
 #define NONE            0xFF
@@ -95,6 +100,17 @@ static int screen(void) {
 static u32 hiLo(u32 a, u32 b) { return (U16(a + 2) << 16) + S16(b + 2); }
 static u32 cssWork(void) { return hiLo(0x8064F6C4, 0x8064F6C8); }
 static u32 menuCursors(void) { return hiLo(0x8064D448, 0x8064D450); }
+/* Practice Mode. Free Play has a grid of characters too, drawn and moved by the same functions as the team screen, but it belongs to game.rel
+ * and nobody wears a stand-in there: there is one pick, and `prac` says who it is. */
+#define PRACTICE    0x80895FD4                     /* g_Practice */
+#define PSLOT(p)    (0x8089809C + (p) * 9)         /* g_Minigame.selectSlots: +0 who is wanted, +2 who is loaded */
+#define PHAND(p)    (0x808980CB + (p))             /* glove * 2 + bat, 0 = right */
+#define PWAIT(p)    (0x80898086 + (p) * 2)         /* frames since the pick changed */
+#define PLOADING    S8(0x808980C0)                 /* -1 = no character is being loaded */
+#define PAGE_BUTTON (practice() ? 0x10 : 0x400)    /* Z, because X is the hand there. X on the team screen */
+static int practice(void) { return U16(0x800E877C) == 5 && U8(0x800E8703) == 2; }
+static int practiceGrid(void) { return practice() && U8(PRACTICE + 0x198) == 6 && U8(PRACTICE + 0x195) - 1u < 3u && U8(0x80892AAD) == 10; }
+static int onGrid(void) { return screen() == 10 || practiceGrid(); }
 static void copy(u32 d, u32 s, int n) {
     while (n-- > 0) {
         U8(d) = U8(s);
@@ -239,7 +255,7 @@ static void swapIn(Tab* tab) {
                 if (pickMark(tab, t, i) == k || rowMark(tab, t, i) == k) need = 1;
         if (css)
             for (t = 0; t < 2; t++)
-                if (s->gridMark[t] == k || s->prevMark[t] == k || U8(w + 0x4D + t) == 100 + k) need = 1;
+                if (s->gridMark[t] == k || s->prevMark[t] == k || U8(w + 0x4D + t) == 64 + k) need = 1;
         if (!need) continue;
         for (i = 0; i < 65; i++) {
             id = nextFree(i, css && s->kind == 0 ? (U32(0x803CBEEC) >> 4) % 11 : 0);
@@ -296,7 +312,7 @@ static void swapIn(Tab* tab) {
             if (k && s->sid[k] != NONE) S32_(c + 0x20 + t * 4) = s->sid[k];
             k = s->prevMark[t];
             if (k && s->sid[k] != NONE) S32_(w + 0x20 + t * 4) = s->sid[k];
-            k = U8(w + 0x4D + t) - 100;
+            k = U8(w + 0x4D + t) - 64;
             if (k > 0 && k <= n && s->sid[k] != NONE) S8(w + 0x4D + t) = s->sid[k];
         }
         for (k = 1; k <= n; k++) {
@@ -324,7 +340,7 @@ static void holders(Tab* tab) {
     int k, t, m;
     for (k = 1; k <= (int)tab->n; k++)
         if (s->page && def(tab, k)->page == s->page - 1) U8(SLOTTEAM(def(tab, k)->cell)) = NONE;
-    if (duplicates()) return;
+    if (duplicates() || practice()) return;
     for (k = 1; k <= (int)tab->n; k++) {
         Def* d = def(tab, k);
         t = held(tab, k);
@@ -374,7 +390,7 @@ static void swapOut(Tab* tab) {
             s->prevMark[t] = k;
             if (k) S32_(w + 0x20 + t * 4) = def(tab, k)->base;
             k = markOf(tab, S8(w + 0x4D + t));
-            if (k) U8(w + 0x4D + t) = 100 + k;
+            if (k) U8(w + 0x4D + t) = 64 + k;
         }
         for (k = 1; k <= n; k++) {
             Def* d = def(tab, k);
@@ -548,7 +564,7 @@ static void icons(Tab* tab, int page, int on) {
                     continue;
                 }
                 U8(CSS + 0x4C + c) = s->locked[c];
-                if (s->stock[c] != NONE)
+                if (s->stock[c] != NONE && !practice())
                     for (t = 0; t < 2; t++)
                         for (i = 0; i < 9; i++) {
                             id = S8(PICK(t, i));
@@ -574,9 +590,9 @@ static void moveCursor(Tab* tab, u32* r) {
     int p = r[3], j, page, cell;
     s->player = p;
     s->lpress = 0;
-    if (screen() != 10 || p > 3 || U8(0x800E8703) == 5 || S8(CSS + 0x7F + p) >= 0) return;
+    if (!onGrid() || p > 3 || U8(0x800E8703) == 5 || S8(CSS + 0x7F + p) >= 0) return;
     if (r[5] & 0x40) s->lpress = 1; /* L: cursorMoved() changes the colour of the square the cursor ends on */
-    if (!(r[5] & 0x400)) return;
+    if (!(r[5] & PAGE_BUTTON)) return;
     page = s->page + 1;
     if (page > (int)tab->pages) page = 0;
     for (j = 0; j < 4; j++)
@@ -601,6 +617,21 @@ static void cursorMoved(Tab* tab, u32* r) {
     State* s = st(tab);
     int k = customAt(tab, s->page, S16(CURSORPOS(s->player))), m, l = s->lpress;
     s->lpress = 0;
+    if (practiceGrid()) {
+        if (r[3] != 0xFE) k = 0;
+        if (k && l && def(tab, k)->group && (m = nextColour(tab, k, 0)) != 0) {
+            s->gsel[def(tab, k)->group] = m;
+            if (s->applied == s->page) s->applied = NONE;
+            k = m;
+            sound(0x1B7, 0);
+        }
+        if (k) r[3] = def(tab, k)->base;
+        if (k != s->prac) {
+            s->prac = k;
+            s->pnew = 1;
+        }
+        return;
+    }
     if (screen() != 10 || s->depth == 0) return;
     if (!k) { /* the cursor is on the very character who is a stand-in now: choose another */
         if (markOf(tab, r[3])) {
@@ -663,7 +694,7 @@ static void grid(Tab* tab) {
     State* s = st(tab);
     u32 it = U32(0x803CC1B8), r;
     int k, i, j, c;
-    if (screen() != 10 || !rec(it, 47) || !rec(it, 82)) return;
+    if (!onGrid() || !rec(it, 47) || !rec(it, 82)) return;
     if (s->item != it) {
         s->item = it;
         s->applied = 0;
@@ -746,6 +777,33 @@ static void frame(Tab* tab) {
         s->depth = 1;
         leave(tab);
     }
+    if (practice()) {
+        int p = U8(PRACTICE + 0x192);
+        if (!practiceGrid()) {
+            if (s->page) icons(tab, s->page, 0);
+            s->page = 0;
+            s->item = 0;
+            s->applied = 0;
+        } else if (s->pnew && PLOADING < 0) { /* the same base: the game sees no change and must load again */
+            s->pnew = 0;
+            U8(PSLOT(p) + 2) = 0xFF;
+            U16(PWAIT(p)) = 0;
+            i = s->prac ? def(tab, s->prac)->base : S8(PSLOT(p));
+            t = i >= 0 ? U8(ROW(i) + 0x26) * 2 + U8(ROW(i) + 0x27) : 0;
+            if (s->prac) {
+                Def* d = def(tab, s->prac);
+                int a = U8(ROW(i) + 0x26), b = U8(ROW(i) + 0x27);
+                for (k = 0; k < d->npatch; k++) {
+                    if (d->patch[k * 2] == 0x26) a = d->patch[k * 2 + 1];
+                    if (d->patch[k * 2] == 0x27) b = d->patch[k * 2 + 1];
+                }
+                t = a * 2 + b;
+            }
+            U8(PHAND(p)) = t;
+        }
+        return;
+    }
+    s->prac = 0;
     if (!MENUS_LOADED) {
         s->page = 0;
         s->item = 0;
@@ -773,8 +831,41 @@ static void frame(Tab* tab) {
     }
 }
 
+/* practice_loadCharacter(team, slot, character, hand): only the player's own pick comes with a hand. It copies the row of
+ * the table of numbers, so the base's row is ours for that moment, mark included. */
+static void practiceRow(Tab* tab, u32* r, int in) {
+    State* s = st(tab);
+    int k = s->prac, i;
+    if (in && k && practice() && (s32)r[6] >= 0 && r[4] == 0 && r[5] == def(tab, k)->base) {
+        Def* d = def(tab, k);
+        copy((u32)s->prow, ROW(d->base), 0xA0);
+        for (i = 0; i < d->npatch; i++) U8(ROW(d->base) + d->patch[i * 2]) = d->patch[i * 2 + 1];
+        U8(ROW(d->base) + 6) = k;
+        s->prowOf = d->base + 1;
+    }
+    if (!in && s->prowOf) {
+        copy(ROW(s->prowOf - 1), (u32)s->prow, 0xA0);
+        s->prowOf = 0;
+    }
+}
+/* His name beside the grid, and whether the line below says that L changes the colour, for which the game asks his base. */
+static void practiceName(Tab* tab) {
+    int k = st(tab)->prac;
+    u32 r = rec(U32(0x803CC1B8), 13);
+    if (!r || !practiceGrid()) return;
+    if (k && U32(r + 0x5C) == def(tab, k)->base << 16) {
+        U32(r + 0x5C)++;
+        U8(r + 0xA9) = 0x80 + k;
+    } else
+        U8(r + 0xA9) = 0;
+    r = rec(U32(0x803CC1B8), 7);
+    if (k && r && U8(PRACTICE + 0x195) == 2) U32(r + 0x54) = def(tab, k)->group ? U32(r + 0x54) | 2 : U32(r + 0x54) & ~2;
+}
+
 static void page(int id, u32* r, Tab* tab) {
     int k;
+    if (id == 24 || id == 25) practiceRow(tab, r, id == 24);
+    if (id == 26) practiceName(tab);
     if (id == 13) {
         texture(tab, r);
         return;
@@ -809,6 +900,7 @@ static void page(int id, u32* r, Tab* tab) {
     if (id == 14) {
         k = markOf(tab, r[3]);
         if (k) r[3] = def(tab, k)->base;
+        if (practice()) k = st(tab)->prac;
         st(tab)->picked = k;
     }
     if (id == 15) chem(tab, r, S16(r[26] + 0x60), S16(r[31] + 0xE0));

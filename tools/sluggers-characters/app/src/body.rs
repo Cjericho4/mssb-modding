@@ -3,6 +3,7 @@ use crate::fail::*;
 use crate::gpc::*;
 use crate::job::*;
 use crate::lists::*;
+use crate::mii;
 use crate::num::*;
 use crate::skeleton::Skeleton;
 use crate::sluggers::{Corner, Group, Mesh, Model};
@@ -64,6 +65,9 @@ impl<'a> Builder<'a> {
         let cut = b["rigid_from_bone"].as_u64().map(|x| x as u16);
         let (mut skin, mut head): (Vec<Tri>, Vec<Tri>) = Default::default();
         for (mi, mesh) in m.meshes.iter().enumerate() {
+            if list(&b["without"]).iter().any(|x| u(x) == mi) {
+                continue; // his hands are in the hand files
+            }
             let owner = m.owner(mi);
             let to = b["rigid_to_skin"][mi.to_string()].as_u64().map(|x| x as u16);
             for g in &mesh.groups {
@@ -155,6 +159,19 @@ impl<'a> Builder<'a> {
                     let [a, b, c]: [Vert; 3] = out.try_into().unwrap();
                     if is_head || (!mesh.skinned && to.is_none()) { &mut head } else { &mut skin }.push((material, [a, c, b]));
                 }
+            }
+        }
+        if let Some(mii) = self.job.mii()? {
+            let place = sl.rest[u(&b["rigid_source_bone"])];
+            let [solid, clear] = [0, 1].map(|k| u(&b["mii_materials"][k]));
+            for (line, corners) in &mii.faces {
+                let [x, y, z] = corners.map(|c| Vert {
+                    pos: to_head.point(scale(place.point(scale(c.pos, mii::UNIT)), size)),
+                    nrm: mv(&to_head.r, mv(&place.r, c.nrm)),
+                    uv: c.uv,
+                    bones: vec![],
+                });
+                head.push((if *line { clear } else { solid }, [x, y, z]));
             }
         }
         self.close(&mut skin);

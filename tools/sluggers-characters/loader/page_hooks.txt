@@ -19,7 +19,7 @@
 80062368 3 4E800020
 80060184 5 9421FFC0                                 # teamManagementGraphics_steadyState
 80061B98 3 4E800020
-80050760 10 9421FF40                                # charGrid_moveCursor: X turns the page
+80050760 10 9421FF40                                # charGrid_moveCursor: X turns the page, Z in Practice Mode
 80050F74 18 4E800020                                # ... and what is under the cursor
 8005138C 11 9421FFE0                                # the character grid is drawn
 800363D8 12 9421FF90                                # load_Icon
@@ -42,3 +42,6 @@
 8064F58C 20 4E800020 8064F588 38210020 menus.rel
 8064F948 21 88680000 8064F944 4180FFC4 menus.rel    # characterSelectControls, L on a picked character: a custom of a colour group changes colour
 80643570 22 88680000 8064356C 4180FFC4 menus.rel    # fn_2_3624, the same while changing positions (after R)
+806F31B8 24 9421FFE0 806F31BC 7C0802A6 game.rel     # practice_loadCharacter
+806F3338 25 4E800020 806F3334 38210020 game.rel
+80798620 26 4E800020 8079861C 38210010 game.rel     # end of practiceMenu_charSelect_update: the name beside the grid in Practice Mode

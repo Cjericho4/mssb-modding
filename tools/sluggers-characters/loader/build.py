@@ -1,4 +1,4 @@
-"""Builds ../app/data/loader.json, the loader's machine code for 1 to 19 new characters, and ../app/data/pages.json, the code for the
+"""Builds ../app/data/loader.json, the loader's machine code for 1 to 32 new characters, and ../app/data/pages.json, the code for the
 extra pages of stadiums, from the files in this folder.
 
     python3 build.py            write both
@@ -22,7 +22,7 @@ LOADER = HERE.parent / "app/data/loader.json"
 PAGES = HERE.parent / "app/data/pages.json"
 
 FILE_ROW, HAND_ROW, INFO_ROW = 304, 96, 64  # bytes per character in the three tables, see files.s
-FILE_ID = 108  # the first new character has the file ID 109
+FILE_ID = 95  # the first new character has the file ID 96
 MAIN = 0x80009180  # first instruction of main(), the only one that the mod file changes
 ROOT, ROOT_SIZE, ENTRY = 0x817FD5C0, 0x400, 0x80  # the root block, see root.s
 MAIN_LOOP = 0x800092D4  # here one hook has two jobs, see boot.s
@@ -227,7 +227,7 @@ def loader(tools):
     modules = [json.loads(read(name + ".json")) for name in MODULES]
     page, symbols = page_code(tools, modules)
     counts = []
-    for n in range(1, 20):
+    for n in range(1, 33):
         code, parts = hook_code(tools, n, n, modules)
         other, _ = hook_code(tools, n, n - 1, modules)
         # the places that hold FILE_ID + own: the program sets them when it knows how many are only colours of another

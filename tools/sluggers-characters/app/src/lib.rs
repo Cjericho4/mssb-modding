@@ -30,6 +30,7 @@ pub mod job;
 pub mod lists;
 pub mod lzss;
 pub mod make;
+pub mod mii;
 pub mod music;
 pub mod names;
 pub mod num;

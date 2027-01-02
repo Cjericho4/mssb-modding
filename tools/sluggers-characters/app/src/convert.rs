@@ -367,7 +367,8 @@ impl<'a> Converter<'a> {
         Ok(Frame { turn: self.local(&o), size, moves, hip })
     }
     fn still(&self) -> Res<Frame> {
-        let idle = Part { src: Source::Own(12, 0), map: vec![(0.0, 0.0)], fade: 2.0, yaw: None, rise: Rise::Full, air: None, reach: None };
+        let (f, c) = idle(self.job);
+        let idle = Part { src: Source::Own(f, c), map: vec![(0.0, 0.0)], fade: 2.0, yaw: None, rise: Rise::Full, air: None, reach: None };
         self.pose(&idle, 0.0, 1.0)
     }
     /// Two moments per unit of time -> (length, repeats, moments).

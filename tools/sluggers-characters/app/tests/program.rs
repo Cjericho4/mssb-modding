@@ -228,7 +228,7 @@ fn numbers_file() {
     assert_eq!(json(&["numbers", p.to_str().unwrap()]).0, 0);
     let v: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
     assert!(v["credit"].as_str().unwrap().contains("clutch, used with permission"));
-    assert_eq!(v["characters"].as_object().unwrap().len(), 17);
+    assert_eq!(v["characters"].as_object().unwrap().len(), 29);
     assert_eq!(json(&["numbers", p.to_str().unwrap()]).0, 4, "never overwrites");
 }
 
@@ -336,9 +336,9 @@ fn part(out: &Path, change: impl FnOnce(&mut Order)) -> Result<Value, String> {
     make::build(&o, &|_, _, _| true).map_err(|e| e.to_string())
 }
 /// The match code with two made-up sounds for Funky Kong: the same on every computer.
-const EDITED: &str = "9C3E655C";
-/// All 17 characters without a stadium.
-const PLAIN: &str = "2C95BB30";
+const EDITED: &str = "743B5875";
+/// All characters without a stadium.
+const PLAIN: &str = "990C1A05";
 /// The fixed rule: without changed sounds the match codes of this version stay, whatever way the sounds go. Then changed ones.
 #[test]
 #[ignore = "needs your own discs"]

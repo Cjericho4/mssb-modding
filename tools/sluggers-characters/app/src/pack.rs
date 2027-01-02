@@ -83,6 +83,8 @@ pub struct Row {
     pub hands: Vec<Entry>,
     /// Colour group: number (0 = none), place in it.
     pub group: (u8, u8),
+    /// The same number, if the colours are variants of each other. Miis are not: 0.
+    pub kin: u8,
     /// A colour of the base's own body. These come last.
     pub variant: bool,
     pub hitbox: bool,
@@ -183,7 +185,7 @@ fn definition(r: &Row, page: u8, cell: u8, art: usize, names: &[&str], stock: &[
     for (o, k) in (0x37..).zip(["batting", "pitching", "running", "fielding"]) {
         patch.push((o, num(&s["bars"][k], k)?));
     }
-    let (mut with_stock, mut with_new, mut most) = ([255u8; 54], [255u8; 20], 100);
+    let (mut with_stock, mut with_new, mut most) = ([255u8; 54], [255u8; 32], 100);
     for (n, v) in s["chemistry"].as_object().into_iter().flatten() {
         if n == "stock characters" {
             // as the base character, read from the disc
@@ -208,7 +210,8 @@ fn definition(r: &Row, page: u8, cell: u8, art: usize, names: &[&str], stock: &[
     for v in [153 + b, if b < 29 { b } else { b + 28 }, 4 + b, 30 + b, 53 + b] {
         o.h(v);
     }
-    o.zeros(10);
+    o.zeros(2);
+    o.b(r.kin as usize).zeros(7);
     let at = o.len();
     patch.iter().for_each(|(k, v)| {
         o.b(*k as usize).b(*v as usize);
@@ -216,7 +219,7 @@ fn definition(r: &Row, page: u8, cell: u8, art: usize, names: &[&str], stock: &[
     o.0.resize(at + 80, 0);
     o.bytes(&with_stock);
     o.bytes(&with_new);
-    o.zeros(6);
+    o.zeros(10);
     Ok(o.0)
 }
 /// The hitbox numbers as 32-bit words: first which ones are given, then all.
@@ -266,7 +269,7 @@ fn loader(rows: &[Row], bin: &[u8], menu: Option<&Entry>, disc: &Disc) -> Res<Ve
     let own = rows.iter().filter(|r| !r.variant).count();
     for o in k["own"].as_array().unwrap() {
         let o = int(o) as usize;
-        block[o + 2..o + 4].copy_from_slice(&(108 + own as u16).to_be_bytes());
+        block[o + 2..o + 4].copy_from_slice(&(95 + own as u16).to_be_bytes());
     }
     // the parts for hitboxes and voices are hooked only if a character has some. One bit per part
     let modules = l["modules"].as_array().unwrap();
@@ -563,7 +566,8 @@ mod tests {
         assert_eq!(out, [0x8008F89C, 0x8008C96C, 0x8008F7F0, 0x800BDA94, 0x8001E0D8]);
         assert_eq!(f32::from_bits(MARKER[MARKER.len() - 1]), 0.94);
     }
-    /// The page "Mods" writes 50 when chemistry for duplicates and variants is switched off, so all of them must have it.
+    /// The page "Mods" writes 50 when chemistry for duplicates and variants is switched off, so all of them must have it. The colours of the Miis are
+    /// no variants of each other: they have numbers of their own, the same both ways, and only a Mii with himself is neutral.
     #[test]
     fn variants_are_neutral_at_first() {
         let all: Value = serde_json::from_str(include_str!("../data/character_numbers.json")).unwrap();
@@ -580,6 +584,29 @@ mod tests {
             // with the game's Yoshi as he is with himself
             assert!(family(a) != Some("yoshi") || c.get("stock characters").is_some() && c.get("Yoshi").is_none(), "{a}");
         }
-        assert_eq!(pairs, 17 + 4 * 3 + 5 * 4);
+        assert_eq!(pairs, 29 + 4 * 3 + 5 * 4);
+        let miis: Vec<_> = all.iter().filter(|(k, _)| k.ends_with("_mii")).map(|(_, x)| (x["name"].as_str().unwrap(), &x["numbers"]["chemistry"])).collect();
+        for (a, x) in &miis {
+            assert_eq!(x["himself"], 50, "{a}");
+            for (b, y) in miis.iter().filter(|(b, _)| a != b) {
+                assert!(x[*b] == y[*a] && x[*b].as_u64().is_some_and(|v| (20..90).contains(&v)), "{a} with {b}");
+            }
+        }
+        assert_eq!((miis.len(), &miis[0].1["Purple Mii"], &miis[2].1["Purple Mii"]), (12, &json!(34), &json!(73)));
+    }
+    /// `new_friends` in loader/menu writes 99 or 50 for a character with himself (165 + his number) and with everybody who has the same number at
+    /// 24. So a Mii's numbers with the other colours are out of its reach.
+    #[test]
+    fn the_switch_for_variants_leaves_the_colours_of_the_miis_alone() {
+        let all: Value = serde_json::from_str(include_str!("../data/character_numbers.json")).unwrap();
+        let mut numbers = all["characters"]["yellow_mii"].clone();
+        (numbers["numbers"]["throws"], numbers["numbers"]["bats"]) = (json!("right"), json!("left"));
+        let mut row =
+            Row { name: "Yellow Mii".into(), base: 0, numbers, art: vec![], files: vec![], hands: vec![], group: (3, 1), kin: 0, variant: false, hitbox: true, voices: None };
+        let names = ["Red Mii", "Yellow Mii", "Purple Mii"];
+        let d = definition(&row, 0, 0, 0, &names, &[50; 54]).unwrap();
+        assert_eq!((d.len(), d[5], d[24], &d[166..169]), (208, 3, 0, &[37, 50, 73][..]));
+        row.kin = 3;
+        assert_eq!(definition(&row, 0, 0, 0, &names, &[50; 54]).unwrap()[24], 3);
     }
 }
